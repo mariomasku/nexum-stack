@@ -120,7 +120,8 @@ struct TaskBar: View {
                         .frame(width: g.size.width * CGFloat(max(0, min(1, f))))
                         .animation(.easeOut(duration: 0.3), value: f)
                 } else {
-                    TimelineView(.animation) { ctx in
+                    // (unos 30 dibujos por segundo bastan)
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
                         Capsule().fill(ACCENT)
                             .frame(width: g.size.width * 0.3)
                             .offset(x: swing(ctx.date) * g.size.width * 0.7)
@@ -187,9 +188,18 @@ struct ConsoleTextView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard context.coordinator.shown != log, let tv = scroll.documentView as? NSTextView else { return }
+        let old: String = context.coordinator.shown ?? ""
         context.coordinator.shown = log
-        tv.textStorage?.setAttributedString(listsAttributed(log, font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular),
-                                                            color: NSColor(CONSOLE_TEXT), lineSpacing: 3))
+        let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        let color = NSColor(CONSOLE_TEXT)
+        // (si solo se ha añadido al final, se añade eso: rehacer todo el texto con cada trozo se hacía lento con
+        // registros largos; si ha cambiado lo de antes, como al reescribir una barra de progreso, entero)
+        if !old.isEmpty && log.count > old.count && log.hasPrefix(old), let storage = tv.textStorage {
+            let added = String(log.dropFirst(old.count))
+            storage.append(listsAttributed(added, font: font, color: color, lineSpacing: 3))
+        } else {
+            tv.textStorage?.setAttributedString(listsAttributed(log, font: font, color: color, lineSpacing: 3))
+        }
         if toEnd {
             tv.scrollToEndOfDocument(nil)
         } else {

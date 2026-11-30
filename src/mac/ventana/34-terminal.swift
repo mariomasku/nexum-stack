@@ -38,6 +38,8 @@ final class TermSession {
         guard pid == 0 else { return true }
         let m = posix_openpt(O_RDWR | O_NOCTTY)
         guard m >= 0 else { return false }
+        // (el maestro, solo para la ventana: las shells de las otras pestañas y las tareas no lo heredan)
+        _ = fcntl(m, F_SETFD, FD_CLOEXEC)
         guard grantpt(m) == 0, unlockpt(m) == 0, let name = ptsname(m) else { close(m); return false }
         let slave = String(cString: name)
         var ws = winsize(ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0)
@@ -45,8 +47,11 @@ final class TermSession {
         _ = ioctl(m, UInt(0x80087467), &ws)
         var attr: posix_spawnattr_t? = nil
         posix_spawnattr_init(&attr)
-        // (una sesión nueva: al abrir la pseudoterminal, pasa a ser su terminal de control)
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID))
+        // (una sesión nueva: al abrir la pseudoterminal, pasa a ser su terminal de control. Y sin heredar ningún
+        // descriptor de la aplicación, ni las otras pestañas ni la entrada de una tarea: solo los que abren las
+        // acciones de abajo, 0, 1 y 2, la pseudoterminal)
+        let spawnFlags: Int32 = POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT
+        posix_spawnattr_setflags(&attr, Int16(truncatingIfNeeded: spawnFlags))
         var fa: posix_spawn_file_actions_t? = nil
         posix_spawn_file_actions_init(&fa)
         posix_spawn_file_actions_addopen(&fa, 0, slave, O_RDWR, 0)
@@ -500,7 +505,9 @@ final class MailWebHost: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let target = action.request.url?.absoluteString ?? ""
-        if !loaded.isEmpty && (target.hasPrefix(loaded) || target.hasPrefix("about:") || target.hasPrefix("blob:" + loaded)) {
+        // (solo lo de la dirección cargada, que acaba en /: «http://127.0.0.1:8025» dejaría pasar «…:80250»)
+        let base: Bool = !loaded.isEmpty && loaded.hasSuffix("/")
+        if base && (target.hasPrefix(loaded) || target.hasPrefix("about:") || target.hasPrefix("blob:" + loaded)) {
             decisionHandler(.allow)
             return
         }
@@ -536,17 +543,101 @@ final class MailWebHost: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 }
 
+/// Lo que puede estar sin verse el visor de Mailpit antes de soltarlo (su proceso web se cierra): 5 minutos
+let MAIL_WEB_IDLE: TimeInterval = 300
+
+extension AppModel {
+    /// El visor de la bandeja: el que hay o, si se soltó (o es la primera vez), uno nuevo
+    func mailWebOpen() -> MailWebHost {
+        if let h = mailWebHost { return h }
+        let h = MailWebHost()
+        mailWebHost = h
+        mailWebHiddenSince = nil
+        mailWebRebuild = false
+        // (al volver a la ventana o a la aplicación: si se soltó mientras estaba en la página, se rehace)
+        if mailWebObservers.isEmpty {
+            let nc = NotificationCenter.default
+            let names: [Notification.Name] = [NSApplication.didBecomeActiveNotification, NSApplication.didUnhideNotification,
+                                              NSWindow.didBecomeKeyNotification, NSWindow.didDeminiaturizeNotification]
+            for n in names {
+                mailWebObservers.append(nc.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                    self?.mailWebComeBack()
+                })
+            }
+        }
+        // (cada 30 s se mira si se ve; si lleva MAIL_WEB_IDLE sin verse, se suelta)
+        mailWebTimer?.invalidate()
+        mailWebTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            self?.mailWebIdleCheck()
+        }
+        return h
+    }
+
+    /// La ventana vuelve a verse: si el visor se soltó mientras estaba en la página, otro (la vista se rehace: .id)
+    func mailWebComeBack() {
+        guard mailWebRebuild, mailWebHost == nil else { return }
+        mailWebRebuild = false
+        mailWebGen += 1
+    }
+
+    /// El visor entra en la página o sale de ella
+    func mailWebShown(_ on: Bool) {
+        // (un contador y no un sí/no: no depende del orden en que SwiftUI avise de la vista nueva y de la vieja)
+        mailWebVisible = Swift.max(0, mailWebVisible + (on ? 1 : -1))
+        mailWebOnScreen = mailWebVisible > 0
+        if mailWebOnScreen { mailWebHiddenSince = nil }
+    }
+
+    func mailWebIdleCheck() {
+        guard mailWebHost != nil else {
+            mailWebTimer?.invalidate()
+            mailWebTimer = nil
+            return
+        }
+        let windowShown: Bool = !NSApp.isHidden && NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain && !$0.isMiniaturized })
+        if mailWebOnScreen && windowShown {
+            mailWebHiddenSince = nil
+            return
+        }
+        guard let since = mailWebHiddenSince else {
+            mailWebHiddenSince = Date()
+            return
+        }
+        if Date().timeIntervalSince(since) >= MAIL_WEB_IDLE { mailWebRelease() }
+    }
+
+    /// Lo suelta: fuera de la ventana y sin referencias, WebKit cierra su proceso
+    func mailWebRelease() {
+        mailWebTimer?.invalidate()
+        mailWebTimer = nil
+        if let h = mailWebHost {
+            // (sin sus delegados ni su página: la vista vieja, si SwiftUI aún la retiene, ya no ejecuta nada)
+            h.view.navigationDelegate = nil
+            h.view.uiDelegate = nil
+            h.view.stopLoading()
+            h.view.loadHTMLString("", baseURL: nil)
+            h.view.removeFromSuperview()
+        }
+        mailWebHost = nil
+        mailWebHiddenSince = nil
+        // (si estaba en la página, con la ventana escondida, se rehace al volver; si no, al entrar en el apartado)
+        mailWebRebuild = mailWebOnScreen
+    }
+}
+
 struct MailWebView: NSViewRepresentable {
-    let host: MailWebHost
+    /// (el visor se pide aquí, al crear la vista: redibujar la página no lo vuelve a crear)
+    let model: AppModel
     let url: String
 
     func makeNSView(context: Context) -> WKWebView {
+        let host = model.mailWebOpen()
         host.show(url)
         return host.view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
-        host.show(url)
+        if let host = model.mailWebHost, host.view === view { host.show(url) }
     }
 }
 

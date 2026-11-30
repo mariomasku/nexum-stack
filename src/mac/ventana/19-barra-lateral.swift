@@ -44,9 +44,17 @@ struct LookConf: Equatable {
     var visor = "arriba"
     /// El icono elegido (1 o 2, VISOR_ICON_CHOICES) para Actualizar, Log y Unlink; los que faltan, el 1
     var iconos: [String: Int] = [:]
+    /// Cuánto recuerda la ventana la contraseña de administrador sin usarla, en minutos (SUDO_KEEP)
+    var clave = SUDO_KEEP_DEFAULT
 }
 
 let LOOK_ZOOMS = [80, 90, 100, 110]
+
+/// Contraseña de administrador (Ajustes → General → Programa): cuánto la recuerda la ventana sin usarla, en minutos
+/// (-1: mientras esté abierta; 0: no se recuerda, se pide en cada tarea), como en Linux
+let SUDO_KEEP: [(Int, String)] = [(15, "15 minutos sin usarla"), (60, "1 hora sin usarla"),
+                                  (-1, "Mientras la ventana esté abierta"), (0, "No recordarla (pedirla en cada tarea)")]
+let SUDO_KEEP_DEFAULT = 15
 
 func loadLook() -> LookConf {
     var c = LookConf()
@@ -65,6 +73,7 @@ func loadLook() -> LookConf {
             if let n = v as? Int, n == 1 || n == 2 { c.iconos[k] = n }
         }
     }
+    if let k = o["clave"] as? Int, SUDO_KEEP.contains(where: { (m: (Int, String)) -> Bool in m.0 == k }) { c.clave = k }
     return c
 }
 
@@ -73,8 +82,9 @@ func saveLook(_ c: LookConf) {
     // (lo que lleva cálculos, antes del diccionario: así se comprueba deprisa al compilar)
     let visor: String = c.visor == "clasico" ? "clasico" : "arriba"
     let iconos: [String: Int] = c.iconos.filter { VISOR_ICON_CHOICES[$0.key] != nil && ($0.value == 1 || $0.value == 2) }
+    let clave: Int = SUDO_KEEP.contains(where: { (m: (Int, String)) -> Bool in m.0 == c.clave }) ? c.clave : SUDO_KEEP_DEFAULT
     let o: [String: Any] = ["color": c.color, "marcas": c.marcas, "ocultos": c.ocultos.sorted(),
-                            "zoom": c.zoom, "cristal": c.cristal, "visor": visor, "iconos": iconos]
+                            "zoom": c.zoom, "cristal": c.cristal, "visor": visor, "iconos": iconos, "clave": clave]
     guard let data = try? JSONSerialization.data(withJSONObject: o) else { return }
     try? FileManager.default.createDirectory(atPath: LOG_DIR, withIntermediateDirectories: true,
                                              attributes: [.posixPermissions: 0o700])

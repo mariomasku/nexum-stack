@@ -72,6 +72,7 @@ echo "$*" >> "$CURL_LOG"
 for a in "$@"; do last=$a; done
 case "$last" in
     *dns-query*type=AAAA*) echo '{"Answer":[]}'; exit 0 ;;
+    *dns-query*name=interno.lan*|*dns-query*name=www.interno.lan*) echo '{"Answer":[{"type":1,"data":"192.168.1.5"}]}'; exit 0 ;;
     *dns-query*) echo '{"Answer":[{"type":1,"data":"10.0.0.9"},{"type":1,"data":"1.2.3.4"}]}'; exit 0 ;;
 esac
 while [ $# -gt 0 ]; do [ "$1" == -o ] && out=$2; shift; done
@@ -79,6 +80,13 @@ case "$last" in
     https://tienda.es/img/p/1/1.jpg|"https://blog.es/wp-content/uploads/2026/01/foto%20con%20espacio.jpg")
         printf 'JPEGDATA' > "$out"; printf '200 image/jpeg' ;;
     https://tienda.es/img/p/2/2.jpg) printf '<html>error</html>' > "$out"; printf '200 text/html' ;;
+    # (1.60.1: redirecciones a www, a una red privada y a una IP; un .svg)
+    https://tienda.es/img/p/4/4.jpg) printf '301 text/html https://www.tienda.es/img/p/4/4.jpg' ;;
+    https://www.tienda.es/img/p/4/4.jpg) printf 'JPEG4' > "$out"; printf '200 image/jpeg' ;;
+    https://tienda.es/img/p/5/5.jpg) printf '302 text/html https://interno.lan/img/p/5/5.jpg' ;;
+    https://tienda.es/img/p/6/6.jpg) printf '302  https://127.0.0.1/img/p/6/6.jpg' ;;
+    https://tienda.es/img/p/7/7.jpg) printf '302 text/html http://www.tienda.es/img/p/7/7.jpg' ;;
+    https://tienda.es/img/logo.svg) printf '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' > "$out"; printf '200 image/svg+xml' ;;
     *) printf '404 text/html'; exit 22 ;;
 esac
 EOF
@@ -99,6 +107,12 @@ check "lo que da una pagina de error (200, pero HTML), 404 y no se guarda" '[ "$
 n=$(grep -c "img/p/3/3.jpg" "$W/curl.log")
 check "lo que no esta en produccion, 404, y no se vuelve a preguntar enseguida" '[ "$(g tienda/img/p/3/3.jpg)" == 404 ] && [ "$(g tienda/img/p/3/3.jpg)" == 404 ] && [ "$(grep -c "img/p/3/3.jpg" "$W/curl.log")" -eq $((n + 1)) ]'
 check "ni fuera de img o uploads, ni lo que no es una imagen, ni de un proyecto sin imagenes de produccion" '[ "$(g tienda/img/../../x.jpg)" == 404 ] && [ "$(g tienda/img/p/1/x.php)" == 404 ] && [ "$(g tienda/config/x.jpg)" == 404 ] && [ "$(g otra/img/x.jpg)" == 404 ]'
+# (1.60.1) Redirecciones: a mano, solo a https y a dominios con direcciones publicas (nunca el DNS del sistema)
+check "redireccion a www (publica): la sigue, con --resolve de www" '[ "$(g tienda/img/p/4/4.jpg)" == 200 ] && [ "$(cat "$W/out")" == JPEG4 ] && grep -F "https://www.tienda.es/img/p/4/4.jpg" "$W/curl.log" | grep -qF -- "--resolve www.tienda.es:443:1.2.3.4"'
+check "redireccion a un dominio con IP privada, a una IP o a http: no se sigue (502)" '[ "$(g tienda/img/p/5/5.jpg)" == 502 ] && ! grep -q "https://interno.lan/img" "$W/curl.log" && [ "$(g tienda/img/p/6/6.jpg)" == 502 ] && ! grep -q "https://127.0.0.1/img" "$W/curl.log" && [ "$(g tienda/img/p/7/7.jpg)" == 502 ] && ! grep -q "http://www.tienda.es" "$W/curl.log"'
+check "curl sin --location ni sus ficheros de configuracion (-q primero)" '! grep -q -- "--location" "$W/curl.log" && ! grep -qv "^-q " "$W/curl.log"'
+code=$(curl -s -D "$W/cab" -o "$W/out" -w "%{http_code}" -H "X-Nexum-Imagenes: 1" "http://127.0.0.1:$P/tienda/img/logo.svg")
+check "un .svg: se sirve sin scripts (Content-Security-Policy) y no se guarda" '[ "$code" == 200 ] && grep -qi "^Content-Security-Policy: script-src .none." "$W/cab" && [ ! -e "$W/htdocs/tienda/img/logo.svg" ]'
 mkdir -p "$W/fuera" && ln -s "$W/fuera" "$W/htdocs/tienda/img/enlace"
 check "un enlace dentro de img que lleva fuera: no se guarda alli" '[ "$(g tienda/img/enlace/1.jpg)" != 500 ] && [ -z "$(ls "$W/fuera")" ]'
 check "sin ficheros a medias en las carpetas" '[ -z "$(find "$W/htdocs" -name ".nexum-*")" ]'

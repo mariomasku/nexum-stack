@@ -416,7 +416,12 @@ class AppPrograma:
         if dates and dates != self.php_dates:
             self.php_dates = dates
             if self.data:
-                self.build_versions()
+                # (en la ventana nueva solo las enseña la lista de versiones: los avisos no dependen de ellas, y
+                # rehacer build_versions entero era rehacer también los avisos y Proyectos)
+                if hasattr(self, "nv_build_versions"):
+                    self.nv_build_versions()
+                else:
+                    self.build_versions()
         return False
 
     def on_refresh(self, *_):
@@ -504,7 +509,7 @@ class AppPrograma:
             elif f[0] == "E" and len(f) >= 8:
                 # Correo de pruebas: Mailpit instalado, encendido, modo de WordPress, en marcha...
                 d["mail"] = {"installed": f[1] == "1", "on": f[2] == "1", "wp": f[3], "running": f[4] == "1",
-                             "version": f[5], "url": f[6] if f[6].startswith("http://127.0.0.1:") else
+                             "version": f[5], "url": f[6] if re.fullmatch(r"http://127\.0\.0\.1:\d{1,5}/", f[6]) else
                              "http://127.0.0.1:8025/", "offer": f[7]}
             elif f[0] == "R" and len(f) >= 3:
                 # PHP2Shell en cada version: ok, parche (7.4.33... con el arreglo) o vulnerable

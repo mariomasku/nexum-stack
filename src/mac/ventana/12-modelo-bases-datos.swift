@@ -290,11 +290,15 @@ extension AppModel {
             text += "\n\nDespués, «\(db)» pasa a ser la BBDD de \(p)" + (projectConfigText(p).map { ": \($0)" } ?? "") + "."
         }
         let c = confirmCopy("¿Cargar \(name) (\(fmtSize(size.int64Value))) en \(db)?", text,
-                            "Vaciar y cargar", destructive: true)
+                            "Vaciar y cargar", destructive: true, rootCheck: true)
         if !c.ok { return }
+        // (la orden, paso a paso: todo seguido en la llamada tardaba en comprobarse al compilar)
+        var args: [String] = ["importar-bd", path, db]
+        if let pr = project { args += ["--proyecto", pr] }
+        if c.copy { args.append("--copia") }
+        if c.root { args.append("--como-root") }
         checkDbAccess {
-            self.runTask("Cargando \(name) en \(db)",
-                         ["importar-bd", path, db] + (project.map { ["--proyecto", $0] } ?? []) + (c.copy ? ["--copia"] : []),
+            self.runTask("Cargando \(name) en \(db)", args,
                          progress: true, doneText: "BBDD «\(db)» cargada" + (project.map { " en \($0)" } ?? ""),
                          env: self.dbEnv(),
                          cancelText: ("¿Cancelar la carga?",

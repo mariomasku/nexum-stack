@@ -16,6 +16,9 @@ class NvDatosAvisos:
             if not getattr(self, "data_from_cache", False):
                 GLib.idle_add(self.nv_secure_after_update)
                 GLib.idle_add(self.nv_apache_old_check)
+        # (con los datos de verdad, el menú del icono vuelve a salir de ellos: no de gui-bandeja)
+        if not getattr(self, "data_from_cache", False):
+            self.tray_live = None
         self.nv_tray_update()
         return res
 
@@ -147,10 +150,11 @@ class NvDatosAvisos:
         pop.popup()
 
     def update_project_search(self):
-        # (la busqueda de siempre sigue funcionando por detras: la usa el asistente de proyecto nuevo)
+        # (la busqueda de siempre sigue funcionando por detras: la usa el asistente de proyecto nuevo. Proyectos,
+        # solo si ha cambiado algo de lo que enseña: antes se rehacía aquí y otra vez en nv_projects_refresh)
         if getattr(self, "proj_results", None) is not None:
             super().update_project_search()
-        self.nv_build_projects()
+        self.nv_projects_refresh()
 
     def on_docker_data(self, rc, out):
         res = super().on_docker_data(rc, out)
@@ -166,7 +170,17 @@ class NvDatosAvisos:
         if old is not None and all(a is b for a, b in zip(old[:3], key[:3])) and old[3] == key[3]:
             return
         self.nv_proj_key = key
-        self.nv_build_projects()
+        # (lo que llega seguido, como los datos, los proyectos y Docker al abrir o en cada vuelta, la rehace una
+        # sola vez: dentro de 80 ms, con lo último que haya)
+        if getattr(self, "nv_proj_pending", False):
+            return
+        self.nv_proj_pending = True
+
+        def build():
+            self.nv_proj_pending = False
+            self.nv_build_projects()
+            return False
+        GLib.timeout_add(80, build)
 
     # ------------------------------------------------------------------ versiones y avisos
     def build_versions(self):
@@ -174,7 +188,12 @@ class NvDatosAvisos:
         # va antes de Cargar proyecto), que pasan al boton de avisos de arriba
         clear(self.legacy_box)
         self.ver_box = self.legacy_box
-        super().build_versions()
+        # (solo hasta los avisos: lo que va después de Cargar proyecto se tiraba)
+        self.nv_warn_only = True
+        try:
+            super().build_versions()
+        finally:
+            self.nv_warn_only = False
         clear(self.warn_box)
         n = 0
         for child in list(self.legacy_box.get_children()):

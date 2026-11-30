@@ -956,8 +956,20 @@
       intentarlo.»</li>
     <li><b>«Cancelar»</b> cancela la tarea, sin dejar nada a medias.</li>
   </ul>
-  <p>Por seguridad, la contraseña solo se envía si quien la pide es de verdad el <code>sudo</code> del sistema; si no, la tarea se cancela
-    y lo dice en el registro. La actualización del programa es distinta: la contraseña la pide la ventana del propio sistema.</p>
+  <p><b>No se pide en cada tarea.</b> Una vez escrita, la ventana la recuerda <b>15 minutos sin usarla</b> (cada tarea que la usa
+    vuelve a contar los 15 minutos), y las tareas siguientes la usan solas, sin preguntar. Debajo del campo lo dice: «Nexum la recordará
+    15 minutos sin usarla para no pedírtela en cada tarea (Ajustes → General).»</p>
+  <ul>
+    <li>Se guarda <b>solo en la memoria de la ventana</b>, nunca en un fichero, y ningún otro programa puede leerla.</li>
+    <li><b>Se olvida</b> al pasar el plazo, al bloquear la pantalla<span data-so="mac"> o dormir el Mac</span>, al salir del programa
+      (con la ventana escondida <span data-so="linux">junto al reloj</span><span data-so="mac">en la barra de menús</span> se sigue
+      recordando), si deja de valer (por ejemplo, porque la has cambiado: se vuelve a pedir) o con «Olvidarla».</li>
+    <li>Cuánto se recuerda (15 minutos, 1 hora, mientras la ventana esté abierta o nada) se elige en
+      <a href="#programa">Ajustes › General › Programa</a>, en «Contraseña de administrador».</li>
+  </ul>
+  <p>Por seguridad, la contraseña (escrita o recordada) solo se envía si quien la pide es de verdad el <code>sudo</code> del sistema; si
+    no, la tarea se cancela y lo dice en el registro. La actualización del programa es distinta: la contraseña la pide la ventana del
+    propio sistema, y la recordada no vale para ella.</p>
 
   <h3 id="ventana-bandeja">El icono <span data-so="linux">junto al reloj</span><span data-so="mac">de la barra de menús</span></h3>
   <p>Mientras el programa está abierto, junto al reloj hay un icono suyo, para usar lo básico sin abrir la ventana.
@@ -1300,6 +1312,14 @@
       <code>wp_panaderia_luna_8_2</code>). Debajo te dice si se crea nueva o, en rojo, si ya existe y se sustituye. Vale con letras sin
       acentos, números, <code>_</code> y <code>-</code>.</li>
     <li><b>Carpeta</b>: con qué carpeta se cargará en esa versión (la misma, otra o «— Ninguna: vincúlala después —»).</li>
+    <li><b>BBDD de producción más nueva (opcional)</b>: arrastra o elige un <code>.sql</code>, <code>.gz</code> o <code>.zip</code>. Si
+      la das, se carga esa en la versión de destino, con el nombre de arriba, en lugar de copiar la de «Desde» (que solo da el nombre y
+      no se toca). Al confirmar sale la casilla «Cargar como root», desmarcada: un volcado de fuera se carga con el usuario de su BBDD
+      (ver <a href="#bbdd-cargar">Cargar una copia de producción</a>).</li>
+    <li><b>Código de producción (opcional)</b>: un <code>.zip</code>, un <code>.tar.gz</code> o una carpeta, con <b>Fusionar</b> o
+      <b>Sobrescribir</b>. Solo con una carpeta elegida. Al acabar de replicar se pasa a esa carpeta igual que en
+      <a href="#actualizar-proyecto">Actualizar un proyecto</a>: si es un repositorio de git, te pregunta si hacer <code>git pull</code>
+      antes, y puedes guardar una copia de lo que se sustituye.</li>
   </ul>
   <p>Al pulsar <b>«Replicar»</b> te enseña los pasos y pregunta «¿Replicar en lampp-8.2?». La versión de origen no se toca.</p>
   <ul>
@@ -1315,7 +1335,11 @@
   </ol>
   <details class="terminal"><summary>En la terminal</summary>
     <p>La orden del programa: <code>nexum copiar-bd wp_panaderia_luna 8.4 8.2 --como wp_panaderia_luna_8_2 --carpeta
-      panaderia-luna</code>. Si ya existe en el destino, se añade <code>--sustituir</code>, y <code>--copia</code> si marcas la casilla.</p>
+      panaderia-luna</code>. Si ya existe en el destino, se añade <code>--sustituir</code>, y <code>--copia</code> si marcas la casilla. Con
+      una copia de producción más nueva, <code>--desde-fichero ~/Descargas/wp_panaderia_luna.sql.gz</code> en lugar de
+      <code>--como-root</code> (que va solo si marcas «Cargar como root»): no se descarga nada de la versión de origen, se carga ese
+      fichero, y el fichero no se borra. El código va después con <code>nexum actualizar-proyecto</code>, como en Actualizar un
+      proyecto.</p>
     <p>Lo que hace, paso a paso:</p>
     <ol>
       <li>Comprueba que las dos versiones existen, que no comparten las bases y que la de origen tiene esa base. Si en el destino ya
@@ -1326,7 +1350,7 @@
         de origen con <code>mysqldump</code>, a un fichero temporal en <code>~/.nexum</code>. Si la versión de origen no está en
         marcha, arranca su MariaDB aparte, sin red, solo para eso.</li>
       <li>Lo carga en la de destino con <code>importar-bd</code> (crea la base, la vacía si existía y carga el volcado como
-        <code>root</code>, con todos los permisos). Si el destino no es la versión activa, arranca su MariaDB aparte
+        <code>root</code>, con <code>--como-root</code>: es tu propia BBDD, de confianza). Si el destino no es la versión activa, arranca su MariaDB aparte
         (<code>sudo</code>), solo para la copia, y la para al acabar.</li>
       <li>Borra el fichero temporal y vincula la copia: <code>wp_panaderia_luna_8_2@8.2=panaderia-luna</code> en
         <code>~/.nexum/proyectos</code>.</li>
@@ -1356,6 +1380,8 @@
       la carpeta es un repositorio git con un remote <code>origin</code>; si es de otro servidor (GitLab, Bitbucket…), se llama
       «Repositorio». La dirección sale de <code>.git/config</code> y nunca lleva el usuario ni la contraseña (o el token) que tuviera. En la
       terminal: <code>git -C /opt/htdocs/panaderia-luna remote get-url origin</code>.</li>
+    <li><b>«FileZilla»</b>: abre FileZilla conectado al sitio de este proyecto, con su carpeta
+      (<code>/opt/htdocs/panaderia-luna</code>) a la izquierda. Ver <a href="#filezilla">FileZilla en cada proyecto</a>.</li>
     <li><b>«phpMyAdmin»</b>: abre su base de datos en phpMyAdmin, la página web para ver y cambiar las tablas de MariaDB, en
       <code>http://127.0.0.1/phpmyadmin/</code> (el de la versión activa). Sale apagado si no se sabe qué base usa. No cambia nada.</li>
     <li><b>«Panel»</b>: el escritorio de WordPress (<code>wp-admin</code>) o el back office de PrestaShop (con su logotipo). Antes deja al
@@ -1500,6 +1526,9 @@
     <li>Las dos preguntas traen la casilla <b>«Guardar antes una copia en ~/nexum-backups»</b>, desmarcada. Sin ella, avisa en rojo: «Sin
       copia, lo que se sustituya no se podrá recuperar.» Márcala si en la carpeta o en la base hay algo que no esté en producción ni en
       git.</li>
+    <li>Con un volcado, traen también la casilla <b>«Cargar como root (solo volcados de confianza: vistas y rutinas de otros usuarios)»</b>,
+      desmarcada: sin ella, el volcado se carga con el usuario de su BBDD, como en <a href="#bbdd-cargar">Cargar una copia de
+      producción</a>. Márcala solo si la carga ha fallado por permisos y el volcado es de confianza.</li>
     <li>Con un fichero de base de datos, si el usuario root de MariaDB tiene contraseña, te la pide.</li>
   </ul>
   <p><b>Lo que hace</b>, en este orden (si un paso falla, no sigue). Antes de nada pide la contraseña de administrador:</p>
@@ -1509,7 +1538,8 @@
       todo dentro de una carpeta (como <code>public_html</code>), se usa lo de dentro.</li>
     <li>Si el proyecto no tenía base y has dejado marcada «Crear la BBDD para este proyecto», la crea (vacía, o al cargar el volcado) y la
       asocia al proyecto.</li>
-    <li>Vacía la base y carga el volcado como <code>root</code>, con todos los permisos.</li>
+    <li>Vacía la base y carga el volcado con el usuario de esa BBDD, que solo puede tocarla (o como <code>root</code>, con «Cargar como
+      root»).</li>
     <li>Vuelve a cargar el proyecto, para que su configuración apunte otra vez a la base y al dominio locales, y lo comprueba.</li>
   </ol>
   <div class="nota"><b>Lo que sale en el registro</b>Cada paso empieza con su título (<code>━━ Paso 2 de 5: …</code>) y una
@@ -1553,7 +1583,7 @@
       fusionar --pull --bd ~/Descargas/wp_panaderia_luna.sql.gz --base wp_panaderia_luna --copia</code>. Cada parte, solo si la has
       pedido: <code>--codigo</code> y <code>--modo</code> con el código (<code>fusionar</code> o <code>sobrescribir</code>),
       <code>--pull</code> con «Hacer pull y copiar», <code>--bd</code> con el volcado, <code>--crear-base</code> con «Crear la BBDD para este
-      proyecto» y <code>--copia</code> con la casilla. Solo crear la base, sin código ni volcado:
+      proyecto», <code>--copia</code> con la casilla y <code>--como-root</code> con «Cargar como root» (solo con <code>--bd</code>). Solo crear la base, sin código ni volcado:
       <code>nexum actualizar-proyecto panaderia-luna --crear-base --base wp_panaderia_luna</code>.</p>
     <p>Lo que hace, paso a paso:</p>
     <ol>
@@ -1567,8 +1597,9 @@
       <li>Con <code>--crear-base</code> y sin <code>--bd</code>: si la base no existe, la crea vacía (<code>nexum crear-bd
         wp_panaderia_luna</code>); y la asocia al proyecto, como al cargar un volcado con su proyecto.</li>
       <li>Con <code>--bd</code>: <code>nexum importar-bd &lt;fichero&gt; wp_panaderia_luna --crear --proyecto panaderia-luna</code>
-        (con <code>--copia</code>, antes guarda la base de ahora como <code>.sql.gz</code> en <code>~/nexum-backups</code>); vacía la base
-        y carga el volcado.</li>
+        (con <code>--copia</code>, antes guarda la base de ahora como <code>.sql.gz</code> en <code>~/nexum-backups</code>; con
+        <code>--como-root</code>, también se le pasa); vacía la base y carga el volcado como explica <a href="#bbdd-cargar">Cargar una copia
+        de producción</a>.</li>
       <li>Vuelve a cargar el proyecto: <code>nexum cargar-proyecto panaderia-luna "" wp_panaderia_luna</code> (ver
         <a href="#cargar">Cargar un proyecto</a>), que deja <code>wp-config.php</code> o la configuración de la tienda en la base y el
         dominio locales.</li>
@@ -1614,7 +1645,8 @@
         <li>El intermediario la pide a la web real por https, a la dirección del DNS cifrado, con un nombre que dice quién es
           (<code>Nexum-Dev-Stack/&lt;versión&gt; (imagenes que faltan en una copia local)</code>).</li>
         <li>Si llega una imagen de verdad, se la da al navegador y la guarda en su sitio de la carpeta (<code>img/p/1/2/12-home_default.jpg</code>,
-          <code>wp-content/uploads/2026/03/foto.jpg</code>). Nunca fuera de <code>img</code> o de <code>wp-content/uploads</code>.</li>
+          <code>wp-content/uploads/2026/03/foto.jpg</code>). Nunca fuera de <code>img</code> o de <code>wp-content/uploads</code>. Los
+          <code>.svg</code> no se guardan: los sirve él cada vez, sin scripts (un <code>.svg</code> puede llevarlos).</li>
         <li>Si la web real no la tiene, el navegador recibe un 404, como si no existiera, y no se vuelve a preguntar por ella durante 5
           minutos. Si lo que contesta no es una imagen (por ejemplo, una página de error), no se guarda nada.</li>
       </ol>
@@ -1665,10 +1697,13 @@
         <code>www.</code>), y se queda con las públicas. Lo recuerda 10 minutos.</li>
       <li>La pide con <code>curl --resolve panaderia-luna.com:443:&lt;dirección&gt; --proto =https --fail
         https://panaderia-luna.com/wp-content/uploads/…</code>: <code>--resolve</code> hace que <code>curl</code> vaya a esa dirección sin
-        mirar tu fichero de hosts, y comprueba el certificado de <code>panaderia-luna.com</code>.</li>
+        mirar tu fichero de hosts, y comprueba el certificado de <code>panaderia-luna.com</code>. No deja que <code>curl</code> siga las
+        redirecciones (<code>--max-redirs 0</code>): las sigue él, hasta 3, solo a <code>https</code> y a un dominio (no a una dirección IP
+        ni a otro puerto) cuyas direcciones, preguntadas otra vez al DNS cifrado, sean públicas. Nunca va a tu equipo ni a la red local.</li>
       <li>Si llega con <code>200</code> y es una imagen (<code>Content-Type: image/…</code>), la guarda en la carpeta y la devuelve. Si no
         está (<code>404</code>, o <code>403</code>, que es lo que da PrestaShop cuando falta su carpeta), devuelve 404 y lo apunta en su
-        registro.</li>
+        registro. Un <code>.svg</code> (<code>image/svg+xml</code>) lo devuelve sin guardarlo y con la cabecera
+        <code>Content-Security-Policy: script-src 'none'</code>, que no deja ejecutar sus scripts.</li>
     </ol>
     <p>Para comprobarlo: <code data-so="linux">grep -A10 nexum-imagenes /opt/config/httpd-vhosts.conf</code><code data-so="mac">grep -A10 nexum-imagenes /Library/Nexum/XAMPP-compartido/httpd-vhosts.conf</code>, abre una página con imágenes que no tengas y
       mira que aparecen en la carpeta, y <code>tail ~/.nexum/imagenes-intermediario.log</code> para las que no están en producción.</p>
@@ -1820,6 +1855,8 @@
     <p>Para comprobarlo: <code>ls /opt/htdocs/ferreteria-norte/var/cache</code> sale vacía.</p>
   </details>
   <ul>
+    <li><b>«Sitio de FileZilla…»</b>: elegir o cambiar qué sitio de FileZilla es el del proyecto (o quitárselo). Ver
+      <a href="#filezilla">FileZilla en cada proyecto</a>.</li>
     <li><b>«Limpiar proyecto…»</b>: su caché, sus registros y, en WordPress, los restos de las actualizaciones. Ver
       <a href="#limpiar-proyecto">Limpiar un proyecto</a>.</li>
     <li><b>«Imágenes de producción…»</b> (WordPress y PrestaShop) y <b>«Descargar de producción las imágenes que faltan…»</b>
@@ -1981,26 +2018,57 @@
   </details>
 
   <!-- ------------------------------------------------------------------ personalizar -->
+  <h3 id="filezilla">FileZilla en cada proyecto</h3>
+  <p>El botón <b>«FileZilla»</b> del visor (el del proyecto cargado y el de un proyecto de Docker) abre
+    <a href="https://filezilla-project.org/" target="_blank" rel="noopener">FileZilla</a>, el programa para subir y bajar ficheros por FTP o
+    SFTP, <b>ya conectado al servidor del proyecto</b> y con la carpeta del proyecto a la izquierda. Usa los sitios que ya tienes en su
+    <b>Gestor de sitios</b>, con su usuario y su contraseña: Nexum solo los lee y apunta cuál es el de cada proyecto
+    (<span data-so="linux"><code>~/.nexum/filezilla-sitios</code></span><span data-so="mac">en su carpeta de ajustes</span>). No guarda
+    contraseñas ni cambia nada de FileZilla.</p>
+  <ol class="pasos-tarea">
+    <li><b>La primera vez</b>, al pulsar «FileZilla» sale «Sitio de FileZilla de panaderia-luna» con la lista de tus sitios: su nombre y,
+      debajo, el protocolo, el usuario y el servidor (por ejemplo «FTP · luna@ftp.panaderia-luna.es») y su carpeta del Gestor de sitios, si
+      está en una. Sale marcado el que más se parece al proyecto por su nombre o su servidor.</li>
+    <li><b>Comprueba que es el suyo</b> (o busca otro escribiendo parte de su nombre, servidor o usuario) y pulsa <b>«Abrir
+      FileZilla»</b>. Se apunta y FileZilla se abre conectado. Las siguientes veces el botón lo abre directamente.</li>
+  </ol>
+  <ul>
+    <li><b>Si aún no tienes el sitio</b>: «Abrir el Gestor de sitios» abre el de FileZilla para crearlo; después, <b>«Volver a leer»</b> y
+      sale en la lista.</li>
+    <li><b>Para cambiarlo o quitarlo</b>: ⋮ → <b>«Sitio de FileZilla…»</b>, con <b>«Quitar el sitio»</b> si ya tenía uno. Si borras o
+      renombras el sitio en FileZilla, la próxima vez se vuelve a preguntar.</li>
+    <li><b>Si FileZilla no está instalado</b>, lo dice y da la orden para instalarlo, con «Copiar la orden»:
+      <span data-so="linux"><code>sudo apt install filezilla</code> (también vale el de Flathub)</span><span data-so="mac"><code>brew install
+      --cask filezilla</code>, o desde su página de descargas</span>.</li>
+    <li>Al dejar el ratón encima, el botón dice a qué sitio se conecta («Abrir FileZilla con el sitio «Panadería Luna»»). Como los demás,
+      se puede ocultar o mover en <a href="#personalizar-botones">Personalizar los botones</a>.</li>
+  </ul>
+  <p>En la terminal es lo mismo que <code>filezilla -c "0/Panadería Luna" -a /opt/htdocs/panaderia-luna</code>.</p>
+
   <h3 id="personalizar-botones">Personalizar los botones</h3>
   <p>«Personalizar los botones…», en el menú ⋮ (o «Personalizar…» en <a href="#apariencia">Sistema → Apariencia</a>). Vale para los
     botones del proyecto cargado y para los del visor de un proyecto de Docker. Solo cambia cómo se ve la ventana: no toca ningún
     proyecto.</p>
   <ul>
-    <li><b>La lista</b> (a la izquierda): Abrir web, VS Code, Repositorio (GitHub), phpMyAdmin, Panel, Docker, Compartir, Log, Actualizar,
-      Imágenes de producción, Unlink, Correo y Terminal (estos dos, solo en el visor «Arriba»). En los cuadrados con el nombre
-      debajo, si no cabe, phpMyAdmin sale como «PMA» e Imágenes de producción como «Imágenes». Su casilla
-      dice si se ve («Verlo en el visor»), y las flechas <b>«Antes»</b> y <b>«Después»</b> lo mueven.</li>
+    <li><b>«Así quedan»</b>: todos los botones, del tamaño real y en su orden, con ⋮ al final: Abrir web, VS Code, Repositorio (GitHub), FileZilla,
+      phpMyAdmin, Panel, Docker, Compartir, Log, Actualizar, Imágenes de producción, Unlink, Correo y Terminal (estos dos, solo en el visor
+      «Arriba»). En los cuadrados con el nombre debajo, si no cabe, phpMyAdmin sale como «PMA» e Imágenes de producción como «Imágenes».
+      <ul>
+        <li><b>Para cambiar el orden</b>, arrastra un botón y suéltalo encima de otro: una raya de color marca si cae delante o detrás.
+          Soltado encima de ⋮, va al final.</li>
+        <li><b>Para ocultarlo</b>, púlsalo: sale apagado y no se verá en el visor. Pulsado otra vez, vuelve a verse.</li>
+      </ul></li>
     <li><b>Estilo</b>: <b>«Icono y nombre en horizontal (solo en el visor clásico)»</b> (como vienen), <b>«Solo el icono (cuadrado)»</b> o
       <b>«Icono y nombre (cuadrado)»</b>. Con solo
       el icono, el nombre sale al dejar el ratón encima.</li>
-    <li><b>Tamaño</b>: el lado del cuadrado, de 32 a 128 píxeles (se ve al lado, como «44×44 px»). Al cambiar de estilo propone 44 o 88; con
-      «Icono y nombre», como poco 72. Con «en horizontal» no se usa. Si en el visor no caben todos en una línea, los que no caben pasan a
-      la siguiente: la ventana no se ensancha por ellos.</li>
-    <li><b>Con el visor «Arriba»</b>, los de la barra de arriba son siempre cuadrados y pequeños, con su nombre debajo (con «Solo el icono
-      (cuadrado)», sin el nombre), y el tamaño no se usa: ahí valen la lista, el orden y si llevan el nombre.</li>
+    <li><b>Tamaño</b> (con el visor «Arriba», <b>«Tamaño en Proyectos y Docker»</b>): el lado del cuadrado, de 32 a 128 píxeles (se ve al
+      lado, como «44×44 px»). Al cambiar de estilo propone 44 o 88; con «Icono y nombre», como poco 72. Con «en horizontal» no se usa. Si
+      en el visor no caben todos en una línea, los que no caben pasan a la siguiente: la ventana no se ensancha por ellos.</li>
+    <li><b>«Tamaño arriba»</b> (solo con el visor «Arriba»): el de los botones de la barra de arriba, siempre cuadrados, con su nombre
+      debajo (con «Solo el icono (cuadrado)», sin el nombre). De 56 píxeles (el de partida) a 80: con ellos crecen el icono y el nombre, y
+      la barra se hace más alta. Con el visor «Arriba», «Así quedan» los enseña como en la barra.</li>
     <li><b>⋮</b>, con los estilos cuadrados, sale solo con su icono, sin el texto «Más».</li>
-    <li><b>«Así quedan»</b>: una vista previa, del tamaño real, con ⋮ al final.</li>
-    <li><b>«Como al principio»</b>: todos visibles, en el orden de siempre y con su nombre.</li>
+    <li><b>«Como al principio»</b>: todos visibles, en el orden de siempre, con su nombre y arriba de 56 píxeles.</li>
     <li><b>«Guardar»</b> lo aplica. «Cancelar» lo deja como estaba.</li>
   </ul>
   <p>⋮ (el último) y los propios de Docker (Versiones de PHP, Arrancar o Parar) salen siempre. Unlink es solo del proyecto cargado, y
@@ -3050,7 +3118,9 @@
       proyectos, la base queda asociada a la carpeta (Cargar proyecto la usa).</li>
     <li><b>Pulsa «Cargar».</b> El aviso «¿Cargar … en …?» te recuerda que se BORRAN todas sus tablas y trae la casilla
       «Guardar antes una copia en ~/nexum-backups», desmarcada. Sin ella, avisa en rojo: «Sin copia, lo que se sustituya no se podrá
-      recuperar.» Márcala si la base tiene algo que no esté en el fichero que cargas, como cambios hechos en local. Confirma con <b>«Vaciar y cargar»</b>. Si root de MariaDB tiene contraseña, te la pide; después, la de administrador.</li>
+      recuperar.» Márcala si la base tiene algo que no esté en el fichero que cargas, como cambios hechos en local. Debajo va la casilla
+      <b>«Cargar como root (solo volcados de confianza: vistas y rutinas de otros usuarios)»</b>, también desmarcada (ver «Con qué usuario se
+      carga», abajo). Confirma con <b>«Vaciar y cargar»</b>. Si root de MariaDB tiene contraseña, te la pide; después, la de administrador.</li>
     <li><b>Espera.</b> Una barra enseña el avance. Al acabar dice «BBDD «…» cargada».</li>
   </ol>
   <p>Si esa base de datos ya existe en otra versión, el aviso es distinto: ««…» ya existe en lampp-…». Te pregunta si quieres meterla también
@@ -3067,28 +3137,68 @@
   </ul>
   <div class="nota cuidado"><b>Si cancelas la carga</b>Te pregunta «¿Cancelar la carga?»: la base se queda a medias, con lo que se haya cargado
     hasta ese momento. Lo que tenía antes está en la copia de <code>~/nexum-backups</code>, si la guardaste.</div>
-  <div class="nota"><b>Con todos los permisos</b>La copia se carga como <code>root</code>, el usuario de MariaDB con todos los permisos: lo que
-    traiga (otras bases, usuarios, vistas o rutinas) se carga tal cual, sin «Access denied». Solo los <code>SET GLOBAL</code> del volcado no
-    se ejecutan, porque cambiarían el MariaDB de todas tus webs.</div>
+  <div class="nota"><b>Con qué usuario se carga</b>De serie, con el <b>usuario propio de esa BBDD</b>, <code>lvm_bd_wp_panaderia_luna</code>,
+    que solo puede tocar esa base: un volcado de una web comprometida no puede cambiar otras bases, crear usuarios, instalar plugins ni
+    cambiar el servidor. Los <code>DEFINER</code> se quitan, los <code>SET GLOBAL</code> pasan a <code>DO 0</code> (no hacen nada) y la
+    línea del modo sandbox se quita. Si MariaDB tiene activos los motores FEDERATED, CONNECT, SPIDER u OQGRAPH, no se carga: con ellos, una
+    tabla del volcado podría entrar como root. Al acabar se borran los eventos del volcado y las tablas con <code>DATA DIRECTORY</code> o
+    <code>INDEX DIRECTORY</code>, y las vistas y rutinas <code>SQL SECURITY INVOKER</code> pasan a <code>DEFINER</code>; de todo eso avisa en el
+    registro.
+    <p>Si la carga falla por permisos (el volcado trae vistas o rutinas de otros usuarios, necesita SUPER o toca otras bases o usuarios), el
+      registro lo dice: «El error es de permisos…». Si el volcado es <b>de confianza</b>, vuelve a cargarlo con la casilla <b>«Cargar como
+      root»</b> marcada (en la terminal, <code>--como-root</code>). Como root, lo que traiga se ejecuta con todos los permisos sobre todo el
+      MariaDB; por eso el programador de eventos se apaga mientras carga y se hace una foto antes y después (usuarios y permisos, plugins,
+      eventos de todas las bases, las variables de los registros y del programador, la lista de bases y que root siga entrando): lo que
+      cambie sale en el registro bajo «ATENCION».</p>
+    <p>Copiar una BBDD tuya a otra versión (<a href="#bbdd-copiar">Copiar</a> o <a href="#replicar">Replicar</a>) se hace siempre como root,
+      porque es tu propia BBDD.</p></div>
   <details class="terminal"><summary>En la terminal</summary>
     <p>La orden del programa: <code>nexum importar-bd ~/Descargas/wp_panaderia_luna.sql.gz wp_panaderia_luna --copia --proyecto panaderia-luna</code>.
       <code>--copia</code> es la casilla «Guardar antes una copia»; <code>--proyecto</code>, el desplegable «Proyecto (opcional)»;
-      <code>--crear</code> la crea si no existe (la ventana no lo usa: la base ya está elegida).</p>
+      <code>--crear</code> la crea si no existe (la ventana no lo usa: la base ya está elegida); <code>--como-root</code>, la casilla «Cargar
+      como root».</p>
     <p>Lo que hace, paso a paso:</p>
     <div data-so="linux"><ol>
       <li>Mira qué es el fichero por sus primeros bytes (gzip, zip o texto) y comprueba que la terminación cuadra. Si no es un
         <code>.gz</code> o <code>.zip</code> válido, para sin tocar nada.</li>
       <li>Si la base tiene tablas y has pedido la copia, la guarda antes, como en <a href="#bbdd-descargar">Descargar una copia</a>, en
         <code>~/nexum-backups/bbdd/lampp-8.4/wp_panaderia_luna-antes-de-cargar-20261110-103000.sql.gz</code>. Si no se puede guardar, para.</li>
+      <li>Sin <code>--como-root</code>, mira que MariaDB no tenga activos los motores FEDERATED, CONNECT, SPIDER u OQGRAPH:
+        <code>SELECT GROUP_CONCAT(ENGINE) FROM information_schema.ENGINES WHERE ENGINE IN ('FEDERATED', 'CONNECT', 'SPIDER', 'OQGRAPH') AND
+        SUPPORT IN ('YES', 'DEFAULT')</code>. Si hay alguno, para sin tocar nada («No se carga: MariaDB tiene activos los motores…»).</li>
       <li>Vacía la base borrándola y creándola otra vez con su mismo juego de caracteres:
         <code>/opt/lampp/bin/mysql -uroot -e "DROP DATABASE `wp_panaderia_luna`; CREATE DATABASE `wp_panaderia_luna` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"</code></li>
       <li>Deja que el servidor acepte filas grandes, hasta 1 GB:
         <code>/opt/lampp/bin/mysql -uroot -e "SET GLOBAL max_allowed_packet = 1073741824"</code></li>
-      <li>Carga el volcado como <code>root</code>, descomprimiéndolo al vuelo, quitando los <code>DEFINER</code> (el usuario que creó cada
-        vista o disparador en producción, que aquí no existe) y cambiando los <code>SET GLOBAL</code> por <code>DO 0</code>, que no hace nada:
-        <code>gzip -dc wp_panaderia_luna.sql.gz | sed -E -e 's/^(\/\*![0-9]* *)?SET GLOBAL [^;*]*/\1DO 0 /' -e 's/DEFINER=`[^`]*`@`[^`]*`//g' | /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 --binary-mode --local-infile=0 --max-allowed-packet=1G wp_panaderia_luna</code>.
-        <code>--binary-mode</code> y <code>--local-infile=0</code> impiden que el volcado ejecute órdenes o lea ficheros de tu equipo. Si el
-        volcado empieza por <code>/*M!999999\- enable the sandbox mode */</code>, se quita esa línea (los MariaDB antiguos no la entienden).</li>
+      <li>Prepara el usuario de la base. Antes bloquea los <code>lvm_bd_…</code> que hubiera dejado abiertos una carga cortada (y root repasa
+        sus bases). Después le da una contraseña nueva al azar (va en <code>MYSQL_PWD</code>; en la orden solo su huella) y los permisos de su
+        base, nada más:
+        <code>CREATE USER IF NOT EXISTS 'lvm_bd_wp_panaderia_luna'@'localhost' IDENTIFIED BY PASSWORD '*…'; ALTER USER … ACCOUNT UNLOCK;
+        GRANT ALL PRIVILEGES ON `wp\_panaderia\_luna`.* TO 'lvm_bd_wp_panaderia_luna'@'localhost'</code> (el <code>_</code>, escapado: si no,
+        valdría también para otras bases parecidas).</li>
+      <li>Carga el volcado con ese usuario, descomprimiéndolo al vuelo. Quita la línea del modo sandbox
+        (<code>/*M!999999\- enable the sandbox mode */</code>, o sin la M, que los MariaDB antiguos no entienden), los <code>DEFINER</code> (el
+        usuario que creó cada vista o disparador en producción, que aquí no existe: quedan del que carga) y cambia los <code>SET GLOBAL</code>
+        por <code>DO 0</code>, que no hace nada (cambiarían el MariaDB de todas tus webs). Un filtro cambia además al vuelo la palabra
+        <code>INVOKER</code> por <code>DEFINER</code> (con las mismas mayúsculas y el mismo largo; no toca los nombres que la llevan dentro, como
+        <code>invoker_id</code>):
+        <code>gzip -dc wp_panaderia_luna.sql.gz | sed -E -e '/^\/\*M?!999999\\-/d' -e 's/^(\/\*!M?[0-9]* *)?SET GLOBAL [^;*]*/\1DO 0 /' -e 's/DEFINER=`[^`]*`@`[^`]*`//g' | &lt;filtro de INVOKER&gt; | MYSQL_PWD=… /opt/lampp/bin/mysql -ulvm_bd_wp_panaderia_luna --default-character-set=utf8mb4 --binary-mode --local-infile=0 --max-allowed-packet=1G wp_panaderia_luna</code>.
+        <code>--binary-mode</code> y <code>--local-infile=0</code> impiden que el volcado ejecute órdenes o lea ficheros de tu equipo.</li>
+      <li>Al acabar (también si se ha cortado): corta las conexiones del usuario (<code>KILL USER 'lvm_bd_wp_panaderia_luna'@'localhost'</code>);
+        borra los eventos del volcado y las tablas con <code>DATA DIRECTORY</code> o <code>INDEX DIRECTORY</code> (guardan sus ficheros fuera de
+        la carpeta de MariaDB); pasa a <code>DEFINER</code> las vistas y rutinas <code>SQL SECURITY INVOKER</code> que queden (las que no se
+        dejan, las borra); y avisa de cada cosa. Luego bloquea el usuario: lo borra y lo crea otra vez con otra contraseña al azar,
+        <code>ACCOUNT LOCK</code>, solo con los permisos de su base y sin <code>CREATE VIEW</code>, <code>CREATE ROUTINE</code>,
+        <code>ALTER ROUTINE</code> ni <code>EVENT</code>. Ya no puede entrar, pero sus vistas y disparadores siguen funcionando. Por último,
+        root repasa la base y borra (solo <code>DROP</code>) lo INVOKER, los eventos o las tablas con <code>DIRECTORY</code> que quedaran.</li>
+      <li>Si ha fallado por permisos (<code>Access denied</code>, <code>SUPER privilege</code>, <code>definer does not exist</code>…), lo dice y
+        te propone <code>--como-root</code>.</li>
+      <li>Con <code>--como-root</code>, en lugar de los tres pasos anteriores: dice «Se carga como root (--como-root): solo para volcados de
+        confianza»; hace la foto de antes; apaga el programador de eventos si estaba encendido (<code>SET GLOBAL event_scheduler = OFF</code>);
+        carga con <code>/opt/lampp/bin/mysql -uroot</code> y el mismo <code>sed</code> (sin el filtro de INVOKER); deja el programador como
+        estaba (si el volcado lo ha encendido, lo avisa y lo apaga); y compara la foto de después con la de antes. Si root ya no entra, o algo
+        ha aparecido, cambiado o desaparecido, lo pone bajo «ATENCION» («nuevo o cambiado: …», «ya no está: …»); si no, «Repaso de MariaDB
+        después de cargar como root: nada nuevo».</li>
       <li>Apunta la fecha de la carga en <code>~/.nexum/importaciones</code> (la «· importada» de la lista).</li>
       <li>Crea o deja al día el administrador de pruebas, <code>local@local.test</code> o el de Ajustes (lo mismo que
         <code>nexum usuario-pruebas wp_panaderia_luna</code>) y pone la base en el correo de pruebas (lo mismo que
@@ -3102,7 +3212,8 @@
       <li>Los mismos pasos que en Linux, con el cliente <code>/Applications/XAMPP/xamppfiles/bin/mysql</code>.</li>
       <li>La copia de antes se llama <code>~/nexum-backups/bbdd/XAMPP-8.4.27/wp_panaderia_luna-antes-de-cargar-20261110-103000.sql.gz</code>.</li>
       <li>La carga:
-        <code>gzip -dc wp_panaderia_luna.sql.gz | sed -E -e 's/^(\/\*![0-9]* *)?SET GLOBAL [^;*]*/\1DO 0 /' -e 's/DEFINER=`[^`]*`@`[^`]*`//g' | /Applications/XAMPP/xamppfiles/bin/mysql -uroot --default-character-set=utf8mb4 --binary-mode --local-infile=0 --max-allowed-packet=1G wp_panaderia_luna</code></li>
+        <code>gzip -dc wp_panaderia_luna.sql.gz | sed -E -e '/^\/\*M?!999999\\-/d' -e 's/^(\/\*!M?[0-9]* *)?SET GLOBAL [^;*]*/\1DO 0 /' -e 's/DEFINER=`[^`]*`@`[^`]*`//g' | &lt;filtro de INVOKER&gt; | MYSQL_PWD=… /Applications/XAMPP/xamppfiles/bin/mysql -ulvm_bd_wp_panaderia_luna --default-character-set=utf8mb4 --binary-mode --local-infile=0 --max-allowed-packet=1G wp_panaderia_luna</code>
+        (con <code>--como-root</code>, <code>-uroot</code> y sin el filtro de INVOKER).</li>
       <li>Con <code>--proyecto</code>, la carpeta es <code>/Library/Nexum/XAMPP-compartido/htdocs/panaderia-luna</code>.</li>
     </ol></div>
     <p>Hecho a mano, sin los arreglos del programa, sería solo: <code data-so="linux">gzip -dc wp_panaderia_luna.sql.gz | /opt/lampp/bin/mysql -uroot wp_panaderia_luna</code><code data-so="mac">gzip -dc wp_panaderia_luna.sql.gz | /Applications/XAMPP/xamppfiles/bin/mysql -uroot wp_panaderia_luna</code>.</p>
@@ -3132,8 +3243,9 @@
       su BBDD)…».</li>
   </ul>
   <details class="terminal"><summary>En la terminal</summary>
-    <p>La orden del programa: <code>nexum copiar-bd wp_panaderia_luna 8.2 8.4</code> (base, versión de origen, versión de destino).
-      Si el destino ya la tiene, la ventana añade <code>--sustituir</code> y, con la casilla marcada, <code>--copia</code>. Desde Proyectos, con
+    <p>La orden del programa: <code>nexum copiar-bd wp_panaderia_luna 8.2 8.4 --como-root</code> (base, versión de origen, versión de
+      destino). La ventana siempre añade <code>--como-root</code>: es tu propia BBDD, así que se carga como root, con todos los permisos
+      (sin él, con el usuario de la base, como un volcado de fuera). Si el destino ya la tiene, la ventana añade <code>--sustituir</code> y, con la casilla marcada, <code>--copia</code>. Desde Proyectos, con
       otro nombre o carpeta: <code>… --como wp_panaderia_luna_84 --carpeta panaderia-luna</code> (<code>--carpeta -</code>: sin carpeta).</p>
     <p>Lo que hace, paso a paso:</p>
     <div data-so="linux"><ol>
@@ -3144,7 +3256,7 @@
       <li>Descarga la de origen a un fichero temporal solo tuyo, <code>~/.nexum/copia-wp_panaderia_luna-XXXXXX.sql.gz</code>, igual que
         <a href="#bbdd-descargar">Descargar una copia</a> (con un MariaDB temporal si la de origen no está en marcha).</li>
       <li>Si el destino es la versión activa en marcha, lo carga en ella como <a href="#bbdd-cargar">Cargar una copia</a>
-        (<code>importar-bd … --crear</code>).</li>
+        (<code>importar-bd … --crear --como-root</code>).</li>
       <li>Si no, arranca un MariaDB temporal del destino, sin red (<code>--skip-networking</code>: solo se llega a él por un <b>socket</b>, un
         fichero especial que hace de enchufe, en una carpeta temporal):
         <code>sudo /opt/lampp-8.4/mysql/bin/mariadbd --defaults-file=/opt/lampp-8.4/etc/my.cnf --datadir=/opt/lampp-8.4/var/mysql --user=&lt;dueño de los datos&gt; --skip-networking --socket=/tmp/lvm-mysql-XXXX/mysql.sock</code>
@@ -5780,6 +5892,10 @@ subjectAltName = DNS:panaderia-luna.com,DNS:www.panaderia-luna.com</code></pre>
       <li data-x="41.5" data-y="93"><b>Dejar en la bandeja al cerrar</b><span>Encendido, cerrar la ventana la esconde en un icono junto al reloj, con lo básico: abrirla, arrancar o parar, web.local y salir.</span></li>
     </ol>
   </figure>
+  <p><b>Contraseña de administrador.</b> Cuánto la recuerda la ventana para no pedirla en cada tarea: <b>«15 minutos sin usarla»</b> (de
+    partida), <b>«1 hora sin usarla»</b>, <b>«Mientras la ventana esté abierta»</b> o <b>«No recordarla (pedirla en cada tarea)»</b>. Al
+    cambiarlo se olvida la que hubiera. <b>«Olvidarla»</b> la borra ahora (solo se puede pulsar si hay una recordada): la próxima tarea
+    la vuelve a pedir. Más en <a href="#ventana-contrasena">La contraseña de administrador</a>.</p>
   <p><b>Abrir al iniciar sesión.</b> Debajo de «Dejar en la <span data-so="linux">bandeja</span><span data-so="mac">barra de
     menús</span> al cerrar», un interruptor: encendido, Nexum Dev Stack se abre solo cada vez que entras en tu sesión. Si también está
     puesto el icono <span data-so="linux">junto al reloj</span><span data-so="mac">de la barra de menús</span>, arranca escondido en él,
@@ -5797,7 +5913,8 @@ subjectAltName = DNS:panaderia-luna.com,DNS:www.panaderia-luna.com</code></pre>
     terminal (<code>sudo apt install</code> con la ruta del paquete); después, abre de nuevo el programa.</div>
   <div class="se-configura"><b>Qué se puede configurar</b>
     <ul>
-      <li><b>De partida:</b> con el icono junto al reloj, y sin abrirse al iniciar sesión.</li>
+      <li><b>De partida:</b> con el icono junto al reloj, sin abrirse al iniciar sesión y recordando la contraseña de administrador 15
+        minutos sin usarla.</li>
       <li data-so="linux"><b>Si lo quitas en «Aplicaciones al inicio»</b> de Ubuntu, el interruptor sale apagado.</li>
       <li data-so="linux"><b>Si falta su componente</b>, el interruptor sale apagado y la fila dice cómo instalarlo: <code>sudo apt install gir1.2-ayatanaappindicator3-0.1</code>.</li>
     </ul>
@@ -5956,14 +6073,15 @@ subjectAltName = DNS:panaderia-luna.com,DNS:www.panaderia-luna.com</code></pre>
   </ul>
   <p><b>El diálogo «Botones del proyecto»</b></p>
   <ul>
-    <li><b>La lista</b>: Abrir web, VS Code, Repositorio (GitHub), phpMyAdmin, Panel, Docker, Compartir, Log, Actualizar, Imágenes de
-      producción, Unlink, Correo y Terminal. La casilla de cada uno lo enseña u
-      oculta en el visor; las flechas «Antes» y «Después» lo mueven.</li>
     <li><b>«Estilo»</b>: «Icono y nombre en horizontal (solo en el visor clásico)», «Solo el icono (cuadrado)» o «Icono y nombre
       (cuadrado)».</li>
-    <li><b>«Tamaño»</b>: el lado del cuadrado, de 32 a 128 px, con su medida al lado. Con «en horizontal» no se usa. De partida, 44 px solo con el
-      icono y 88 px con icono y nombre.</li>
-    <li><b>«Así quedan»</b>: la vista previa, con ⋮, que sale siempre, al final.</li>
+    <li><b>«Tamaño arriba»</b> (solo con el visor «Arriba»): el lado de los botones de la barra de arriba, de 56 px (el de partida) a 80 px,
+      con su medida al lado.</li>
+    <li><b>«Tamaño»</b> (con el visor «Arriba», «Tamaño en Proyectos y Docker»): el lado del cuadrado, de 32 a 128 px, con su medida al
+      lado. Con «en horizontal» no se usa. De partida, 44 px solo con el icono y 88 px con icono y nombre.</li>
+    <li><b>«Así quedan»</b>: todos los botones (Abrir web, VS Code, Repositorio, FileZilla, phpMyAdmin, Panel, Docker, Compartir, Log, Actualizar,
+      Imágenes de producción, Unlink, Correo y Terminal), con ⋮, que sale siempre, al final. Se ordenan arrastrándolos: una raya marca
+      dónde caen. Al pulsar uno, se oculta (sale apagado) o vuelve a verse.</li>
     <li><b>«Como al principio»</b>: vuelve a los botones de siempre.</li>
     <li><b>«Cancelar» / «Guardar»</b>: al guardar, abajo sale «Botones del proyecto guardados».</li>
   </ul>
@@ -6513,7 +6631,8 @@ subjectAltName = DNS:panaderia-luna.com,DNS:www.panaderia-luna.com</code></pre>
       <li>Cuando cloudflared dice su dirección <code>https://….trycloudflare.com</code>, el proxy la guarda, con la contraseña y la hora de
         cierre, en <code>~/.nexum/tunel/estado</code> (solo legible por ti). Lo que pasa se apunta en
         <code>~/.nexum/tunel/registro</code>.</li>
-      <li>El proxy, en cada petición: si no trae la contraseña, enseña la página «Web en pruebas»; con la buena, le da al navegador una
+      <li>El proxy, en cada petición: solo atiende rutas (<code>/…</code>); una con la dirección entera
+        (<code>GET http://otra-web/…</code>) recibe «Petición no válida». Si no trae la contraseña, enseña la página «Web en pruebas»; con la buena, le da al navegador una
         <b>cookie</b> (un dato pequeño que el navegador guarda y devuelve en cada visita) para no volver a pedirla. Nunca deja pasar
         <code>/phpmyadmin</code>, <code>/server-status</code>, <code>/dashboard</code>, <code>/xampp</code>… ni los ficheros ocultos; con
         <code>--admin bloquear</code>, tampoco <code>/wp-admin</code>, <code>/wp-login.php</code>, <code>/xmlrpc.php</code> ni la carpeta del
@@ -6893,8 +7012,10 @@ subjectAltName = DNS:panaderia-luna.com,DNS:www.panaderia-luna.com</code></pre>
     <dt><code>list-db</code></dt><dd>Las bases de datos de cada versión. Solo lee. Ejemplo: <code>nexum list-db</code>.</dd>
     <dt><code>crear-bd &lt;base&gt;</code></dt><dd>Crea una base vacía (con la codificación <code>utf8mb4_general_ci</code>, la que
       admite cualquier carácter, también emojis). Ejemplo: <code>nexum crear-bd wp_moda_verde</code>.</dd>
-    <dt><code>importar-bd &lt;fichero&gt; &lt;base&gt; [--crear] [--copia] [--proyecto &lt;carpeta&gt;]</code></dt><dd>Carga un volcado
-      (<code>.sql</code>, <code>.gz</code> o <code>.zip</code>) en una base. <code>--crear</code> la crea si no existe. Si ya existe,
+    <dt><code>importar-bd &lt;fichero&gt; &lt;base&gt; [--crear] [--copia] [--proyecto &lt;carpeta&gt;] [--como-root]</code></dt><dd>Carga un volcado
+      (<code>.sql</code>, <code>.gz</code> o <code>.zip</code>) en una base, con el usuario de esa base (<code>lvm_bd_&lt;base&gt;</code>,
+      que solo puede tocarla); con <code>--como-root</code>, como root (solo volcados de confianza: vistas y rutinas de otros usuarios).
+      Ver <a href="#bbdd-cargar">Cargar una copia de producción</a>. <code>--crear</code> la crea si no existe. Si ya existe,
       antes borra todas sus tablas: con <code>--copia</code> guarda antes una copia en <code>~/nexum-backups</code>. Con
       <code>--proyecto</code>, la deja como la base de esa carpeta: en un WordPress rehace su <code>wp-config.php</code>; en una tienda
       PrestaShop, su <code>parameters.php</code> pasa a usarla. Ejemplo: <code>nexum importar-bd ~/Descargas/clinica.sql.gz
@@ -6902,11 +7023,13 @@ subjectAltName = DNS:panaderia-luna.com,DNS:www.panaderia-luna.com</code></pre>
     <dt><code>exportar-bd &lt;base&gt; &lt;fichero&gt; [versión]</code></dt><dd>Guarda una copia de una base en un fichero
       <code>.zip</code>, <code>.sql</code> o <code>.sql.gz</code> (según la terminación que pongas). Sin versión, de la activa. Ejemplo:
       <code>nexum exportar-bd wp_panaderia_luna ~/Descargas/panaderia-luna.sql.gz</code>.</dd>
-    <dt><code>copiar-bd &lt;base&gt; &lt;origen&gt; &lt;destino&gt; [--como &lt;nombre&gt;] [--carpeta &lt;carpeta|-&gt;] [--sustituir [--copia]]</code></dt>
-    <dd>Copia una base de una versión a otra, para probar el proyecto con otro PHP. La de origen no se toca. <code>--como</code> le da otro
+    <dt><code>copiar-bd &lt;base&gt; &lt;origen&gt; &lt;destino&gt; [--como &lt;nombre&gt;] [--carpeta &lt;carpeta|-&gt;] [--sustituir [--copia]] [--como-root]</code></dt>
+    <dd>Copia una base de una versión a otra, para probar el proyecto con otro PHP. La de origen no se toca. Con <code>--como-root</code>
+    (la ventana siempre lo pone: es tu propia BBDD) se carga como root; sin él, con el usuario de la base, como en
+    <code>importar-bd</code>. <code>--como</code> le da otro
       nombre en la de destino. <code>--carpeta</code> dice a qué proyecto queda vinculada allí (<code>-</code> es ninguno). Si la de destino
       ya tiene una con ese nombre, solo la pisa con <code>--sustituir</code> (y con <code>--copia</code> guarda antes la que había).
-      Ejemplo: <code>nexum copiar-bd wp_panaderia_luna 8.2 8.4</code>.</dd>
+      Ejemplo: <code>nexum copiar-bd wp_panaderia_luna 8.2 8.4 --como-root</code>.</dd>
     <dt><code>vincular-bd &lt;base&gt; &lt;versión&gt; &lt;carpeta|-&gt;</code></dt><dd>Dice qué carpeta de proyecto usa esa base en esa
       versión: al cargar el proyecto, se carga con ella. Con <code>-</code>, la base deja de estar vinculada. Ejemplo:
       <code>nexum vincular-bd wp_academia_flor 8.4 academia-flor</code>.</dd>
@@ -6950,11 +7073,12 @@ subjectAltName = DNS:panaderia-luna.com,DNS:www.panaderia-luna.com</code></pre>
     <dt><code>gui-ramas-proyecto &lt;carpeta&gt;</code></dt><dd>Solo lee: la rama actual (<code>A|main</code>), los cambios sin commit
       (<code>N|0</code>) y una línea por rama, con si está en tu equipo y en <code>origin</code> (<code>R|desarrollo|0|1</code>). Es lo que
       pide la ventana para el diálogo de la rama. Ejemplo: <code>nexum gui-ramas-proyecto panaderia-luna</code>.</dd>
-    <dt><code>actualizar-proyecto &lt;carpeta&gt; [--codigo &lt;zip, tar.gz o carpeta&gt;] [--modo fusionar|sobrescribir] [--pull] [--bd &lt;fichero&gt;] [--base &lt;base&gt;] [--copia]</code></dt>
+    <dt><code>actualizar-proyecto &lt;carpeta&gt; [--codigo &lt;zip, tar.gz o carpeta&gt;] [--modo fusionar|sobrescribir] [--pull] [--bd &lt;fichero&gt;] [--base &lt;base&gt;] [--crear-base] [--copia] [--como-root]</code></dt>
     <dd>Trae lo de producción (la web de verdad, la publicada) al proyecto: <code>--pull</code> trae los cambios de git, <code>--codigo</code>
       pone encima el código de un fichero o carpeta (<code>fusionar</code> añade y cambia; <code>sobrescribir</code> además quita lo que no
       venga), <code>--bd</code> carga un volcado en su base (en <code>--base</code>, si quieres otra) y al final lo vuelve a cargar. Con
-      <code>--copia</code>, lo que se sustituye o se quita va antes a <code>~/nexum-backups</code>. Ejemplo: <code>nexum
+      <code>--copia</code>, lo que se sustituye o se quita va antes a <code>~/nexum-backups</code>. El volcado se carga como en
+      <code>importar-bd</code>: con el usuario de la base o, con <code>--como-root</code>, como root. Ejemplo: <code>nexum
       actualizar-proyecto ferreteria-norte --codigo ~/Descargas/ferreteria.zip --modo fusionar --bd ~/Descargas/ferreteria.sql.gz
       --copia</code>.</dd>
     <dt><code>borrar-proyecto &lt;carpeta&gt; [--bd &lt;base&gt; [--copia]]</code></dt><dd>Borra un proyecto entero, en orden: lo desmonta

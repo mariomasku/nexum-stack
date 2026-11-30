@@ -604,6 +604,8 @@ extension AppModel {
                                                 icon: github ? .logo("github") : .symbol("globe", Color.blue),
                                                 tip: "Abrir el repositorio: \(url)") { openURL(url) })
         }
+        // (FileZilla, con el sitio de su Gestor de sitios elegido para el proyecto)
+        items["filezilla"] = AnyView(self.filezillaButton(x.name, folder: HTDOCS + "/" + x.name, conf: c))
         items["pma"] = AnyView(VisorButton(conf: c, name: "phpMyAdmin", icon: .logo("phpmyadmin"),
                                            tip: db.isEmpty ? "Sin BBDD" : "Abrir \(db) en phpMyAdmin") {
             openURL("http://127.0.0.1/phpmyadmin/index.php?route=/database/structure&db=\(db)")
@@ -660,6 +662,7 @@ extension AppModel {
         if x.kind == "ps" && !db.isEmpty {
             items.append(("Vaciar la caché de la tienda", { self.clearCache(folder: x.name, db: db) }))
         }
+        items.append(("Sitio de FileZilla…", { self.filezilla(x.name, folder: HTDOCS + "/" + x.name, choose: true) }))
         items.append(("Limpiar proyecto…", { self.cleanProject(x) }))
         // (las imágenes de producción del cargado ya tienen su botón en el visor)
         let loaded = self.loadedEntry()?.name == x.name

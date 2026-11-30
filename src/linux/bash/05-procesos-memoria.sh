@@ -18,6 +18,11 @@ LAMPP_LINK=/opt/lampp
 # montada (todos si no hay ninguna), salvo la MariaDB de una version que usa en vivo un proyecto de
 # Docker (sin red, apuntada en LAMPP_BD_MARK_DIR): esa no se cierra ni al parar LAMPP
 function lampp_processes() {
+    # (con gui_memo, los que ya se han leido en esta orden: el python3 recorre todo /proc)
+    if [ "${GUI_MEMO_PROCS_OK:-0}" == 1 ]; then
+        [ -n "$GUI_MEMO_PROCS" ] && printf '%s\n' "$GUI_MEMO_PROCS"
+        return 0
+    fi
     python3 -I - "$LAMPP_LINK" "$LAMPP_BD_MARK_DIR" <<'EOF'
 import glob, os, pwd, re, sys
 link = sys.argv[1]

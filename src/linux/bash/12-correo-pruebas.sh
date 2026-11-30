@@ -97,6 +97,7 @@ PHP
 
 #@incluir comun/correo-pruebas/mail_on.sh
 #@incluir comun/seguridad-apache/apache_stale.sh
+#@incluir comun/seguridad-apache/memoria_desarrollo.sh
 # Numero del proceso de Mailpit: el de su .pid si es tuyo y es el del gestor o, si se ha perdido, el
 # que este en marcha con su binario
 function mailpit_pid() {
@@ -143,7 +144,7 @@ function mailpit_start() {
     for i in $(seq 30); do
         sleep 0.1
         p=$(pgrep -u "$(id -u)" -f -- "$MAILPIT_BIN --smtp" 2> /dev/null | head -1)
-        [ -n "$p" ] && curl -s --noproxy '*' --max-time 1 -o /dev/null "${MAIL_UI_URL}readyz" 2> /dev/null && break
+        [ -n "$p" ] && curl -q -s --noproxy '*' --max-time 1 -o /dev/null "${MAIL_UI_URL}readyz" 2> /dev/null && break
     done
     p=$(pgrep -u "$(id -u)" -f -- "$MAILPIT_BIN --smtp" 2> /dev/null | head -1)
     if [ -z "$p" ]; then
@@ -193,7 +194,7 @@ function mailpit_install() {
     tmp=$(mktemp -d "$LOG_DIR/mailpit-descarga.XXXXXX") || return 1
     task_step
     echo "Descargando $(basename "$url")..."
-    if ! curl -fsSL "${tls[@]}" --retry 2 --max-time 600 -o "$tmp/mailpit.tar.gz" "$url"; then
+    if ! curl -q -fsSL "${tls[@]}" --retry 2 --max-time 600 -o "$tmp/mailpit.tar.gz" "$url"; then
         rm -rf "$tmp"
         echo "No se ha podido descargar Mailpit ($url)"
         echo "Se puede descargar a mano de https://github.com/axllent/mailpit/releases/tag/v$MAILPIT_VERSION"
@@ -343,7 +344,7 @@ function mail_command() {
             return 0 ;;
         vaciar)
             [ -n "$(mailpit_pid)" ] || { echo "Mailpit no esta en marcha"; return 1; }
-            run curl -fs --noproxy '*' --max-time 10 -X DELETE -o /dev/null "${MAIL_UI_URL}api/v1/messages" \
+            run curl -q -fs --noproxy '*' --max-time 10 -X DELETE -o /dev/null "${MAIL_UI_URL}api/v1/messages" \
                 || { echo "No se ha podido vaciar la bandeja de Mailpit"; return 1; }
             echo "Bandeja de Mailpit vacia"
             return 0 ;;
@@ -797,6 +798,7 @@ if own(path):
             new = new.replace(old, rep, 1) if old in new else ""
         if new:
             save(path, new, "Script lampp: solo cierra los procesos de sus .pid de verdad")
+#@incluir comun/seguridad-apache/memoria_desarrollo.py.txt
 # (las carpetas primero: si no se pudiera crear la de secure_file_priv, no se cambia el my.cnf)
 for c in sorted(changes, key=lambda c: not c[0].endswith("/")):
     print("|".join(c))
@@ -874,7 +876,7 @@ function secure_lampp() {
     mail=$(mail_secure_spec)
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/lvm-seguridad.XXXXXX") || return 2
     list=$(LVM_PHP_INI=${PHP_SECURE_INI//$'\n'/;} LVM_PHP_INI_85=$PHP_SECURE_INI_85 LVM_CORREO=$mail LVM_CORREO_PHP=$MAIL_WP_PHP \
-        LVM_CORREO_PRUEBA= /usr/bin/python3 -I -c "$SECURE_PY" \
+        LVM_CORREO_PRUEBA= LVM_MEMORIA_APACHE=$APACHE_MEMORY_CONF LVM_MEMORIA_MARIADB=$MARIADB_MEMORY_CNF /usr/bin/python3 -I -c "$SECURE_PY" \
         "$dir" "$tmp" "$v6" "$UNKNOWN_HOST_CONF" "$HOST_VHOST" "$UNKNOWN_HOST_SSL") || { rm -rf "$tmp"; return 2; }
     rm -rf "$tmp"
     local sudo=sudo
@@ -887,7 +889,7 @@ function secure_lampp() {
         fi
         list=$($sudo env LVM_SECURE_APPLY=1 LVM_FTP_USER="${SUDO_USER:-$USER}" LVM_PHP_INI="${PHP_SECURE_INI//$'\n'/;}" \
             LVM_PHP_INI_85="$PHP_SECURE_INI_85" LVM_CORREO="$mail" LVM_CORREO_PHP="$MAIL_WP_PHP" \
-            /usr/bin/python3 -I -c "$SECURE_PY" "$dir" \
+            LVM_MEMORIA_APACHE="$APACHE_MEMORY_CONF" LVM_MEMORIA_MARIADB="$MARIADB_MEMORY_CNF" /usr/bin/python3 -I -c "$SECURE_PY" "$dir" \
             "$tmp" "$v6" "$UNKNOWN_HOST_CONF" "$HOST_VHOST" "$UNKNOWN_HOST_SSL") || { $sudo rm -rf "$tmp"; return 2; }
         rooted=1
     fi
@@ -969,7 +971,7 @@ function secure_all() {
 # separadas por espacios. Para avisar en la ventana: protegerlas pide la contraseña.
 # La ventana lo pregunta cada 20 s y son unos 400 ms (un python3 por version), pero solo cambia si cambian
 # sus ficheros: con la misma huella (fecha, cambio, dueño y permisos de lo de etc, php/etc, apache2/conf y
-# lampp de cada version, y lo que se le pasa a SECURE_PY) y de hace menos de 10 min, la respuesta de antes.
+# lampp de cada version, SECURE_PY y lo que se le pasa) y de hace menos de 10 min, la respuesta de antes.
 # Sin cache con root (escribiria en tu carpeta) ni con LVM_SIN_CACHE
 function unsecured_versions() {
     local d tmp list out="" HOST_VHOST mail key="" cache=$LOG_DIR/cache/versiones-abiertas dirs=()
@@ -981,7 +983,7 @@ function unsecured_versions() {
     done
     if [ "$EUID" -ne 0 ] && [ -z "${LVM_SIN_CACHE:-}" ]; then
         key=$({ printf '%s\n' "$APP_VERSION" "$HOST_VHOST" "$mail" "$PHP_SECURE_INI" "$PHP_SECURE_INI_85" \
-                    "$MAIL_WP_PHP" "$UNKNOWN_HOST_SSL" "${dirs[@]}"
+                    "$MAIL_WP_PHP" "$UNKNOWN_HOST_SSL" "$SECURE_PY" "$APACHE_MEMORY_CONF" "$MARIADB_MEMORY_CNF" "${dirs[@]}"
                 for d in "${dirs[@]}"; do
                     find -H "$d/etc" "$d/php/etc" "$d/apache2/conf" "$d/lampp" -maxdepth 6 \
                         -printf '%C@ %T@ %U %G %m %p\n' 2> /dev/null
@@ -995,7 +997,7 @@ function unsecured_versions() {
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/lvm-seguridad.XXXXXX") || return 0
     for d in "${dirs[@]}"; do
         list=$(LVM_PHP_INI=${PHP_SECURE_INI//$'\n'/;} LVM_PHP_INI_85=$PHP_SECURE_INI_85 LVM_CORREO=$mail LVM_CORREO_PHP=$MAIL_WP_PHP \
-            LVM_CORREO_PRUEBA= python3 -I -c "$SECURE_PY" "$d" "$tmp" 1 "$UNKNOWN_HOST_CONF" "$HOST_VHOST" \
+            LVM_CORREO_PRUEBA= LVM_MEMORIA_APACHE=$APACHE_MEMORY_CONF LVM_MEMORIA_MARIADB=$MARIADB_MEMORY_CNF python3 -I -c "$SECURE_PY" "$d" "$tmp" 1 "$UNKNOWN_HOST_CONF" "$HOST_VHOST" \
             "$UNKNOWN_HOST_SSL" 2> /dev/null)
         if [ -n "$list" ] || { [ ! -f "$d/$SECURE_MARK" ] \
                 && { [ -f "$d/etc/xampp/startftp" ] || [ -f "$d/etc/lvm-startftp" ]; }; }; then

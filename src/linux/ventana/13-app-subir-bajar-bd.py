@@ -237,10 +237,10 @@ class AppSubirBajarBD:
             what = PROJECT_CONFIG_TEXT.get(project_kind(project))
             text += "\n\nDespués, «%s» pasa a ser la BBDD de %s%s." % (
                 db, project, ": " + what if what else "")
-        extra = copy_check()
+        extra = copy_check(as_root=True)
         if not confirm(self.win, title, text, ok_label, destructive=True, extra=extra):
             return
-        self.check_db_access(lambda pwd: self.start_import(path, db, pwd, project, extra.wanted))
+        self.check_db_access(lambda pwd: self.start_import(path, db, pwd, project, extra.wanted, extra.as_root))
 
     # crear y borrar bases de datos (siempre en la version activa)
     def db_env(self):
@@ -429,9 +429,9 @@ class AppSubirBajarBD:
         dlg.destroy()
         return pwd if resp == Gtk.ResponseType.OK else None
 
-    def start_import(self, path, db, pwd, project=None, backup=False):
+    def start_import(self, path, db, pwd, project=None, backup=False, as_root=False):
         args = ["importar-bd", path, db] + (["--proyecto", project] if project else []) + \
-            (["--copia"] if backup else [])
+            (["--copia"] if backup else []) + (["--como-root"] if as_root else [])
 
         def done(ok, _task, _p):
             if ok:

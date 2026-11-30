@@ -145,6 +145,24 @@ struct DialogResult {
     var ok = false
     var checked = false
     var text = ""
+    /// (con rootCheck) si se ha marcado «Cargar como root»
+    var root = false
+}
+
+/// Cargar un volcado como root (importar-bd y actualizar-proyecto --como-root): sin marcar, con el usuario de su BBDD
+let ROOT_CHECKBOX = "Cargar como root (solo volcados de confianza: vistas y rutinas de otros usuarios)"
+let ROOT_HELP = "Sin marcar, el volcado no puede tocar otras bases, crear usuarios ni cambiar el servidor. Márcala solo si falla por permisos y el volcado es de confianza: se avisa de lo que cambie (usuarios, plugins, tareas programadas…)"
+
+/// La casilla de cargar como root (desmarcada) y su ayuda, para un diálogo hecho a mano
+func rootCheckViews() -> (box: NSButton, note: NSTextField) {
+    let b = NSButton(checkboxWithTitle: ROOT_CHECKBOX, target: nil, action: nil)
+    b.state = .off
+    let n = NSTextField(wrappingLabelWithString: ROOT_HELP)
+    n.preferredMaxLayoutWidth = DIALOG_WIDTH
+    n.alignment = .center
+    n.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+    n.textColor = .secondaryLabelColor
+    return (b, n)
 }
 
 final class DialogValidator: NSObject, NSTextFieldDelegate {
@@ -166,6 +184,7 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
                hasField: Bool = false, fieldLabel: String? = nil, placeholder: String = "",
                value: String = "", secure: Bool = false, cancelLabel: String = "Cancelar",
                steps: [String] = [], copyWarning: String? = nil, warning: String? = nil,
+               rootCheck: Bool = false,
                validate: ((Bool, String) -> (Bool, String?, Bool))? = nil) -> DialogResult {
     let alert = NSAlert()
     alert.messageText = title
@@ -230,6 +249,14 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
         stack.addArrangedSubview(n)
         copyNote = n
     }
+    // (rootCheck: la casilla de cargar como root, desmarcada, con su ayuda)
+    var rootBox: NSButton? = nil
+    if rootCheck {
+        let rc = rootCheckViews()
+        stack.addArrangedSubview(rc.box)
+        stack.addArrangedSubview(rc.note)
+        rootBox = rc.box
+    }
     if hasField {
         if let l = fieldLabel {
             let n = NSTextField(wrappingLabelWithString: l)
@@ -281,14 +308,17 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
 
     let resp = alert.runStyled()
     return DialogResult(ok: resp == .alertFirstButtonReturn, checked: box?.state == .on,
-                        text: (input?.stringValue ?? "").trimmingCharacters(in: .whitespaces))
+                        text: (input?.stringValue ?? "").trimmingCharacters(in: .whitespaces),
+                        root: rootBox?.state == .on)
 }
 
 /// Contraseña de administrador, como el diálogo de autorización de macOS: centrado, con aire, el
-/// icono de la aplicación con un candado, un campo estrecho y alto y botones grandes
+/// icono de la aplicación con un candado, un campo estrecho y alto y botones grandes. note: cuánto la va a
+/// recordar la ventana (SudoKeep.note), en pequeño debajo del campo
 struct PasswordView: View {
     let user: String
     let retry: Bool
+    var note: String = ""
     let onDone: (String?) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -333,6 +363,15 @@ struct PasswordView: View {
                             lineWidth: focused ? 2 : 1))
                 .frame(width: 236)
                 .padding(.top, 22)
+            if !note.isEmpty {
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 256)
+                    .padding(.top, 12)
+            }
             HStack(spacing: 10) {
                 Button(action: { onDone(nil) }) { Text("Cancelar").frame(maxWidth: .infinity) }
                     .keyboardShortcut(.cancelAction)
@@ -358,7 +397,7 @@ struct PasswordView: View {
 
 enum PasswordPanel {
     /// Pide la contraseña en una ventana propia (modal). nil si se cancela
-    static func ask(user: String, retry: Bool) -> String? {
+    static func ask(user: String, retry: Bool, note: String = "") -> String? {
         var result: String? = nil
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 300),
                             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
@@ -368,7 +407,7 @@ enum PasswordPanel {
         for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             panel.standardWindowButton(b)?.isHidden = true
         }
-        let host = NSHostingView(rootView: PasswordView(user: user, retry: retry, onDone: { text in
+        let host = NSHostingView(rootView: PasswordView(user: user, retry: retry, note: note, onDone: { text in
             result = text
             NSApp.stopModal()
         }))
@@ -519,12 +558,14 @@ func copyCheckViews(warning: String = COPY_WARNING) -> (box: NSButton, note: NST
 
 /// Como confirm, con la casilla de guardar antes una copia en ~/nexum-backups (desmarcada) y, mientras lo
 /// esté, el aviso en rojo (warning). copy: si se ha marcado (se pasa --copia)
+/// (rootCheck: también la casilla de cargar como root; root: si se ha marcado, se pasa --como-root)
 func confirmCopy(_ title: String, _ text: String, _ okLabel: String, destructive: Bool = false,
-                 steps: [String] = [], warning: String = COPY_WARNING) -> (ok: Bool, copy: Bool) {
+                 steps: [String] = [], warning: String = COPY_WARNING,
+                 rootCheck: Bool = false) -> (ok: Bool, copy: Bool, root: Bool) {
     let r = runDialog(title: title, text: withTaskNote(text), okLabel: okLabel, style: destructive ? .warning : .informational,
                       destructive: destructive, checkbox: COPY_CHECKBOX, checked: false, steps: steps,
-                      copyWarning: warning)
-    return (r.ok, r.ok && r.checked)
+                      copyWarning: warning, rootCheck: rootCheck)
+    return (r.ok, r.ok && r.checked, r.ok && r.root)
 }
 
 /// Markdown de «nexum novedades»: «## versión · fecha», viñetas «- » (con dos espacios

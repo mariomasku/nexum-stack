@@ -209,21 +209,104 @@ function gui_open() {
 # una sola orden: el script se lee una vez y no cuatro (unos 200 ms cada una). Cada parte, en su subshell
 # (un exit no corta las demas), va detras de una linea «@@<orden>|<codigo de salida>»
 function gui_round() {
-    local part out rc
+    local part out rc own=0
+    # (lo que no cambia en lo que tarda la vuelta, leido antes: las cuatro partes lo heredan)
+    [ "${GUI_MEMO:-0}" == 1 ] || own=1
+    gui_memo lampp procesos
     for part in gui-datos:gui_data gui-hosts:gui_hosts gui-servicios:gui_services gui-proyectos:gui_projects; do
         out=$("${part#*:}" 2>&1 < /dev/null)
         rc=$?
         echo "@@${part%%:*}|$rc"
         [ -n "$out" ] && printf '%s\n' "$out"
     done
+    [ $own -eq 1 ] && gui_memo_end
+    return 0
+}
+
+# gui_memo lampp|procesos|docker...: para las ordenes de datos de la ventana, que solo miran, lo que no
+# cambia en lo que tardan se lee una vez y se guarda en las variables GUI_MEMO_* (03-deteccion, 05-procesos
+# y 21-docker): lampp, las carpetas de las versiones, la activa, si esta en marcha y de quien son las BBDD
+# de cada una; procesos, los de LAMPP en memoria (lampp_processes, un python3 que recorre /proc); docker,
+# la carpeta de configuracion de docker, los proyectos y sus proyecto.conf. Se lee antes de usarlo, en la
+# misma orden (no en un $(...), que no lo devolveria): las partes de gui-vuelta, cada una en su subshell,
+# lo heredan
+function gui_memo() {
+    local part d paths=() owners=() i owner p
+    for part in "$@"; do
+        case $part in
+            lampp)
+                [ "${GUI_MEMO:-0}" == 1 ] && continue
+                unset GUI_MEMO_OWNER
+                declare -gA GUI_MEMO_OWNER=()
+                GUI_MEMO_DIRS=$(lampp_dirs)
+                GUI_MEMO_ACTIVE=$(active_dir)
+                lampp_running && GUI_MEMO_RUN=1 || GUI_MEMO_RUN=0
+                # (los var/mysql de todas en un solo readlink; si alguno no se puede resolver, una por una)
+                for d in $GUI_MEMO_DIRS; do paths+=("$d/var/mysql"); done
+                if [ ${#paths[@]} -gt 0 ]; then
+                    if mapfile -t owners < <(readlink -f -- "${paths[@]}" 2> /dev/null; echo "$?") \
+                            && [ "${owners[-1]}" == 0 ] && [ ${#owners[@]} -eq $(( ${#paths[@]} + 1 )) ]; then
+                        i=0
+                        for d in $GUI_MEMO_DIRS; do
+                            # (como data_owner: la version de /opt/lampp-<version>/var/mysql, o nada)
+                            [[ "${owners[i]}" =~ ^/opt/lampp-(.*)/var/mysql$ ]] && owner=${BASH_REMATCH[1]} || owner=""
+                            GUI_MEMO_OWNER[$d]=$owner
+                            i=$((i + 1))
+                        done
+                    else
+                        for d in $GUI_MEMO_DIRS; do GUI_MEMO_OWNER[$d]=$(data_owner "$d"); done
+                    fi
+                fi
+                GUI_MEMO=1
+                ;;
+            procesos)
+                [ "${GUI_MEMO_PROCS_OK:-0}" == 1 ] && continue
+                GUI_MEMO_PROCS=$(lampp_processes)
+                GUI_MEMO_PROCS_OK=1
+                ;;
+            docker)
+                [ "${GUI_MEMO_DOCKER:-0}" == 1 ] && continue
+                # (la carpeta de configuracion, solo si hay docker: sin el, gui-docker no la crea)
+                unset GUI_MEMO_DCONF
+                declare -gA GUI_MEMO_DCONF=()
+                [ -x "$DOCKER_BIN" ] && GUI_MEMO_DCFG=$(docker_config_dir 2> /dev/null)
+                GUI_MEMO_DPROJ=$(docker_projects)
+                for p in $GUI_MEMO_DPROJ; do docker_conf_memo "$p"; done
+                GUI_MEMO_DOCKER=1
+                ;;
+        esac
+    done
+    return 0
+}
+
+# (al acabar la orden que lo ha leido: todo se vuelve a mirar cada vez)
+function gui_memo_end() {
+    GUI_MEMO=0 GUI_MEMO_DIRS="" GUI_MEMO_ACTIVE="" GUI_MEMO_RUN=0 GUI_MEMO_PROCS="" GUI_MEMO_PROCS_OK=0
+    GUI_MEMO_DOCKER=0 GUI_MEMO_DCFG="" GUI_MEMO_DPROJ=""
+    return 0
+}
+
+# A|activa|en marcha (1/0)|/opt/lampp sin registrar (1/0)|binarios x86_64 (1/0)|acceso del menu (1/0): la
+# linea A de gui-datos, y lo unico que da gui-bandeja (lo que pide la ventana cada minuto escondida junto
+# al reloj, para el menu de su icono)
+function gui_active_line() {
+    local active=$(active_dir)
+    echo "A|${active#/opt/lampp-}|$(lampp_running && echo 1 || echo 0)|$([ -e /opt/lampp ] && [ ! -L /opt/lampp ] && echo 1 || echo 0)|$(native_binaries && echo 1 || echo 0)|$(launcher_exists && echo 1 || echo 0)"
+}
+
+function gui_tray() {
+    gui_active_line
     return 0
 }
 
 function gui_data() {
+    local own=0
+    [ "${GUI_MEMO:-0}" == 1 ] || own=1
+    gui_memo lampp procesos
     local active=$(active_dir) dir name owner blocker kind dates=()
 
     echo "M|$APP_NAME|$APP_VERSION|$SIGNATURE"
-    echo "A|${active#/opt/lampp-}|$(lampp_running && echo 1 || echo 0)|$([ -e /opt/lampp ] && [ ! -L /opt/lampp ] && echo 1 || echo 0)|$(native_binaries && echo 1 || echo 0)|$(launcher_exists && echo 1 || echo 0)"
+    gui_active_line
     echo "H|$ACTIVE_VHOSTS|$HOSTS_FILE"
     # Correo de pruebas: E|Mailpit instalado (1/0)|encendido (1/0)|modo de WordPress|Mailpit en marcha
     # (1/0)|version instalada|direccion de su web|version que instala el gestor. Aqui solo se mira: Mailpit
@@ -263,7 +346,8 @@ function gui_data() {
         kind=XAMPP
         is_fpm_install "$dir" && kind=sobre
         is_stack_install "$dir" && kind=propia
-        owner=$(data_owner "$dir")
+        # (de quien son sus BBDD: con gui_memo, sin leer nada)
+        if [ "${GUI_MEMO:-0}" == 1 ] && [ -n "${GUI_MEMO_OWNER[$dir]+x}" ]; then owner=${GUI_MEMO_OWNER[$dir]}; else owner=$(data_owner "$dir"); fi
         owner=${owner:-$name}
         blocker=$(remove_blocker "$name")
         blocker=${blocker//\\n/ }
@@ -276,6 +360,7 @@ function gui_data() {
     [ ${#dates[@]} -gt 0 ] && db_dates --varias "${dates[@]}"
     # (las marcadas para borrar al cargar su version)
     gui_db_marks
+    [ $own -eq 1 ] && gui_memo_end
     return 0
 }
 

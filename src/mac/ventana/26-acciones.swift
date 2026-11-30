@@ -28,7 +28,7 @@ extension AppModel {
             let u = sampleUsage()
             DispatchQueue.main.async {
                 self.usageBusy = false
-                if !u.isEmpty && u != self.usage { self.usage = u }
+                if !u.isEmpty && u != self.usageMeter.usage { self.usageMeter.usage = u }
                 self.refreshTunnel()
             }
         }
@@ -136,8 +136,8 @@ extension AppModel {
         copied.translatesAutoresizingMaskIntoConstraints = false
         copied.widthAnchor.constraint(equalToConstant: DIALOG_WIDTH).isActive = true
         var stamp = 0
-        func copy(_ text: String, _ what: String) {
-            copyText(text)
+        func copy(_ text: String, _ what: String, secret: Bool = false) {
+            if secret { copySecret(text) } else { copyText(text) }
             copied.stringValue = "✓ \(what)"
             stamp += 1
             let mine = stamp
@@ -147,9 +147,9 @@ extension AppModel {
         let copyURL = DialogValidator()
         copyURL.update = { copy(t.url, "Dirección copiada") }
         let copyPass = DialogValidator()
-        copyPass.update = { copy(t.password, "Contraseña copiada") }
+        copyPass.update = { copy(t.password, "Contraseña copiada", secret: true) }
         let openURL = DialogValidator()
-        openURL.update = { if let u = URL(string: t.url) { NSWorkspace.shared.open(u) } }
+        openURL.update = { openWebURL(t.url) }
         func field(_ title: String, _ value: String, _ v: DialogValidator) -> NSView {
             let l = NSTextField(labelWithString: title)
             l.textColor = .secondaryLabelColor
@@ -447,5 +447,246 @@ struct DockerNewPanel: View {
             content()
             Spacer(minLength: 0)
         }
+    }
+}
+
+// MARK: FileZilla
+
+extension AppModel {
+    /// FileZilla, en el visor: abre FileZilla con el sitio de este proyecto (y su carpeta a la izquierda). Sin sitio
+    /// elegido, lo pregunta antes; sin FileZilla, dice cómo instalarlo
+    func filezillaButton(_ name: String, folder: String, conf: VisorConf) -> some View {
+        var tip = "Elegir el sitio de FileZilla de este proyecto y abrirlo"
+        if let site = filezillaLinks()[name] { tip = "Abrir FileZilla con el sitio «\(filezillaShown(site))»" }
+        return VisorButton(conf: conf, name: "FileZilla", icon: .logo("filezilla"), tip: tip) {
+            self.filezilla(name, folder: folder)
+        }
+    }
+
+    /// Abre FileZilla con el sitio del proyecto (-c) y su carpeta (-a). choose (o sin sitio, o si ya no está en el
+    /// Gestor de sitios): antes se elige. En la simulación solo se dice lo que se abriría
+    func filezilla(_ name: String, folder: String, choose: Bool = false) {
+        guard let app = filezillaApp() else {
+            filezillaInstall()
+            return
+        }
+        let sites: [FileZillaSite] = filezillaSites(filezillaXML())
+        let current: String? = filezillaLinks()[name]
+        var site: String? = current
+        var known = false
+        if let s = current {
+            known = sites.contains(where: { (x: FileZillaSite) -> Bool in x.path == s })
+        }
+        if choose || !known {
+            site = filezillaChoose(name, app: app, sites: sites, current: current)
+        }
+        guard let s = site else { return }
+        var isDir: ObjCBool = false
+        let hasFolder: Bool = FileManager.default.fileExists(atPath: folder, isDirectory: &isDir) && isDir.boolValue
+        var args: [String] = ["-c", s]
+        if hasFolder { args += ["-a", folder] }
+        if SIMULATE {
+            let shown: [String] = args.map { (a: String) -> String in shellQuote(a) }
+            toast("Simulación: open -n -a FileZilla --args " + shown.joined(separator: " "))
+            return
+        }
+        filezillaOpen(app, args)
+        toast("Abriendo FileZilla con «\(filezillaShown(s))»")
+    }
+
+    /// Qué sitio del Gestor de sitios de FileZilla es el de este proyecto: la lista (con buscador), con el elegido o el
+    /// que más se le parece ya marcado. Lo elegido se apunta (filezillaLinkSave) y se devuelve (nil: cancelado o sin
+    /// sitio)
+    func filezillaChoose(_ name: String, app: String, sites: [FileZillaSite], current: String?) -> String? {
+        var pick: String? = nil
+        if let c = current, sites.contains(where: { (x: FileZillaSite) -> Bool in x.path == c }) {
+            pick = c
+        } else {
+            pick = filezillaGuess(name, sites)
+        }
+        let st = FileZillaPick(sites: sites, pick: pick)
+        let alert = NSAlert()
+        alert.messageText = "Sitio de FileZilla de \(shortProjectName(name))"
+        alert.informativeText = "Elige el sitio de tu Gestor de sitios de FileZilla que es el de este proyecto: el botón FileZilla lo abrirá conectado a él, con la carpeta del proyecto a la izquierda. La contraseña se queda en FileZilla: Nexum solo apunta qué sitio es de cada proyecto."
+        alert.icon = NSWorkspace.shared.icon(forFile: app)
+        let ok = alert.addButton(withTitle: "Abrir FileZilla")
+        let cancel = alert.addButton(withTitle: "Cancelar")
+        cancel.keyEquivalent = "\u{1b}"
+        if current != nil {
+            alert.addButton(withTitle: "Quitar el sitio").toolTip = "Este proyecto deja de tener sitio de FileZilla"
+        }
+        st.ok = ok
+        st.cancel = cancel
+        st.sync()
+        let chooser = FileZillaChooser(st: st, manager: {
+            if SIMULATE {
+                self.toast("Simulación: open -n -a FileZilla --args -s")
+            } else {
+                filezillaOpen(app, ["-s"])
+            }
+        }, reread: {
+            st.sites = filezillaSites(filezillaXML())
+        })
+        let host = NSHostingView(rootView: chooser)
+        host.frame = NSRect(x: 0, y: 0, width: FILEZILLA_CHOOSER_WIDTH, height: host.fittingSize.height)
+        alert.accessoryView = host
+        let resp = alert.runStyled()
+        if current != nil && resp == .alertThirdButtonReturn {
+            filezillaLinkSave(name, nil)
+            toast("\(shortProjectName(name)) ya no tiene sitio de FileZilla")
+            objectWillChange.send()
+            return nil
+        }
+        guard resp == .alertFirstButtonReturn, let s = st.chosen else { return nil }
+        if !filezillaLinkSave(name, s) {
+            message("No se ha podido apuntar el sitio", FILEZILLA_FILE, error: true)
+        }
+        // (los visores, con el sitio nuevo en el mensaje del botón)
+        objectWillChange.send()
+        return s
+    }
+
+    /// Sin FileZilla: la orden de Homebrew, lista para copiar, y su descarga
+    func filezillaInstall() {
+        let alert = NSAlert()
+        alert.messageText = "FileZilla no está instalado"
+        alert.addButton(withTitle: "Copiar la orden")
+        alert.addButton(withTitle: "Abrir la descarga")
+        alert.addButton(withTitle: "Cerrar").keyEquivalent = "\u{1b}"
+        let mono = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        alert.accessoryView = dialogStack([
+            dialogLabel("Con Homebrew: abre Terminal, pega esta orden y pulsa Intro."),
+            dialogLabel(FILEZILLA_BREW, font: mono),
+            dialogLabel("O descárgalo de su web (FileZilla Client) y arrástralo a Aplicaciones. Después, vuelve a pulsar FileZilla.")
+        ])
+        let r = alert.runStyled()
+        if r == .alertFirstButtonReturn {
+            copyText(FILEZILLA_BREW)
+            toast("Orden copiada: pégala en Terminal")
+        } else if r == .alertSecondButtonReturn {
+            openURL(FILEZILLA_DOWNLOAD)
+        }
+    }
+}
+
+/// Ancho de la lista del diálogo de FileZilla
+let FILEZILLA_CHOOSER_WIDTH: CGFloat = 520
+
+/// Lo que enseña y elige el diálogo de FileZilla (la lista se puede volver a leer). «Abrir FileZilla» se apaga sin
+/// ningún sitio elegido entre los que se ven
+final class FileZillaPick: ObservableObject {
+    @Published var sites: [FileZillaSite] { didSet { sync() } }
+    @Published var pick: String? { didSet { sync() } }
+    @Published var query = "" { didSet { sync() } }
+    weak var ok: NSButton? = nil
+    weak var cancel: NSButton? = nil
+
+    init(sites: [FileZillaSite], pick: String?) {
+        self.sites = sites
+        self.pick = pick
+    }
+
+    /// Los que se ven con lo buscado (por nombre, carpeta, servidor o usuario)
+    var shown: [FileZillaSite] {
+        let q: String = query.trimmingCharacters(in: .whitespaces).lowercased()
+        if q.isEmpty { return sites }
+        return sites.filter { (s: FileZillaSite) -> Bool in
+            [s.name, s.folder, s.host, s.user].joined(separator: " ").lowercased().contains(q)
+        }
+    }
+
+    /// El elegido, si se ve
+    var chosen: String? {
+        guard let p = pick else { return nil }
+        return shown.contains(where: { (s: FileZillaSite) -> Bool in s.path == p }) ? p : nil
+    }
+
+    func sync() {
+        ok?.isEnabled = chosen != nil
+    }
+
+    /// Con las flechas del buscador: el de arriba o el de abajo
+    func move(_ d: Int) {
+        let list: [FileZillaSite] = shown
+        if list.isEmpty { return }
+        let at: Int = list.firstIndex(where: { (s: FileZillaSite) -> Bool in s.path == pick }) ?? -1
+        var i: Int = at < 0 ? (d > 0 ? 0 : list.count - 1) : at + d
+        i = Swift.max(0, Swift.min(list.count - 1, i))
+        pick = list[i].path
+    }
+
+    /// Intro (o doble clic): «Abrir FileZilla», si hay uno elegido
+    func accept() {
+        if let b = ok, b.isEnabled { b.performClick(nil) }
+    }
+}
+
+/// La lista del diálogo de FileZilla: buscador, los sitios («PROTO · usuario@servidor · en Carpeta»), «Abrir el
+/// Gestor de sitios» (para crear el sitio si aún no lo tiene) y «Volver a leer»
+struct FileZillaChooser: View {
+    @ObservedObject var st: FileZillaPick
+    let manager: () -> Void
+    let reread: () -> Void
+
+    var body: some View {
+        let shown: [FileZillaSite] = st.shown
+        let empty: String = st.sites.isEmpty
+            ? "Aún no tienes sitios en FileZilla: créalo en su Gestor de sitios y pulsa «Volver a leer»."
+            : "Ningún sitio coincide con la búsqueda."
+        return VStack(alignment: .leading, spacing: 10) {
+            KeySearchField(text: $st.query, placeholder: "Buscar por nombre, servidor o usuario",
+                           onMove: { (d: Int) in st.move(d) }, onEnter: { st.accept() },
+                           onEscape: { st.cancel?.performClick(nil) })
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(shown, id: \.path) { (s: FileZillaSite) in
+                            row(s)
+                        }
+                    }
+                    .padding(4)
+                }
+                .onAppear {
+                    if let p = st.pick { proxy.scrollTo(p, anchor: .center) }
+                }
+                .onChange(of: st.pick) { (p: String?) in
+                    if let p = p { proxy.scrollTo(p) }
+                }
+            }
+            .frame(height: 240)
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
+            .overlay(Text(shown.isEmpty ? empty : "").font(.callout).foregroundColor(.secondary)
+                        .multilineTextAlignment(.center).padding(20))
+            HStack(spacing: 8) {
+                Button("Abrir el Gestor de sitios", action: manager).tip("Para crear el sitio si aún no lo tienes")
+                Button("Volver a leer", action: reread).tip("Leer otra vez el Gestor de sitios (tras crear o cambiar un sitio)")
+                Spacer()
+            }
+        }
+        .frame(width: FILEZILLA_CHOOSER_WIDTH)
+    }
+
+    func row(_ s: FileZillaSite) -> some View {
+        let on: Bool = s.path == st.pick
+        let user: String = s.user.isEmpty ? "" : s.user + "@"
+        let server: String = s.host.isEmpty ? "sin servidor" : s.host
+        let inside: String = s.folder.isEmpty ? "" : "  ·  en " + s.folder
+        let sub: String = s.proto + " · " + user + server + inside
+        let subColor: Color = on ? Color.white.opacity(0.85) : Color.secondary
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(s.name).fontWeight(.medium).foregroundColor(on ? Color.white : Color.primary)
+            Text(sub).font(.caption).foregroundColor(subColor).lineLimit(1).truncationMode(.middle)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 5).fill(on ? ACCENT : Color.clear))
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            st.pick = s.path
+            st.accept()
+        }
+        .onTapGesture { st.pick = s.path }
+        .id(s.path)
     }
 }

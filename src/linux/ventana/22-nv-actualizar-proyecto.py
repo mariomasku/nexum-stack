@@ -216,9 +216,9 @@ class NvActualizarProyecto:
     def nv_update_project_ask(self, folder, sql, db, code, mode, making=False):
         """Antes de copiar: si es un repositorio, ¿git pull antes?, avisando de lo que no se ha subido.
         making: el proyecto no tiene BBDD y se crea (actualizar-proyecto --crear-base)."""
-        def start(pull, backup):
+        def start(pull, backup, as_root=False):
             args = ["actualizar-proyecto", folder] + (["--copia"] if backup else []) + \
-                (["--crear-base"] if making else [])
+                (["--crear-base"] if making else []) + (["--como-root"] if as_root and sql else [])
             if code:
                 args += ["--codigo", code, "--modo", mode] + (["--pull"] if pull else [])
             if sql:
@@ -255,10 +255,11 @@ class NvActualizarProyecto:
         def got(_rc, out):
             f = next((x for x in parse_lines(out) if x[0] == "G" and len(x) >= 6), None)
             is_git = bool(code) and f is not None and f[1] == "1"
-            extra = copy_check()
+            # (con un volcado de producción, también «Cargar como root», desmarcada)
+            extra = copy_check(as_root=bool(sql))
             if not is_git:
                 if confirm(self.win, "¿Actualizar %s?" % folder, "", "Actualizar", steps=what, extra=extra):
-                    start(False, extra.wanted)
+                    start(False, extra.wanted, extra.as_root)
                 return False
             dirty, ahead = int(f[3] or 0), int(f[4] or 0)
             state = ["Rama %s" % (f[2] or "sin rama (HEAD suelto)")]
@@ -285,7 +286,7 @@ class NvActualizarProyecto:
             resp = run_dialog(dlg)
             dlg.destroy()
             if resp in (Gtk.ResponseType.YES, Gtk.ResponseType.NO):
-                start(resp == Gtk.ResponseType.YES, extra.wanted)
+                start(resp == Gtk.ResponseType.YES, extra.wanted, extra.as_root)
             return False
         run_quick(["gui-proyecto-git", folder], got)
 
@@ -297,13 +298,24 @@ class NvActualizarProyecto:
             b.pack_start(Gtk.Label(label=text), False, False, 0)
         m.add(b)
         pop = Gtk.Popover(relative_to=m)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=4)
-        for t, fn in items:
-            mb = Gtk.ModelButton(text=t)
-            mb.connect("clicked", lambda *_, fn=fn: fn())
-            box.pack_start(mb, False, False, 0)
-        box.show_all()
-        pop.add(box)
+
+        def fill(*_):
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=4)
+            for t, fn in (items() if callable(items) else items):
+                mb = Gtk.ModelButton(text=t)
+                mb.connect("clicked", lambda *_, fn=fn: fn())
+                box.pack_start(mb, False, False, 0)
+            box.show_all()
+            pop.add(box)
+        # (items también puede ser una función que los da: el menú se llena la primera vez que se abre, y no
+        # al hacer cada fila de la lista, que tiene el suyo)
+        if callable(items):
+            def first_open(btn):
+                if btn.get_active() and pop.get_child() is None:
+                    fill()
+            m.connect("toggled", first_open)
+        else:
+            fill()
         m.set_popover(pop)
         return m
 
@@ -332,10 +344,12 @@ class NvActualizarProyecto:
     def nv_row_menu(self, x):
         """Menú ⋮ de una fila de la lista (aparece al pasar el ratón, con Cargar): llevar el proyecto a
         otra versión o a Docker, importar su SQL y lo del menú Más, sin cambiar el proyecto de arriba."""
-        items = [("Actualizar código…", lambda: self.nv_update_code(x)),
-                 ("Añadir entorno en otra versión de PHP…", lambda: self.on_replicate(x)),
-                 ("Añadir entorno en Docker…", lambda: self.nv_docker_add_env(x)),
-                 ("Importar SQL…", lambda: self.nv_import(x))] + self.nv_more_items(x)
+        def items():
+            return [("Actualizar código…", lambda: self.nv_update_code(x)),
+                    ("Añadir entorno en otra versión de PHP…", lambda: self.on_replicate(x)),
+                    ("Añadir entorno en Docker…", lambda: self.nv_docker_add_env(x)),
+                    ("Importar SQL…", lambda: self.nv_import(x))] + self.nv_more_items(x)
+        # (se llena al abrirlo: con muchos proyectos, hacer el de cada fila al rehacer la lista costaba)
         return self.nv_menu_button(None, "view-more-symbolic", items)
 
     def nv_more_menu(self, x):
@@ -361,6 +375,8 @@ class NvActualizarProyecto:
             items.append(("Vaciar la caché de la tienda", lambda: self.run_task(
                 "Vaciando la caché de la tienda de %s" % db, ["vaciar-cache", x["name"]],
                 done_text="Caché vaciada", auto_close=True)))
+        items.append(("Sitio de FileZilla…", lambda: self.nv_filezilla(x["name"], os.path.join(HTDOCS, x["name"]),
+                                                                       choose=True)))
         items.append(("Limpiar proyecto…", lambda: self.nv_clean_project(x)))
         if x["kind"] in ("ps", "wp"):
             items.append(("Imágenes de producción…", lambda: self.nv_wp_media(x)))

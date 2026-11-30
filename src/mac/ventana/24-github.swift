@@ -164,8 +164,7 @@ struct PgCard: View {
             model.toast("No se ha podido leer su contraseña")
             return
         }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(String(line.dropFirst(8)), forType: .string)
+        copySecret(String(line.dropFirst(8)))
         model.toast("Contraseña de postgres copiada")
     }
 }
@@ -420,7 +419,7 @@ struct NodeView: View {
                     model.startNode(p, mode: p.mode)
                 }
                 .busyGuard(model.busy)
-                VisorButton(conf: c, name: "Abrir web", icon: .symbol("globe", Color.blue), tip: "Abrir \(p.url)") { openURL(p.url) }
+                VisorButton(conf: c, name: "Abrir web", icon: .symbol("globe", Color.blue), tip: "Abrir \(p.url)") { openWebURL(p.url) }
             } else {
                 VisorButton(conf: c, name: "Arrancar", icon: .symbol("play.fill", Color.green), tip: "En desarrollo: los cambios se ven al momento") {
                     model.startNode(p, mode: "desarrollo")
@@ -605,7 +604,7 @@ struct NginxView: View {
                 Button(action: { showFolder(path) }) { VisorIconView(icon: .symbol("folder", Color.primary), size: 16) }
                     .buttonStyle(OutlineButton()).tip("Abrir su carpeta")
                 if n.running {
-                    VisorButton(conf: c, name: "Abrir web", icon: .symbol("globe", Color.blue), tip: "Abrir \(n.url(p))") { openURL(n.url(p)) }
+                    VisorButton(conf: c, name: "Abrir web", icon: .symbol("globe", Color.blue), tip: "Abrir \(n.url(p))") { openWebURL(n.url(p)) }
                 }
             }
             VisorButton(conf: c, name: "Quitar", icon: .symbol("minus", Color.primary), tip: "Dejar de servirlo con Nginx (su carpeta no se toca)") {

@@ -50,7 +50,7 @@ PS_IMAGES_DOH="https://cloudflare-dns.com/dns-query"
 function ps_images_resolve() {
     local domain=$1 type out ips=""
     for type in A AAAA; do
-        out=$(curl -s --proto =https --max-redirs 0 --connect-timeout 15 --max-time 30 \
+        out=$(curl -q -s --proto =https --max-redirs 0 --connect-timeout 15 --max-time 30 \
             -H "accept: application/dns-json" "$PS_IMAGES_DOH?name=$domain&type=$type" 2> /dev/null) || continue
         ips+=$(python3 -I -c '
 import ipaddress, json, sys
@@ -213,7 +213,7 @@ with tempfile.TemporaryDirectory(dir=logdir, prefix="ps-imagenes-") as tmp:
         with open(cfg, "w") as f:
             for n, rel in enumerate(batch):
                 f.write('url = "https://%s/%s"\noutput = "%s/%d"\n' % (domain, rel, tmp, n))
-        cmd = ["curl", "-s", "--parallel", "--parallel-max", "8", "-A", agent,
+        cmd = ["curl", "-q", "-s", "--parallel", "--parallel-max", "8", "-A", agent,
                "--proto", "=https", "--fail", "--max-redirs", "0", "--max-filesize", "30000000",
                "--connect-timeout", "15", "--max-time", "120", "--resolve", "%s:443:%s" % (domain, ips),
                "-K", cfg, "-w", "%{exitcode} %{http_code} %{filename_effective}\n"]

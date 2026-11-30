@@ -419,6 +419,14 @@ func openURL(_ s: String) {
     if let url = URL(string: s) { NSWorkspace.shared.open(url) }
 }
 
+/// Una dirección que viene de los datos (Node, el túnel, Docker): solo si es http o https; cualquier otro esquema
+/// (file:, un programa…) no se abre
+func openWebURL(_ s: String) {
+    guard let url = URL(string: s), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+          url.host != nil else { return }
+    NSWorkspace.shared.open(url)
+}
+
 /// Administrador de pruebas de los paneles (Configuración, nexum admin-pruebas): su correo, que es también el
 /// usuario, y su contraseña, en ~/.nexum/admin-pruebas; sin ellos, local@local.test con la contraseña local. Lo
 /// mismo que comprueba el script: un correo solo ASCII de hasta 60 caracteres y una contraseña de 4 a 64 de
@@ -662,6 +670,16 @@ func cleanDbName(_ db: String) -> String {
 /// (tipo, carpeta del panel) de un proyecto: wp-admin en WordPress y, en PrestaShop, su carpeta de
 /// administración (cada tienda la llama de una forma: se reconoce por lo que tiene dentro)
 func projectAdmin(_ folder: String) -> (String, String) {
+    // (la ventana se redibuja a menudo: lo leído vale medio minuto, como projectBrand)
+    if let c = projectAdminCache[folder], Date().timeIntervalSince(c.0) < 30 { return c.1 }
+    let found = projectAdminRead(folder)
+    projectAdminCache[folder] = (Date(), found)
+    return found
+}
+
+private var projectAdminCache: [String: (Date, (String, String))] = [:]
+
+func projectAdminRead(_ folder: String) -> (String, String) {
     let fm = FileManager.default
     var isDir: ObjCBool = false
     if fm.fileExists(atPath: folder + "/wp-config.php"),

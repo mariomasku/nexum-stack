@@ -8,6 +8,7 @@ struct TaskBadge: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var task: TaskRunner
     @State private var pulse = false
+    @ObservedObject private var activity = AppActivity.shared
 
     var body: some View {
         Button(action: { model.taskHidden = false }) {
@@ -35,8 +36,16 @@ struct TaskBadge: View {
         .buttonStyle(PlainButtonStyle())
         .hoverPointer()
         .tip("\(task.title)\n\(task.barText)\nPulsa para ver la ventana")
-        .onAppear {
+        .onAppear { beat() }
+        // (sin el foco, quieta; al volver, otra vez)
+        .onChange(of: activity.active) { _ in beat() }
+    }
+
+    func beat() {
+        if activity.active {
             withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) { pulse = true }
+        } else {
+            withoutAnimation { pulse = false }
         }
     }
 }
@@ -368,21 +377,38 @@ struct VersionVisor: View {
         }
     }
 
-    /// Lo que gastan Nexum y sus servicios juntos: la CPU en % de todo el Mac (todos los núcleos son el
-    /// 100 %) y la memoria en % de la del Mac. Al pasar el ratón, cada parte
+    /// Lo que gastan Nexum y sus servicios: su propio texto (UsageLabel), que se redibuja solo
     func usageText() -> some View {
-        let u = model.usage ?? [:]
+        UsageLabel(meter: model.usageMeter)
+    }
+}
+
+/// Lo que gastan Nexum y sus servicios, cada 3 s (AppModel.usageMeter, aparte del modelo para no redibujar toda la
+/// ventana al cambiar)
+final class UsageMeter: ObservableObject {
+    /// nil hasta la primera lectura
+    @Published var usage: [String: UsagePart]? = nil
+}
+
+/// Lo que gastan Nexum y sus servicios juntos: la CPU en % de todo el Mac (todos los núcleos son el
+/// 100 %) y la memoria en % de la del Mac. Al pasar el ratón, cada parte
+struct UsageLabel: View {
+    @ObservedObject var meter: UsageMeter
+
+    var body: some View {
+        let u: [String: UsagePart] = meter.usage ?? [:]
         let cores = Double(Swift.max(1, ProcessInfo.processInfo.activeProcessorCount))
         let total = Double(Swift.max(1, ProcessInfo.processInfo.physicalMemory))
-        let cpu = u.values.reduce(0.0) { $0 + $1.cpu } / cores
-        let mem = u.values.reduce(Int64(0)) { $0 + $1.mem }
-        var lines = ["CPU \(fmtPercent(cpu)) · RAM \(fmtSize(mem))", ""]
+        let cpu: Double = u.values.reduce(0.0) { $0 + $1.cpu } / cores
+        let mem: Int64 = u.values.reduce(Int64(0)) { $0 + $1.mem }
+        var lines: [String] = ["CPU \(fmtPercent(cpu)) · RAM \(fmtSize(mem))", ""]
         for (k, text) in USAGE_GROUPS {
             if let part = u[k], part.mem > 0 || part.cpu > 0 {
                 lines.append("\(text): CPU \(fmtPercent(part.cpu / cores)) · \(fmtSize(part.mem))")
             }
         }
-        return Text(model.usage == nil ? "CPU — · RAM —" : "CPU \(fmtPercent(cpu)) · RAM \(fmtPercent(100 * Double(mem) / total))")
+        let shown: String = meter.usage == nil ? "CPU — · RAM —" : "CPU \(fmtPercent(cpu)) · RAM \(fmtPercent(100 * Double(mem) / total))"
+        return Text(shown)
             .font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
             .lineLimit(1).fixedSize()
             .tip(lines.joined(separator: "\n"))
@@ -489,6 +515,8 @@ struct TopVisorBar: View {
         let x = model.data != nil ? model.loadedEntry() : nil
         var c = model.visorConf
         c.compact = true
+        // (la barra, del alto de los botones: con ellos más grandes, más alta)
+        let side: CGFloat = c.side
         // (los botones del cargado, Unlink, Correo y Terminal, como en Personalizar los botones: cuáles se ven y en
         // qué orden; ⋮, el último de todos. Sin proyecto cargado, solo Correo y Terminal)
         let items: [String: AnyView] = (x != nil && model.projects != nil) ? model.loadedItems(x!, model.projects!, c) : [:]
@@ -510,12 +538,12 @@ struct TopVisorBar: View {
                 }
             }
             .padding(.horizontal, 2)
-            .frame(height: TOP_VISOR_SIDE + 4)
+            .frame(height: side + 4)
             .frame(minWidth: geo.size.width)
           }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: TOP_VISOR_SIDE + 4)
+        .frame(height: side + 4)
     }
 
     /// El proyecto cargado, sin borde ni fondo (un fondo suave al pasar el ratón, sin cambiar de tamaño ni de borde:
@@ -568,11 +596,14 @@ struct TopVisorBar: View {
     @ViewBuilder
     func mailSquare() -> some View {
         let named = model.visorConf.style != "icono"
+        // (del lado de los demás, con el icono a la par: «Tamaño arriba» en Personalizar los botones)
+        let side: CGFloat = CGFloat(model.visorConf.top)
+        let icon: CGFloat = topVisorSizes(side).icon
         if let m = model.data?.mail, m.on {
             Button(action: { model.openMail() }) {
                 VStack(spacing: 3) {
                     HStack(spacing: 3) {
-                        BrandLogo(name: "mailpit", size: named ? TOP_VISOR_ICON : TOP_VISOR_ICON + 4)
+                        BrandLogo(name: "mailpit", size: named ? icon : icon + 4)
                         if let n = model.mailUnread, n > 0 {
                             MailBadge(n: n)
                         }
@@ -582,7 +613,7 @@ struct TopVisorBar: View {
                     }
                 }
             }
-            .buttonStyle(SquareButton(side: TOP_VISOR_SIDE))
+            .buttonStyle(SquareButton(side: side))
             .tip(model.mailTip(m))
         }
     }
@@ -591,7 +622,10 @@ struct TopVisorBar: View {
     /// icono», sin el nombre)
     func termSquare() -> some View {
         let named = model.visorConf.style != "icono"
-        let side: CGFloat = named ? TOP_VISOR_ICON : TOP_VISOR_ICON + 4
+        // (del lado de los demás, con el icono a la par)
+        let box: CGFloat = CGFloat(model.visorConf.top)
+        let icon: CGFloat = topVisorSizes(box).icon
+        let side: CGFloat = named ? icon : icon + 4
         return Button(action: { model.termOpen.toggle() }) {
             VStack(spacing: 3) {
                 TintIcon("terminal", size: side * 0.8)
@@ -601,7 +635,7 @@ struct TopVisorBar: View {
                 }
             }
         }
-        .buttonStyle(SquareButton(side: TOP_VISOR_SIDE, kind: model.termOpen ? "marcado" : ""))
+        .buttonStyle(SquareButton(side: box, kind: model.termOpen ? "marcado" : ""))
         .tip("Mostrar u ocultar la terminal")
     }
 }

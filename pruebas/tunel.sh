@@ -135,6 +135,9 @@ check "bloqueado: el admin de WordPress, su acceso y xmlrpc" '[ "$(code /wp-admi
 check "bloqueado: el admin de la tienda (su carpeta)" '[ "$(code /admin123abc/index.php)" == 403 ] && [ "$(code /Admin123ABC)" == 403 ]'
 check "bloqueado: phpMyAdmin y lo de LAMPP, ocultos y rutas con .." '[ "$(code /phpmyadmin/)" == 403 ] && [ "$(code /server-status)" == 403 ] && [ "$(code /.env)" == 403 ] && [ "$(code /.git/config)" == 403 ] && [ "$(code /x/%2e%2e/phpmyadmin/)" == 403 ] && [ "$(code /%70hpmyadmin/)" == 403 ]'
 check "no bloqueado: admin-ajax de WordPress y .well-known" '[ "$(code /wp-admin/admin-ajax.php)" == 200 ] && [ "$(code /.well-known/x)" == 200 ]'
+# (1.60.1) Con la direccion entera en la peticion (GET http://x/wp-admin/), la lista de bloqueados no
+# miraria la ruta: 400
+check "peticion con la direccion entera (o *): 400, no pasa a la web" '[ "$(c -o /dev/null -w "%{http_code}" -H "Cookie: $CK" --request-target "http://localhost/wp-admin/" "$B/")" == 400 ] && [ "$(c -o /dev/null -w "%{http_code}" -X OPTIONS --request-target "*" -H "Cookie: $CK" "$B/")" == 400 ]'
 check "cookie inventada: no entra" '[ "$(c -o /dev/null -w "%{http_code}" -H "Cookie: nexum_tunel=0000" $B/)" == 401 ]'
 
 # Cerrar: el tunel, cloudflared y el proxy
@@ -180,7 +183,7 @@ if grep -q "LVM_SWIFT" "$SRC"; then
     check "ventana (Mac): Compartir en el visor del proyecto cargado (por su direccion, la de Abrir web) y en el de Docker" 'grep -q "items\[\"compartir\"\] = AnyView(self.shareButton(String(web.dropLast" "$SRC" && grep -q "model.share(t.1, folder: folder, name: p.folder)" "$SRC"'
     check "ventana (Mac): el logotipo de Cloudflare (solo M, L, C y Z) y su apartado en Configuración" 'grep -qE "^    \"cloudflare\": \"M [0-9. LCMZ-]+\",$" "$SRC" && grep -q "tunnelCard()" "$SRC"'
     check "ventana (Mac): al compartir se eligen el tiempo (desde 15 minutos) y el admin; la contraseña, al azar (sin escribirla)" 'awk "/    func share\\(_ url/,/    func shareDialog/" "$SRC" > "$W/share" && grep -q "\"--minutos\", String(minutes)," "$W/share" && ! grep -qi "password\|NSTextField(string" "$W/share" && ! grep "\"tunel-config\"" "$SRC" | grep -qv ": \"tunel-config\""'
-    check "ventana (Mac): el tunel abierto, con su contraseña" 'grep -q "copy(t.password, \"Contraseña copiada\")" "$SRC"'
+    check "ventana (Mac): el tunel abierto, con su contraseña" 'grep -q "copy(t.password, \"Contraseña copiada\", secret: true)" "$SRC"'
 else
 # La ventana: Compartir en los dos visores, con el logotipo de Cloudflare, y su apartado en Configuración
 check "ventana: Compartir en el visor del proyecto cargado y en el de Docker" '[ "$(grep -c "self.nv_share_button(" "$SRC")" -ge 2 ] && grep -q "self.nv_share(t, folder, p\[\"folder\"\])" "$SRC"'

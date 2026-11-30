@@ -151,7 +151,9 @@ class AppBasesDatos:
         dlg.destroy()
         if resp != Gtk.ResponseType.ACCEPT or chosen is None:
             return
-        args = ["copiar-bd", db, inst["folder"], chosen["folder"]]
+        # (copiar tu propia BBDD a otra versión: es de confianza, se carga como root, como hasta ahora; los volcados
+        # de fuera, con el usuario de su BBDD salvo que se marque «Cargar como root»)
+        args = ["copiar-bd", db, inst["folder"], chosen["folder"], "--como-root"]
         dst = chosen["folder"]
         notes = ["Se copia %s de lampp-%s (PHP %s) a lampp-%s (PHP %s), con el mismo nombre. "
                  "La de lampp-%s no se toca." % (db, inst["folder"], inst["php"], dst, chosen["php"],
@@ -232,7 +234,46 @@ class AppBasesDatos:
                           max_width_chars=50), 1, 6, 1, 1)
         for c in (pcombo, scombo, tcombo, fcombo):
             narrow(c, 40)
-        state = {"auto": True, "set": False, "pairs": [], "targets": []}
+        state = {"auto": True, "set": False, "pairs": [], "targets": [], "sql": "", "code": ""}
+        # Opcional: una copia de producción más nueva (se carga esa en lugar de copiar la de «Desde») y el código de
+        # producción para la carpeta (como en Actualizar proyecto, con la pregunta del git pull)
+        def set_sql(path):
+            why = ""
+            if path and not (os.path.isfile(path) and path.lower().endswith((".sql", ".gz", ".zip"))):
+                why, path = "Tiene que ser .sql, .gz o .zip", ""
+            state["sql"] = path
+            return why
+
+        def set_code(path):
+            why = ""
+            ok_code = os.path.isdir(path) or (os.path.isfile(path) and path.lower().endswith(
+                (".zip", ".tar", ".tgz", ".tar.gz", ".tar.bz2", ".tar.xz")))
+            if path and not ok_code:
+                why, path = "Tiene que ser un .zip, un .tar.gz o una carpeta", ""
+            state["code"] = path
+            return why
+        zone_sql, _p = self.nv_drop_zone("BBDD de producción más nueva (opcional)", ".sql, .gz o .zip",
+                                         "drive-multidisk-symbolic", [("Elegir fichero…", False)], set_sql)
+        box.pack_end(zone_code_box := Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6), False, False, 0)
+        zone_code, _p = self.nv_drop_zone("Código de producción (opcional)", ".zip, .tar.gz o carpeta", "folder-symbolic",
+                                          [("Elegir fichero…", False), ("Elegir carpeta…", True)], set_code)
+        merge = Gtk.RadioButton.new_with_label(None, "Fusionar: copia lo que trae y deja lo demás de la carpeta")
+        over = Gtk.RadioButton.new_with_label_from_widget(merge, "Sobrescribir: además borra lo que no traiga")
+        code_hint = label("Al acabar de replicar se pasa a la carpeta elegida, como en Actualizar proyecto (si es un "
+                          "repositorio, te pregunta si hacer git pull antes).", "dim-label", "subtitulo", wrap=True,
+                          max_width_chars=60)
+        for w in (zone_code, merge, over, code_hint):
+            zone_code_box.pack_start(w, False, False, 0)
+        box.pack_end(zone_sql_box := Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=10), False, False, 0)
+        zone_sql_box.pack_start(zone_sql, False, False, 0)
+        zone_sql_box.pack_start(label("Si eliges una, se carga esa en la versión de destino en lugar de copiar la BBDD de "
+                                      "«Desde» (que da el nombre y no se toca).", "dim-label", "subtitulo", wrap=True,
+                                      max_width_chars=60), False, False, 0)
+
+        def folder_changed(*_):
+            # (el código va a una carpeta: sin carpeta, nada)
+            zone_code_box.set_sensitive(fcombo.get_active_id() not in (None, "@ninguna"))
+        fcombo.connect("changed", folder_changed)
 
         def source():
             n = scombo.get_active()
@@ -308,10 +349,24 @@ class AppBasesDatos:
             return
         (src, db), dst = s, t["folder"]
         folder = None if folder in (None, "@ninguna") else folder
-        args = ["copiar-bd", db, src["folder"], dst, "--como", name, "--carpeta", folder or "-"]
-        notes = ["Se copia %s de lampp-%s (PHP %s) a lampp-%s (PHP %s) como %s, y allí queda "
-                 "vinculada a %s." % (db, src["folder"], src["php"], dst, t["php"], name,
-                                       folder or "ninguna carpeta")]
+        sql, code = state["sql"], state["code"] if folder else ""
+        mode = "sobrescribir" if over.get_active() else "fusionar"
+        # (tu propia BBDD: como root, como siempre; un volcado de fuera, con el usuario de su BBDD salvo que se marque)
+        args = ["copiar-bd", db, src["folder"], dst, "--como", name, "--carpeta", folder or "-"] + \
+            (["--desde-fichero", sql] if sql else ["--como-root"])
+        if sql:
+            notes = ["Se carga «%s» en lampp-%s (PHP %s) como %s, y allí queda vinculada a %s. La BBDD %s de "
+                     "lampp-%s no se toca." % (os.path.basename(sql), dst, t["php"], name, folder or "ninguna carpeta",
+                                                db, src["folder"])]
+        else:
+            notes = ["Se copia %s de lampp-%s (PHP %s) a lampp-%s (PHP %s) como %s, y allí queda "
+                     "vinculada a %s." % (db, src["folder"], src["php"], dst, t["php"], name,
+                                           folder or "ninguna carpeta")]
+        if code:
+            notes.append(("Después, se fusiona «%s» con %s/%s." if mode == "fusionar" else
+                          "Después, se sobrescribe %s/%s con «%s»: se borra lo que no traiga.")
+                         % ((os.path.basename(code), HTDOCS, folder) if mode == "fusionar"
+                            else (HTDOCS, folder, os.path.basename(code))))
         if dst != self.data["active"]:
             notes.append("lampp-%s no es la activa: se arranca su MariaDB solo para la copia y se "
                          "pide la contraseña de administrador." % dst)
@@ -320,15 +375,23 @@ class AppBasesDatos:
             notes.append("lampp-%s ya tiene una BBDD %s: se pone en su lugar. Lo que tuviera se pierde, salvo "
                          "que guardes antes una copia." % (dst, name))
             args.append("--sustituir")
-        extra = copy_check() if replace else None
+        extra = copy_check(as_root=bool(sql), backup=replace) if replace or sql else None
         if not confirm(self.win, "¿Replicar en lampp-%s?" % dst, "",
                        ("Sustituir en lampp-%s" if replace else "Replicar en lampp-%s") % dst, destructive=replace,
                        steps=notes, extra=extra):
             return
         if extra is not None and extra.wanted:
             args.append("--copia")
+        if extra is not None and extra.as_root:
+            args.append("--como-root")
+
+        def replicated(ok, *_):
+            # (y el código, si se ha dado: como en Actualizar proyecto, con la pregunta del git pull)
+            if ok and code:
+                GLib.idle_add(lambda: (self.nv_update_project_ask(folder, "", "", code, mode), False)[1])
         self.run_task("Replicando en lampp-%s" % dst, args,
-                      done_text="%s replicada en lampp-%s como %s" % (db, dst, name), auto_close=True)
+                      done_text="%s replicada en lampp-%s como %s" % (db, dst, name), auto_close=True,
+                      on_done=replicated)
 
     def download_button(self, db, folder):
         b = Gtk.Button(tooltip_text="Descargar una copia de %s (.zip)" % db,

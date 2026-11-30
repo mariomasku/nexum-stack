@@ -410,6 +410,7 @@ class NvDocker:
         repo = repo_button(folder, self.open_uri)
         if repo is not None:
             btns["repo"] = repo
+        btns["filezilla"] = self.nv_filezilla_button(p["folder"], folder)
         lg = nv_button(icon(visor_icon("log"), 18), "Log", "Ver el log de errores" if php_c else "Arráncalo para ver su log",
                        lambda *_: self.nv_docker_log(p, php_c), "nv-proyecto-btn")
         lg.set_sensitive(bool(php_c))

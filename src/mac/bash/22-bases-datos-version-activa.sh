@@ -290,7 +290,8 @@ except OSError:
 DB_TMP=""
 function db_temp_start() {
     local root=$1/xamppfiles data=$1/xamppfiles/var/mysql user grants=(--skip-grant-tables)
-    # (con --con-permisos, con sus usuarios y permisos: para cargar una base como root)
+    # (con --con-permisos, con sus usuarios y permisos: para cargar una base con su usuario lvm_bd_<base>,
+    # o como root con --como-root)
     [ "$2" == "--con-permisos" ] && grants=()
     # Si su MariaDB ya esta en marcha (la arranco Docker, sin red), se usa esa: otra no podria abrir los
     # mismos datos. DB_TMP se queda vacio: db_temp_stop no la para
@@ -367,16 +368,19 @@ function db_temp_stop() {
 }
 
 # copiar-bd <base> <version de origen> <version de destino> [--como <nombre>] [--carpeta <carpeta|->]
-# [--sustituir [--copia]]: --como le da otro nombre en la de destino (base_8_4 -> base_8_5) y --carpeta la
+# [--sustituir [--copia]] [--como-root] [--desde-fichero <volcado>]: con --desde-fichero, en lugar de descargarla de la
+# de origen, se carga ese volcado (.sql, .gz o .zip: una copia de produccion mas nueva) con el mismo nombre, vinculo y
+# demas en la de destino (el fichero no se borra nunca, y la de origen no hace falta que la tenga). --como le da otro nombre en la de destino (base_8_4 -> base_8_5) y --carpeta la
 # vincula alli a esa carpeta de proyecto (- = a ninguna; sin --carpeta, el vinculo no se toca).
 # Copia una base a otra version que no
 # la tiene, para probar el proyecto con otro PHP. Se descarga de la de origen (como exportar-bd) a un
-# fichero solo tuyo y se carga en la de destino con importar-bd (como root, sin DEFINER). Si la de destino no es la activa en
+# fichero solo tuyo y se carga en la de destino con importar-bd (con el usuario de la base, sin DEFINER;
+# con --como-root, como root: solo si la de origen es de confianza). Si la de destino no es la activa en
 # marcha, se arranca su MariaDB solo para la copia (sin red y con su propio socket). La de origen no
 # se toca
 function copy_database() {
     local db=$1 src=$2 dst=$3 sdir ddir tmp rc active
-    local replace=0 load=(--crear) new="" link="" usage=0 backup=0
+    local replace=0 load=(--crear) new="" link="" usage=0 backup=0 as_root=() from_file=""
     shift 3 2> /dev/null
     # --sustituir: si la de destino ya la tiene, se carga la de origen encima (la de destino se vacia
     # antes de cargar); con --copia, antes se guarda una copia suya en ~/nexum-backups
@@ -384,6 +388,11 @@ function copy_database() {
         case $1 in
             --sustituir) replace=1; shift ;;
             --copia) backup=1; shift ;;
+            --como-root) as_root=(--como-root); shift ;;
+            --desde-fichero)
+                [ -n "$2" ] || { usage=1; break; }
+                from_file=$2
+                shift 2 ;;
             --como|--carpeta)
                 [ -n "$2" ] || { usage=1; break; }
                 [ "$1" == --como ] && new=$2 || link=$2
@@ -392,7 +401,11 @@ function copy_database() {
         esac
     done
     if [ -z "$db" ] || [ -z "$src" ] || [ -z "$dst" ] || [ $usage -eq 1 ]; then
-        echo "Uso: nexum copiar-bd <base de datos> <version de origen> <version de destino> [--como <nombre>] [--carpeta <carpeta|->] [--sustituir [--copia]]"
+        echo "Uso: nexum copiar-bd <base de datos> <version de origen> <version de destino> [--como <nombre>] [--carpeta <carpeta|->] [--sustituir [--copia]] [--como-root] [--desde-fichero <volcado>]"
+        return 1
+    fi
+    if [ -n "$from_file" ] && { [ ! -f "$from_file" ] || [ ! -r "$from_file" ]; }; then
+        echo "No se puede leer el fichero $from_file"
         return 1
     fi
     new=${new:-$db}
@@ -410,7 +423,8 @@ function copy_database() {
     sdir="$BASE_DIR/XAMPP-$src" ddir="$BASE_DIR/XAMPP-$dst"
     [ -d "$sdir" ] && [ ! -L "$sdir" ] || { echo "No existe la version XAMPP-$src"; return 1; }
     [ -d "$ddir" ] && [ ! -L "$ddir" ] || { echo "No existe la version XAMPP-$dst"; return 1; }
-    if ! db_names "$sdir" | grep -qxF "$db"; then
+    # (con un volcado, la de origen no hace falta: solo da el nombre)
+    if [ -z "$from_file" ] && ! db_names "$sdir" | grep -qxF "$db"; then
         echo "No hay ninguna BBDD $db en XAMPP-$src"
         return 1
     fi
@@ -424,14 +438,23 @@ function copy_database() {
     else
         replace=0
     fi
+    load+=("${as_root[@]}")
     active=$(active_dir)
     local shown=$db
     [ "$new" != "$db" ] && shown="$db (como $new)"
-    echo "Copia de la BBDD $shown: de XAMPP-$src a XAMPP-$dst (XAMPP-$src no se toca)"
+    if [ -n "$from_file" ]; then
+        echo "Carga de $(basename "$from_file") en XAMPP-$dst como BBDD $new (XAMPP-$src no se toca)"
+    else
+        echo "Copia de la BBDD $shown: de XAMPP-$src a XAMPP-$dst (XAMPP-$src no se toca)"
+    fi
     if [ "$DRY" -eq 1 ]; then
         [ $replace -eq 1 ] && [ $backup -eq 1 ] && echo "  [simulacion] copia de $new de XAMPP-$dst en ~/nexum-backups (la sustituida)"
         [ $replace -eq 1 ] && [ $backup -eq 0 ] && echo "  [simulacion] sin copia de $new de XAMPP-$dst (la sustituida)"
-        echo "  [simulacion] descarga de $db de XAMPP-$src a un fichero temporal en ~/.nexum"
+        if [ -n "$from_file" ]; then
+            echo "  [simulacion] sin descargar nada de XAMPP-$src: se carga $from_file"
+        else
+            echo "  [simulacion] descarga de $db de XAMPP-$src a un fichero temporal en ~/.nexum"
+        fi
         if [ "$active" == "$(realpath_f "$ddir")" ] && lampp_running; then
             echo "  [simulacion] carga en el MariaDB en marcha de XAMPP-$dst (importar-bd ${load[*]})"
         else
@@ -457,17 +480,22 @@ function copy_database() {
         fi
         db_temp_stop
     fi
-    mkdir -p -m 700 "$LOG_DIR" || return 1
-    tmp=$(mktemp "$LOG_DIR/copia-$db-XXXXXX") || return 1
-    mv -f "$tmp" "$tmp.sql.gz" && tmp=$tmp.sql.gz || { rm -f "$tmp"; return 1; }
-    # (si se cancela, db_cleanup la borra)
-    DB_COPY_TMP=$tmp
-    if ! export_database "$db" "$tmp" "$src"; then
-        rm -f "$tmp"
-        echo "No se ha podido descargar $db de XAMPP-$src: no se ha copiado nada."
-        return 1
+    if [ -n "$from_file" ]; then
+        # (el volcado que se ha dado, tal cual: no es una copia temporal, no se borra al acabar)
+        tmp=$from_file
+    else
+        mkdir -p -m 700 "$LOG_DIR" || return 1
+        tmp=$(mktemp "$LOG_DIR/copia-$db-XXXXXX") || return 1
+        mv -f "$tmp" "$tmp.sql.gz" && tmp=$tmp.sql.gz || { rm -f "$tmp"; return 1; }
+        # (si se cancela, db_cleanup la borra)
+        DB_COPY_TMP=$tmp
+        if ! export_database "$db" "$tmp" "$src"; then
+            rm -f "$tmp"
+            echo "No se ha podido descargar $db de XAMPP-$src: no se ha copiado nada."
+            return 1
+        fi
+        db_temp_stop
     fi
-    db_temp_stop
     if [ "$active" == "$(realpath_f "$ddir")" ] && lampp_running; then
         import_database "$tmp" "$new" "${load[@]}"
         rc=$?
@@ -477,12 +505,12 @@ function copy_database() {
         # envoltorio en una carpeta de root (db_client_wrapper)
         local client=$ddir/xamppfiles/mysql/bin/mariadb
         if [ ! -x "$client" ] || ! db_temp_start "$ddir" --con-permisos; then
-            rm -f "$tmp"
+            { [ -n "$from_file" ] || rm -f "$tmp"; }
             db_temp_stop
             return 1
         fi
         if ! db_client_wrapper "$client" "" "$DB_TMP_SOCK"; then
-            rm -f "$tmp"
+            { [ -n "$from_file" ] || rm -f "$tmp"; }
             db_temp_stop
             return 1
         fi
@@ -491,7 +519,7 @@ function copy_database() {
         db_client_wrapper_remove
         db_temp_stop
     fi
-    rm -f "$tmp"
+    { [ -n "$from_file" ] || rm -f "$tmp"; }
     DB_COPY_TMP=""
     if [ $rc -eq 0 ]; then
         if [ "$link" == "-" ]; then
@@ -1029,8 +1057,10 @@ function export_database() {
     echo "Copia guardada: $dest ($(du -h "$dest" | cut -f1))"
 }
 
-# importar-bd <fichero .sql, .gz o .zip> <base> [--crear] [--copia]: carga el fichero en el
-# MariaDB de la version activa. --crear crea la base si no existe. Si ya existe, siempre se vacia
+# importar-bd <fichero .sql, .gz o .zip> <base> [--crear] [--copia] [--como-root]: carga el fichero en el
+# MariaDB de la version activa, con el usuario de esa base (lvm_bd_<base>, que solo puede tocarla); con
+# --como-root, como root (solo para volcados de confianza: vistas y rutinas de otros usuarios).
+# --crear crea la base si no existe. Si ya existe, siempre se vacia
 # antes (se borra y se crea de nuevo con su juego de caracteres): asi no quedan tablas que el volcado
 # ya no trae ni filas de una carga anterior que fallo a medias (los volcados de phpMyAdmin no llevan
 # DROP TABLE y sus INSERT se suman a lo que haya). Si tiene tablas y se pide --copia, antes se guarda
@@ -1044,11 +1074,12 @@ function export_database() {
 # posicion, que se lee con lsof (fd_offset). Con LVM_PROGRESO (o $PROGRESS, en el panel) se escribe
 # una linea S con modo lsof; en una terminal con pv se muestra la barra de pv.
 function import_database() {
-    local file=$1 db=$2 create=0 backup=0 told=0 saved="" project="" rc
+    local file=$1 db=$2 create=0 backup=0 told=0 saved="" project="" rc as_root=0
     shift 2
     while [ $# -gt 0 ]; do
         case "$1" in
             --crear) create=1 ;;
+            --como-root) as_root=1 ;;
             --vaciar) ;;
             --copia) backup=1 ;;
             # (copiar-bd: ya ha guardado la copia, o ya ha dicho que no la hay)
@@ -1059,7 +1090,7 @@ function import_database() {
     done
 
     if [ -z "$file" ] || [ -z "$db" ]; then
-        echo "Uso: nexum importar-bd <fichero.sql|.gz|.zip> <base de datos> [--crear] [--copia] [--proyecto <carpeta>]"
+        echo "Uso: nexum importar-bd <fichero.sql|.gz|.zip> <base de datos> [--crear] [--copia] [--proyecto <carpeta>] [--como-root]"
 
         return 1
     fi
@@ -1127,6 +1158,17 @@ function import_database() {
     echo "Destino: base $db en XAMPP-$DB_FOLDER (MariaDB $DB_VERSION)"
     [ $sandbox -eq 1 ] && echo "Se quita la linea del modo sandbox (/*M!999999\- o /*!999999\- enable the sandbox mode */), que los MariaDB antiguos no entienden"
     # (antes de crear o vaciar la base: si no se puede cargar, no se toca nada)
+    # Con FEDERATED, CONNECT o SPIDER activos, una tabla del volcado podria conectarse a este mismo
+    # MariaDB como root (sin contraseña) y leer o cambiar cualquier base: con el usuario de la base no
+    # se carga (vienen desactivados; se activan a mano con INSTALL SONAME). Con --como-root da igual
+    local engines
+    [ $as_root -eq 0 ] && engines=$("${mysql[@]}" -N -e "SELECT GROUP_CONCAT(ENGINE) FROM information_schema.ENGINES
+        WHERE ENGINE IN ('FEDERATED', 'CONNECT', 'SPIDER', 'OQGRAPH') AND SUPPORT IN ('YES', 'DEFAULT')" < /dev/null 2> /dev/null)
+    if [ -n "$engines" ] && [ "$engines" != NULL ]; then
+        echo "No se carga: MariaDB tiene activos los motores $engines, con los que una tabla del volcado"
+        echo "podria entrar como root en este MariaDB. Desactivalos (UNINSTALL SONAME) y vuelve a cargarlo."
+        return 1
+    fi
     if ! db_exists "$db"; then
         if [ $create -eq 0 ]; then
             echo "La base $db no existe en XAMPP-$DB_FOLDER (con --crear se crea)"
@@ -1182,18 +1224,52 @@ function import_database() {
     # de hasta 1 GB (hasta que se reinicie) y el cliente tambien
     "${mysql[@]}" -e "SET GLOBAL max_allowed_packet = GREATEST(@@GLOBAL.max_allowed_packet, 1073741824)" < /dev/null 2> /dev/null
 
-    # El volcado se carga como root, con todos los permisos: lo que traiga (otras bases, usuarios,
-    # SET GLOBAL, vistas y rutinas de cualquier tipo, eventos) se ejecuta tal cual, sin "Access denied".
-    # Si la carga se interrumpe, solo se marca para decirlo despues
-    local imp_stop=0
+    # Con quien se carga. Por defecto, con el usuario de esa base (lvm_bd_<base>), que solo puede
+    # tocarla (no root): un .sql de una web comprometida no puede cambiar otras bases, crear usuarios,
+    # instalar plugins ni leer o escribir ficheros desde el servidor (sin el permiso FILE). En el
+    # permiso, el _ va escapado (si no, wp_x valdria tambien para wpYx). Al terminar se bloquea: no
+    # puede entrar, pero las vistas y disparadores del volcado (que son suyos) siguen funcionando.
+    # Con --como-root (solo para volcados de confianza: los que traen vistas y rutinas de otros
+    # usuarios, que con el de la base dan «Access denied»), como root: lo que traiga se ejecuta con
+    # todos los permisos. El sed de abajo no es una barrera (un volcado hecho a mala idea lo esquiva):
+    # por eso, como root, el planificador de eventos se apaga mientras carga y se mira antes y despues
+    # lo de fuera de la base (cuentas, plugins, eventos, registros, bases), y se avisa de lo que cambie.
+    # Si la carga se interrumpe, solo se marca: despues se limpia lo que haya cargado (con su usuario,
+    # que aun puede entrar) y se bloquea igual
+    local imp_stop=0 imp_user="" imp_pass imp_hash before="" sched="" errf denied=0
+    local imp=("${mysql[@]}") definer=(cat)
+    if [ $as_root -eq 1 ]; then
+        echo "Se carga como root (--como-root): solo para volcados de confianza"
+        before=$(db_root_snapshot "${mysql[@]}")
+        sched=$(db_scheduler_off "${mysql[@]}")
+    else
+        imp_user="lvm_bd_$db"
+        local grant_db=${db//_/\\_}
+        imp_pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=\n')
+        db_drop_import_users "${mysql[@]}"
+        # (con su huella, no con la contraseña: la orden se ve en ps; la contraseña va en MYSQL_PWD)
+        imp_hash=$(printf '%s' "$imp_pass" | db_pass_hash) || return 1
+        if ! "${mysql[@]}" -e "CREATE USER IF NOT EXISTS '$imp_user'@'localhost' IDENTIFIED BY PASSWORD '$imp_hash';
+                ALTER USER '$imp_user'@'localhost' IDENTIFIED BY PASSWORD '$imp_hash' ACCOUNT UNLOCK;
+                GRANT ALL PRIVILEGES ON \`$grant_db\`.* TO '$imp_user'@'localhost'" < /dev/null; then
+            echo "No se ha podido preparar el usuario de la base para cargar el volcado"
+            return 1
+        fi
+        imp=(env MYSQL_PWD="$imp_pass" "${DB_SAFE[@]}" "$DB_CLIENT" -u"$imp_user" --default-character-set=utf8mb4
+             --binary-mode --local-infile=0)
+        # (lo SQL SECURITY INVOKER pasa a DEFINER al vuelo: INVOKER_PY)
+        definer=(python3 -I -c "$INVOKER_PY")
+    fi
+    # (los errores del cliente, para decir despues si han sido de permisos)
+    errf=$(mktemp "${TMPDIR:-/tmp}/lvm-carga-XXXXXX") || return 1
     trap 'imp_stop=1' INT TERM HUP PIPE
-    local imp=("${mysql[@]}")
 
-    # Lectura: descomprimir (gzip o zip), quitar la linea del modo sandbox (sed de macOS: el ;
-    # antes de } es obligatorio) y los DEFINER de vistas,
-    # disparadores y rutinas (son usuarios del servidor de origen, que aqui no existen: quedan de root).
+    # Lectura: descomprimir (gzip o zip), quitar la linea del modo sandbox (en sus dos formas) y los
+    # DEFINER de vistas, disparadores y rutinas (son usuarios del servidor de origen, que aqui no
+    # existen: quedan del usuario que carga).
     # Los SET GLOBAL (algunos volcados empiezan con /*!40030 SET GLOBAL max_allowed_packet=... */) pasan
-    # a DO 0: cambiarian el MariaDB para todas las webs (bajarian el paquete de 1 GB de arriba)
+    # a DO 0: cambiarian el MariaDB para todas las webs (bajarian el paquete de 1 GB de arriba); con el
+    # usuario de la base, ademas, darian «Access denied»
     local globals='s/^([[:space:]]*(\/\*!M?[0-9]*[[:space:]]*)?)[Ss][Ee][Tt][[:space:]]+([Gg][Ll][Oo][Bb][Aa][Ll][[:space:]]|@@[Gg][Ll][Oo][Bb][Aa][Ll]\.)[^;*]*/\1DO 0 /'
     local source=(cat) filter=(env LC_ALL=C sed -E -e '/^\/\*M?!999999\\-/d' -e "$globals" -e 's/DEFINER=`[^`]*`@`[^`]*`//g')
     case $kind in
@@ -1215,16 +1291,31 @@ function import_database() {
         # sobre el .sql ya descomprimido)
         if [ $kind == zip ]; then
             ( set -o pipefail; python3 -I -c "$ZIP_SQL_PY" extraer "$file" | pv -s "$inner_size" \
-                | "${filter[@]}" | "${imp[@]}" --max-allowed-packet=1G "$db" )
+                | "${filter[@]}" | "${definer[@]}" | "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
         else
             ( set -o pipefail; pv -s "$size" <&3 | "${source[@]}" | "${filter[@]}" \
-                | "${imp[@]}" --max-allowed-packet=1G "$db" )
+                | "${definer[@]}" | "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
         fi
     else
-        ( set -o pipefail; "${source[@]}" <&3 | "${filter[@]}" | "${imp[@]}" --max-allowed-packet=1G "$db" )
+        ( set -o pipefail; "${source[@]}" <&3 | "${filter[@]}" | "${definer[@]}" | "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
     fi
     rc=$?
     exec 3<&-
+    cat "$errf" >&2
+    [ $rc -ne 0 ] && [ $as_root -eq 0 ] && db_import_denied "$errf" && denied=1
+    rm -f "$errf"
+    if [ $as_root -eq 1 ]; then
+        db_scheduler_restore "$sched" "${mysql[@]}"
+        db_root_changes "$before" "${mysql[@]}"
+    else
+        # Primero se cortan sus conexiones (un evento del volcado que ya estuviera corriendo), despues
+        # eventos y tablas con DIRECTORY, luego lo INVOKER; se bloquea y root repasa que no quede nada
+        db_kill_user "$imp_user" "${mysql[@]}"
+        db_neutralize_extras "$db" "${imp[@]}"
+        db_neutralize_invoker "$db" "${imp[@]}"
+        db_lock_import_user "$imp_user" "${mysql[@]}"
+        db_root_cleanup "$db" "${mysql[@]}"
+    fi
     trap - INT TERM HUP PIPE
     if [ $imp_stop -eq 1 ]; then
         echo "Carga interrumpida. Lo anterior ya esta en $db."
@@ -1236,6 +1327,13 @@ function import_database() {
     local secs=$(( $(date +%s) - start ))
     if [ $rc -ne 0 ]; then
         echo "Error al cargar $name. Lo anterior al error ya esta en $db."
+        if [ $denied -eq 1 ]; then
+            echo "El error es de permisos: se carga con el usuario de la base ($imp_user), que solo puede tocar"
+            echo "$db, y el volcado trae vistas o rutinas de otros usuarios (DEFINER), necesita SUPER o toca otras"
+            echo "bases o usuarios. Si el volcado es de confianza, se puede volver a cargar como root: con"
+            echo "--como-root (en la ventana, «Cargar como root»). Solo con volcados de confianza: como root, lo"
+            echo "que traiga se ejecuta con todos los permisos sobre todo el MariaDB."
+        fi
         [ -n "$saved" ] && echo "Lo que tenia antes esta en $saved (se vuelve a cargar con importar-bd)."
 
         return 1
@@ -1258,6 +1356,7 @@ function import_database() {
 
 #@incluir comun/cargar-bases-datos-version/import_need_root.sh
 #@incluir comun/cargar-bases-datos-version/db_lock_import_user.sh
+#@incluir comun/cargar-bases-datos-version/db_import_checks.sh
 # Tablas del sistema de MariaDB (mysql.*) de una version anterior a la del servidor: los datos de
 # XAMPP vienen de una MariaDB antigua sin poner al dia, y el servidor escribe un error en su registro
 # cada vez que usa las estadisticas de una tabla (en una 8.2.4 llego a 28 GB). 0 si la version
@@ -1841,7 +1940,8 @@ function panel_remove() {
 
     local ok=1
     if [ $backup -eq 1 ]; then
-        local home_dir=$(eval echo "~${SUDO_USER:-$USER}")
+        # (donde va la copia: ~/nexum-backups, en tu carpeta; sin eval de un nombre de usuario)
+        local home_dir=$HOME
         local size_kb=0
         [ "$DRY" -eq 0 ] && size_kb=$($SUDO du -sk "$dir/xamppfiles/var/mysql" 2> /dev/null | cut -f1)
         local free_kb=$(df -k "$home_dir" | awk 'NR == 2 {print $4}')

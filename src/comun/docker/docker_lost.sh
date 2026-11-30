@@ -3,10 +3,15 @@
 # sin el suyo. Pasa si Docker cambia de almacen de imagenes (a containerd, o al reves: lo de antes sigue
 # en el disco, pero no se ve) o si Docker Desktop empieza con un disco nuevo de su maquina virtual. Los
 # que usan la BBDD de una version en vivo no cuentan (su BBDD no esta en Docker). Una linea por cada uno:
-# <nombre>|<su ultima copia en ~/nexum-backups, o nada>. Sin respuesta de Docker: nada
+# <nombre>|<su ultima copia en ~/nexum-backups, o nada>. Sin respuesta de Docker: nada. Con un argumento,
+# los volumenes de Docker (uno por linea) ya leidos: no se le vuelven a pedir (gui-docker)
 function docker_lost() {
     local vols p v db
-    vols=$(dk volume ls --format '{{.Name}}' 2> /dev/null) || return 0
+    if [ $# -ge 1 ]; then
+        vols=$1
+    else
+        vols=$(dk volume ls --format '{{.Name}}' 2> /dev/null) || return 0
+    fi
     for p in $(docker_projects); do
         db=$(docker_conf "$p" BBDD)
         if docker_web_project "$p"; then

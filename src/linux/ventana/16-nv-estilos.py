@@ -157,6 +157,9 @@ list.caja, .nv-grupo { background-color: alpha(@theme_fg_color, 0.045); border-r
 .nv-visor-arriba button { margin: 0; }
 .nv-visor-arriba button.nv-visor-btn { padding: 0; border-radius: 10px; min-height: 0; min-width: 0; }
 .nv-visor-nombre { font-size: 0.7em; }
+/* Personalizar los botones: dónde cae el que se arrastra (delante o detrás de este) */
+.nv-soltar-antes { box-shadow: inset 4px 0 0 @theme_selected_bg_color; }
+.nv-soltar-despues { box-shadow: inset -4px 0 0 @theme_selected_bg_color; }
 .nv-visor-cargado { font-weight: bold; }
 /* El proyecto cargado: sin recuadro, tampoco al pasar el ratón (un borde que aparece movía los demás botones) */
 .nv-visor-arriba button.nv-visor-proyecto, .nv-visor-arriba button.nv-visor-proyecto:hover,
@@ -251,6 +254,8 @@ button.nv-tarea-fondo label, button.nv-tarea-fondo image { color: %(g)s; }
                      50%% { opacity: 0.35; -gtk-icon-transform: translateY(2px); }
                      100%% { opacity: 1; -gtk-icon-transform: translateY(-2px); } }
 .nv-tarea-flecha { animation: nv-baja 1.1s ease-in-out infinite; }
+/* Con la ventana sin foco (o escondida), quietos: no se dibujan sin parar (nv_focus_quiet) */
+window.nv-quieta .nv-latido, window.nv-quieta .nv-tarea-flecha { animation: none; }
 /* Opciones de los desplegables: fondo azul y letra blanca al pasar el raton */
 menu menuitem:hover, .menu menuitem:hover { background-color: %(b)s; }
 menu menuitem:hover label, menu menuitem:hover cellview, .menu menuitem:hover label { color: white; }
@@ -547,14 +552,31 @@ class LinkChevrons(Gtk.DrawingArea):
         super().__init__(valign=Gtk.Align.CENTER)
         self.set_size_request((self.COUNT - 1) * self.STEP + 10, 14)
         self.linked, self.level, self.last, self.drawn, self.tick = False, 0.0, None, 0, None
+        self.paused = False
 
     def set_linked(self, linked):
         if linked != self.linked:
             self.linked = linked
+            if self.paused:
+                # (parados: sin fundido, ya en su color)
+                self.level = 1.0 if linked else 0.0
+                self.queue_draw()
+            self.start()
+
+    def set_paused(self, paused):
+        """Con la ventana sin foco, quietos (sin el tick de cada fotograma); al volver, la onda sigue."""
+        if paused == self.paused:
+            return
+        self.paused = paused
+        if paused:
+            if self.tick is not None:
+                self.remove_tick_callback(self.tick)
+                self.tick = None
+        elif self.linked or self.level > 0:
             self.start()
 
     def start(self):
-        if self.tick is None:
+        if self.tick is None and not self.paused:
             self.last = None
             self.tick = self.add_tick_callback(self.on_tick)
 

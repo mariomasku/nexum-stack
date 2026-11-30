@@ -12,7 +12,8 @@ extract "$SRC" docker_sock docker_run_dir dk docker_ready docker_slug docker_val
     docker_state gui_docker docker_php_image docker_project_config docker_vhost_block docker_apply_vhosts \
     docker_create docker_ps_domain docker_action docker_set_php db_valid_name valid_version_name || exit 1
 # (1.54.1: docker en su sesion, con su carpeta de configuracion, y el php.ini con las mitigaciones)
-for f in docker_config_dir php_85_or_later docker_fix_restart docker_fix_pma docker_update_image; do
+for f in docker_config_dir php_85_or_later docker_fix_restart docker_fix_pma docker_update_image \
+        gui_memo docker_conf_memo gui_docker_state gui_docker_web_state; do
     grep -q "^function $f() {" "$SRC" && { extract "$SRC" $f || exit 1; }
 done
 eval "$(sed -n "/^NO_TTY_PY='/,/^'\$/p" "$SRC")"
@@ -35,7 +36,10 @@ case "$1" in
     info) echo '["name=seccomp,profile=builtin","name=rootless"]' ;;
     version) echo 29.1.3 ;;
     image) exit 1 ;;
-    ps) if [[ "$*" == *"{{.Names}}"* ]]; then echo "nexum-mi-tienda-8-4-php-1|nexum-php:8.2|running|Up 2 minutes|9000/tcp|nexum-mi-tienda-8-4|3f2a9c1d7e6b"; elif [ -f "$(dirname "$0")/estado" ]; then cat "$(dirname "$0")/estado"; fi ;;
+    # (1.60.1: gui-docker saca el estado de cada proyecto de su docker ps -a de todos: con «estado», sus contenedores)
+    ps) if [[ "$*" == *"{{.Names}}"* ]] && [ -f "$(dirname "$0")/estado" ]; then
+            n=0; while read -r st; do n=$((n + 1)); echo "nexum-mi-tienda-8-4-c$n|nexum-php:8.2|$st|Up 2 minutes|9000/tcp|nexum-mi-tienda-8-4|3f2a9c1d7e6$n"; done < "$(dirname "$0")/estado"
+        elif [[ "$*" == *"{{.Names}}"* ]]; then echo "nexum-mi-tienda-8-4-php-1|nexum-php:8.2|running|Up 2 minutes|9000/tcp|nexum-mi-tienda-8-4|3f2a9c1d7e6b"; elif [ -f "$(dirname "$0")/estado" ]; then cat "$(dirname "$0")/estado"; fi ;;
     compose) [[ "$*" == *" exec "* ]] && cat > /dev/null; exit 0 ;;
 esac
 exit 0

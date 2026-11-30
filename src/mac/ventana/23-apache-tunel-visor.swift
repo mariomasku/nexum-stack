@@ -37,6 +37,21 @@ func copyText(_ text: String) {
     NSPasteboard.general.setString(text, forType: .string)
 }
 
+/// El tipo con que los gestores de portapapeles saben que lo copiado es secreto y no lo guardan (nspasteboard.org)
+let PASTEBOARD_CONCEALED = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+
+/// Una contraseña al portapapeles: marcada como secreta y borrada a los 60 s si no se ha copiado nada después
+func copySecret(_ text: String) {
+    let pb = NSPasteboard.general
+    pb.clearContents()
+    pb.setString(text, forType: .string)
+    pb.setString("", forType: PASTEBOARD_CONCEALED)
+    let mine: Int = pb.changeCount
+    DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+        if NSPasteboard.general.changeCount == mine { NSPasteboard.general.clearContents() }
+    }
+}
+
 /// Destino de las opciones de un menú hecho a mano (popMenu)
 final class MenuTarget: NSObject {
     var actions: [() -> Void] = []
@@ -101,6 +116,7 @@ func clockTime(_ t: Int) -> String {
 /// nombre. ⋮ (el último) y los propios de Docker (Versiones de PHP, Arrancar o Parar) se ven siempre. Unlink es solo
 /// del proyecto cargado, y Correo y Terminal, del visor de arriba (en el clásico siguen en la cabecera)
 let VISOR_BUTTONS: [(String, String)] = [("web", "Abrir web"), ("vscode", "VS Code"), ("repo", "Repositorio"),
+                                         ("filezilla", "FileZilla"),
                                          ("pma", "phpMyAdmin"),
                                          ("panel", "Panel"), ("docker", "Docker"), ("compartir", "Compartir"),
                                          ("log", "Log"), ("actualizar", "Actualizar"),
@@ -128,12 +144,21 @@ let VISOR_SIZE_MAX = 128
 let VISOR_SIZE_NAMED = 72
 /// El mismo fichero que en Linux (JSON con order, hidden, style y size)
 let VISOR_FILE = LOG_DIR + "/botones-visor"
-/// Visor arriba (Apariencia): sus botones, cuadrados y con el nombre debajo, siempre de este lado (pt), con el icono
-/// de este tamaño y el nombre en letra pequeña (como en Linux: 56 y 20, el nombre a 0,7 del tamaño normal), para
-/// que no crezcan con el tamaño elegido para el visor de Proyectos
+/// Visor arriba (Apariencia): sus botones, cuadrados y con el nombre debajo, de este lado (pt), con el icono de
+/// este tamaño y el nombre en letra pequeña (como en Linux: 56 y 20, el nombre a 0,7 del tamaño normal), para que
+/// no crezcan con el tamaño elegido para el visor de Proyectos. Se pueden agrandar hasta TOP_VISOR_MAX
+/// (Personalizar los botones: «Tamaño arriba»), con el icono y el nombre a la par (topVisorSizes)
 let TOP_VISOR_SIDE: CGFloat = 56
 let TOP_VISOR_ICON: CGFloat = 20
 let TOP_VISOR_NAME: CGFloat = 9.5
+let TOP_VISOR_MAX: CGFloat = 80
+
+/// Visor arriba de side puntos de lado: el tamaño del icono y las letras del nombre que caben (como
+/// top_visor_sizes de Linux)
+func topVisorSizes(_ side: CGFloat) -> (icon: CGFloat, chars: Int) {
+    let grow: Int = Swift.max(0, Int(side) - Int(TOP_VISOR_SIDE))
+    return (icon: TOP_VISOR_ICON + CGFloat(grow / 2), chars: 9 + grow / 6)
+}
 /// «Unlink»: el botón de desmontar el proyecto cargado (el de expulsar)
 let UNLINK_TIP = "Unlink: desmontar el proyecto (web.local deja de apuntar a él)"
 
@@ -142,13 +167,16 @@ struct VisorConf: Equatable {
     var hidden: Set<String> = []
     var style = "nombre"
     var size = 44
-    /// Los del visor de arriba (TopVisorBar): cuadrados de TOP_VISOR_SIDE, con el nombre debajo en letra pequeña.
+    /// Lado de los botones del visor de arriba («Tamaño arriba»: de TOP_VISOR_SIDE a TOP_VISOR_MAX), con la clave
+    /// «arriba» del fichero, como en Linux
+    var top: Int = Int(TOP_VISOR_SIDE)
+    /// Los del visor de arriba (TopVisorBar): cuadrados de top, con el nombre debajo en letra pequeña.
     /// No se guarda: lo pone la barra de arriba sobre lo elegido (el orden y los ocultos)
     var compact = false
     var square: Bool { return compact || style != "nombre" }
     /// Lado del cuadrado: sin nombre, igual de alto que de ancho; con el nombre, al menos VISOR_SIZE_NAMED
     var side: CGFloat {
-        if compact { return TOP_VISOR_SIDE }
+        if compact { return CGFloat(top) }
         return CGFloat(style == "grande" ? Swift.max(size, VISOR_SIZE_NAMED) : size)
     }
 }
@@ -184,17 +212,28 @@ func loadVisorConf() -> VisorConf {
     } else {
         c.size = VISOR_SIZES[c.style] ?? 44
     }
+    // (el del visor de arriba: fuera de lo que deja el deslizador o sin guardar, el de siempre)
+    if let n = o["arriba"] as? Int, CGFloat(n) >= TOP_VISOR_SIDE, CGFloat(n) <= TOP_VISOR_MAX {
+        c.top = n
+    }
     return c
 }
 
 /// Guarda los botones (en la simulación no se escribe nada: valen mientras la ventana siga abierta)
 func saveVisorConf(_ c: VisorConf) -> Bool {
     if SIMULATE { return true }
-    let o: [String: Any] = ["order": c.order, "hidden": c.hidden.sorted(), "style": c.style, "size": c.size]
+    let o: [String: Any] = ["order": c.order, "hidden": c.hidden.sorted(), "style": c.style, "size": c.size,
+                            "arriba": c.top]
     guard let data = try? JSONSerialization.data(withJSONObject: o) else { return false }
     try? FileManager.default.createDirectory(atPath: LOG_DIR, withIntermediateDirectories: true,
                                              attributes: [.posixPermissions: 0o700])
-    return FileManager.default.createFile(atPath: VISOR_FILE, contents: data)
+    // (de una vez: a un fichero aparte y renombrado, nunca a medio escribir)
+    do {
+        try data.write(to: URL(fileURLWithPath: VISOR_FILE), options: .atomic)
+        return true
+    } catch {
+        return false
+    }
 }
 
 /// La web del repositorio de una carpeta (su remote origin, de .git/config, sin ejecutar git): (dirección,
@@ -246,6 +285,195 @@ func projectRepoURLRead(_ folder: String) -> (String, String)? {
     return ("https://\(host)/\(m[2])", host)
 }
 
+// MARK: FileZilla
+
+/// FileZilla: el botón del visor abre FileZilla con el sitio de su Gestor de sitios elegido para cada proyecto (y la
+/// carpeta del proyecto a la izquierda). Nexum solo lee el Gestor de sitios (sin las contraseñas, que se quedan en
+/// FileZilla) y apunta qué sitio es de cada proyecto en FILEZILLA_FILE ({proyecto: ruta del sitio, «0/Carpeta/Sitio»},
+/// el mismo fichero que en Linux)
+let FILEZILLA_FILE = LOG_DIR + "/filezilla-sitios"
+/// Dónde puede estar FileZilla (el de su web y el de Homebrew van a Aplicaciones)
+let FILEZILLA_APPS: [String] = ["/Applications/FileZilla.app", NSHomeDirectory() + "/Applications/FileZilla.app"]
+/// Su Gestor de sitios: el de siempre (~/.config/filezilla, también en el Mac) o, por si acaso, el de Application
+/// Support. Se usa el que exista
+let FILEZILLA_XMLS: [String] = [NSHomeDirectory() + "/.config/filezilla/sitemanager.xml",
+                                NSHomeDirectory() + "/Library/Application Support/FileZilla/sitemanager.xml"]
+/// Sin FileZilla: su descarga y la orden de Homebrew, para copiar
+let FILEZILLA_DOWNLOAD = "https://filezilla-project.org/download.php?type=client"
+let FILEZILLA_BREW = "brew install --cask filezilla"
+
+/// Un sitio del Gestor de sitios. path es lo que entiende «filezilla -c»: «0/», las carpetas y el nombre, con «/» y
+/// «\» escapados con «\»
+struct FileZillaSite {
+    let path: String
+    let name: String
+    let folder: String
+    let host: String
+    let user: String
+    let proto: String
+}
+
+/// FileZilla.app, si está instalado (nil si no)
+func filezillaApp() -> String? {
+    for app in FILEZILLA_APPS where FileManager.default.isExecutableFile(atPath: app + "/Contents/MacOS/filezilla") {
+        return app
+    }
+    return nil
+}
+
+/// El sitemanager.xml de FileZilla: el primero de FILEZILLA_XMLS que exista (sin ninguno, el de siempre)
+func filezillaXML() -> String {
+    return FILEZILLA_XMLS.first(where: { FileManager.default.fileExists(atPath: $0) }) ?? FILEZILLA_XMLS[0]
+}
+
+/// Los sitios del Gestor de sitios de FileZilla, en su orden. Sin contraseñas (no se leen). Un enlace o uno de más de
+/// 8 MB no se lee
+func filezillaSites(_ path: String) -> [FileZillaSite] {
+    guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+          (attrs[.type] as? FileAttributeType) != FileAttributeType.typeSymbolicLink,
+          let size = attrs[.size] as? NSNumber, size.intValue <= 8 * 1024 * 1024,
+          let data = FileManager.default.contents(atPath: path),
+          let doc = try? XMLDocument(data: data, options: [.nodeLoadExternalEntitiesNever]),
+          let servers = doc.rootElement()?.elements(forName: "Servers").first else { return [] }
+    var out: [FileZillaSite] = []
+    filezillaWalk(servers, [], &out)
+    return out
+}
+
+/// (los sitios de una carpeta y los de las que tiene dentro)
+private func filezillaWalk(_ node: XMLElement, _ folders: [String], _ out: inout [FileZillaSite]) {
+    let protos: [String: String] = ["0": "FTP", "1": "SFTP", "3": "FTPS", "4": "FTPES", "6": "FTP"]
+    for child in node.children ?? [] {
+        guard let el = child as? XMLElement else { continue }
+        if el.name == "Folder" {
+            filezillaWalk(el, folders + [filezillaFolderName(el)], &out)
+        } else if el.name == "Server" {
+            let name: String = filezillaText(el, "Name")
+            if name.isEmpty { continue }
+            let parts: [String] = (folders + [name]).map { (s: String) -> String in filezillaEscape(s) }
+            let proto: String = protos[filezillaText(el, "Protocol")] ?? "FTP"
+            out.append(FileZillaSite(path: "0/" + parts.joined(separator: "/"), name: name,
+                                     folder: folders.joined(separator: "/"), host: filezillaText(el, "Host"),
+                                     user: filezillaText(el, "User"), proto: proto))
+        }
+    }
+}
+
+/// (el texto de una etiqueta de un sitio, sin espacios alrededor; "" si no la tiene)
+private func filezillaText(_ el: XMLElement, _ tag: String) -> String {
+    let s: String = el.elements(forName: tag).first?.stringValue ?? ""
+    return s.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// (el nombre de una carpeta: el texto que va antes de lo que tiene dentro)
+private func filezillaFolderName(_ el: XMLElement) -> String {
+    var text = ""
+    for c in el.children ?? [] {
+        if c.kind == .element { break }
+        if c.kind == .text { text += c.stringValue ?? "" }
+    }
+    return text.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// (cada parte de la ruta de un sitio, con «\» y «/» escapados, como los escribe FileZilla)
+private func filezillaEscape(_ s: String) -> String {
+    return s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "/", with: "\\/")
+}
+
+/// La ruta de un sitio como se lee: sin el «0/» y con las «/» de los nombres sin escapar
+func filezillaShown(_ site: String) -> String {
+    return String(site.dropFirst(2)).replacingOccurrences(of: "\\/", with: "/")
+}
+
+/// (lo leído de FILEZILLA_FILE: se lee una vez y lo cambia filezillaLinkSave. En la simulación no se lee ni se
+/// escribe nada: lo elegido vale mientras la ventana siga abierta)
+private var filezillaCache: [String: String]? = nil
+
+/// {proyecto: ruta del sitio} de FILEZILLA_FILE
+func filezillaLinks() -> [String: String] {
+    if let c = filezillaCache { return c }
+    var out: [String: String] = [:]
+    if !SIMULATE, let data = FileManager.default.contents(atPath: FILEZILLA_FILE),
+       let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        for (k, v) in o {
+            if let s = v as? String { out[k] = s }
+        }
+    }
+    filezillaCache = out
+    return out
+}
+
+/// Apunta (o con nil, olvida) el sitio de FileZilla de un proyecto. false si no se ha podido guardar
+@discardableResult
+func filezillaLinkSave(_ project: String, _ site: String?) -> Bool {
+    var links = filezillaLinks()
+    if let s = site {
+        links[project] = s
+    } else {
+        links.removeValue(forKey: project)
+    }
+    filezillaCache = links
+    if SIMULATE { return true }
+    guard let data = try? JSONSerialization.data(withJSONObject: links) else { return false }
+    try? FileManager.default.createDirectory(atPath: LOG_DIR, withIntermediateDirectories: true,
+                                             attributes: [.posixPermissions: 0o700])
+    // (de una vez: a un fichero aparte y renombrado, nunca a medio escribir)
+    do {
+        try data.write(to: URL(fileURLWithPath: FILEZILLA_FILE), options: .atomic)
+        return true
+    } catch {
+        return false
+    }
+}
+
+/// El sitio que más se parece al proyecto por su nombre (o su servidor), o nil: el mismo nombre, uno que contiene al
+/// otro, uno cuyo servidor lo contiene o el que comparte palabras (de 3 letras o más), como filezilla_guess de Linux
+func filezillaGuess(_ project: String, _ sites: [FileZillaSite]) -> String? {
+    let notAlnum: CharacterSet = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789").inverted
+    // (sin tildes: «Panadería» es «panaderia»)
+    func plain(_ s: String) -> String {
+        return s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+    }
+    func norm(_ s: String) -> String {
+        return plain(s).components(separatedBy: notAlnum).joined()
+    }
+    func words(_ s: String) -> Set<String> {
+        return Set(plain(s).components(separatedBy: notAlnum).filter { (w: String) -> Bool in w.count >= 3 })
+    }
+    let short: String = shortProjectName(project)
+    let me: String = norm(short)
+    let mine: Set<String> = words(short).subtracting(["www", "com", "es", "dev", "wordpress", "prestashop"])
+    if me.isEmpty { return nil }
+    var best: String? = nil
+    var score = 0
+    for s in sites {
+        let them: String = norm(s.name)
+        if them == me { return s.path }
+        var n = 0
+        if !them.isEmpty && (them.contains(me) || me.contains(them)) { n = 3 }
+        if n < 2 && norm(s.host).contains(me) { n = 2 }
+        if n == 0 && !mine.intersection(words(s.name + " " + s.host)).isEmpty { n = 1 }
+        if n > score {
+            best = s.path
+            score = n
+        }
+    }
+    return best
+}
+
+/// Abre FileZilla con esos argumentos (-c, -a, -s) por Launch Services, como «open -n -a FileZilla --args …»: una
+/// ventana nueva aunque ya estuviera abierto (si no, no le llegarían), sin esperar y sin heredar nada de la ventana
+func filezillaOpen(_ app: String, _ args: [String]) {
+    let conf = NSWorkspace.OpenConfiguration()
+    conf.arguments = args
+    conf.createsNewApplicationInstance = true
+    conf.activates = true
+    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app), configuration: conf) { (_: NSRunningApplication?, err: Error?) in
+        guard let e = err else { return }
+        DispatchQueue.main.async { message("No se ha podido abrir FileZilla", e.localizedDescription, error: true) }
+    }
+}
+
 /// Icono de un botón del visor: un símbolo del sistema con su color, un logotipo o una imagen (VS Code)
 enum VisorIcon {
     case symbol(String, Color)
@@ -266,6 +494,7 @@ func visorIcon(_ key: String, _ iconos: [String: Int] = [:]) -> VisorIcon {
         if let code = vscodeURL() { return .image(vscodeIcon(code)) }
         return .symbol("chevron.left.forwardslash.chevron.right", Color.primary)
     case "repo": return .logo("github")
+    case "filezilla": return .logo("filezilla")
     case "pma": return .logo("phpmyadmin")
     case "panel": return .logo("wordpress")
     case "docker": return .logo("docker")
@@ -314,15 +543,17 @@ struct VisorSquareLabel: View {
     let conf: VisorConf
     let name: String
     let icon: VisorIcon
+    /// (el icono del visor de arriba, a la par de su lado)
+    var topIcon: CGFloat { return topVisorSizes(conf.side).icon }
     var body: some View {
         if conf.compact {
-            // (el visor de arriba: pequeños, siempre del mismo lado, con el nombre en letra pequeña; ⋮, solo el icono.
+            // (el visor de arriba: pequeños, todos del mismo lado, con el nombre en letra pequeña; ⋮, solo el icono.
             // Con «Solo el icono» en Personalizar los botones, sin el nombre y con el icono algo mayor)
             VStack(spacing: 3) {
-                VisorIconView(icon: icon, size: conf.style == "icono" ? TOP_VISOR_ICON + 4 : TOP_VISOR_ICON)
+                VisorIconView(icon: icon, size: conf.style == "icono" ? topIcon + 4 : topIcon)
                 if name != "Más" && conf.style != "icono" {
                     // (si no cabe entero: «PMA», «Imágenes»)
-                    Text(squareName(name, conf.side - 6, TOP_VISOR_NAME)).font(.system(size: TOP_VISOR_NAME)).lineLimit(1).truncationMode(.tail).frame(maxWidth: conf.side - 6)
+                    Text(squareName(name, conf.side - 6, TOP_VISOR_NAME, topVisorSizes(conf.side).chars)).font(.system(size: TOP_VISOR_NAME)).lineLimit(1).truncationMode(.tail).frame(maxWidth: conf.side - 6)
                 }
             }
         } else if conf.style == "grande" {
@@ -416,70 +647,50 @@ struct VisorButton: View {
     }
 }
 
-/// «Botones del proyecto»: cuáles se ven, en qué orden y cómo (con una vista previa)
+/// «Botones del proyecto»: cuáles se ven, en qué orden y cómo. En la vista previa salen todos (los ocultos,
+/// apagados): el orden se cambia arrastrándolos y, al pulsar uno, se oculta o se vuelve a ver (como en Linux)
 struct ButtonsPanel: View {
     @EnvironmentObject var model: AppModel
     @State private var conf = VisorConf()
     @State private var loaded = false
     @State private var sizeTouched = false
+    /// Arrastre en la vista previa: el botón que se arrastra, sobre cuál caería ("" es ⋮) y si detrás de él
+    @State private var dragging: String? = nil
+    @State private var dropOn: String? = nil
+    @State private var dropAfter = false
+    /// (el ancho de cada botón de la vista previa, medido al dibujarse: con «Icono y nombre en horizontal» cada uno
+    /// tiene el suyo, y hace falta para saber en qué mitad cae lo que se suelta)
+    @State private var widths: [String: CGFloat] = [:]
 
     var body: some View {
-        let names = Dictionary(uniqueKeysWithValues: VISOR_BUTTONS)
-        // (en horizontal: la lista a la izquierda y el estilo, el tamaño y la vista previa a la derecha, para
-        // que quepa en la altura de un portátil)
+        let names: [String: String] = Dictionary(uniqueKeysWithValues: VISOR_BUTTONS)
+        // (con el visor arriba, la vista previa como en la barra de arriba y dos tamaños: el de arriba y el de los
+        // botones de Docker y de los demás proyectos)
+        let up: Bool = model.look.visor != "clasico"
+        let labelWidth: CGFloat = up ? 200 : 70
+        let hint: String = "Así quedan" + (up ? " arriba" : "") + ". Arrastra un botón para cambiarlo de sitio; púlsalo para ocultarlo o volver a verlo (los ocultos, apagados)."
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Los que se ven y en qué orden (el del proyecto cargado y el de Docker). ⋮, el último, y los propios de Docker (Versiones de PHP, Arrancar o Parar) se ven siempre. Unlink es solo del proyecto cargado, y Correo y Terminal, del visor de arriba. «Icono y nombre en horizontal», solo en el visor clásico: en el de arriba van siempre cuadrados.")
+            Text("Para el proyecto cargado y el de Docker. ⋮, el último, y los propios de Docker (Versiones de PHP, Arrancar o Parar) se ven siempre. Unlink es solo del proyecto cargado, y Correo y Terminal, del visor de arriba. «Icono y nombre en horizontal», solo en el visor clásico: en el de arriba van siempre cuadrados.")
                 .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack(alignment: .top, spacing: 24) {
-                VStack(spacing: 0) {
-                    ForEach(Array(conf.order.enumerated()), id: \.element) { i, key in
-                        if i > 0 { Divider() }
-                        HStack(spacing: 10) {
-                            Toggle("", isOn: Binding(get: { !conf.hidden.contains(key) }, set: { on in
-                                if on { conf.hidden.remove(key) } else { conf.hidden.insert(key) }
-                            }))
-                            .toggleStyle(CheckboxToggleStyle()).labelsHidden()
-                            .tip("Verlo en el visor")
-                            VisorIconView(icon: visorIcon(key, model.look.iconos), size: 18)
-                            Text(names[key] ?? key)
-                            Spacer()
-                            Button(action: { move(i, -1) }) { TintIcon("chevron.up") }
-                                .buttonStyle(OutlineButton(compact: true)).disabled(i == 0).tip("Antes")
-                            Button(action: { move(i, 1) }) { TintIcon("chevron.down") }
-                                .buttonStyle(OutlineButton(compact: true)).disabled(i == conf.order.count - 1).tip("Después")
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                    }
-                }
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.12), lineWidth: 1))
-                .frame(width: 320)
-              VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    Text("Estilo").frame(width: 70, alignment: .leading)
-                    SearchPicker(selection: Binding(get: { conf.style }, set: { s in
-                        conf.style = s
-                        if !sizeTouched { conf.size = VISOR_SIZES[s] ?? conf.size }
-                    }), items: VISOR_STYLES, width: 220)
-                }
-                HStack(spacing: 12) {
-                    Text("Tamaño").frame(width: 70, alignment: .leading)
-                    Slider(value: Binding(get: { Double(conf.size) }, set: { v in
-                        conf.size = Int(v)
-                        sizeTouched = true
-                    }), in: Double(VISOR_SIZE_MIN)...Double(VISOR_SIZE_MAX), step: 4)
-                    .disabled(!conf.square)
-                    Text(conf.square ? "\(Int(conf.side))×\(Int(conf.side)) px" : "—")
-                        .font(.system(size: 11.5, design: .monospaced)).foregroundColor(.secondary)
-                        .frame(width: 90, alignment: .trailing)
-                }
-                Text("Así quedan").font(.caption).foregroundColor(.secondary)
-                preview(names)
-              }
+            HStack(spacing: 12) {
+                Text("Estilo").frame(width: labelWidth, alignment: .leading)
+                SearchPicker(selection: Binding(get: { conf.style }, set: { (s: String) in
+                    conf.style = s
+                    if !sizeTouched { conf.size = VISOR_SIZES[s] ?? conf.size }
+                }), items: VISOR_STYLES, width: 220)
             }
+            if up {
+                topSizeRow(labelWidth)
+                sizeRow("Tamaño en Proyectos y Docker", labelWidth)
+            } else {
+                sizeRow("Tamaño", labelWidth)
+            }
+            Text(hint)
+                .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            preview(names, up)
             HStack {
                     Button("Como al principio") {
+                        // (también el tamaño de arriba, el de siempre)
                         conf = VisorConf()
                         sizeTouched = false
                     }
@@ -498,23 +709,190 @@ struct ButtonsPanel: View {
         }
     }
 
-    /// Los botones que se ven, como quedarán (con ⋮ al final), en varias filas si no caben
-    func preview(_ names: [String: String]) -> some View {
-        let keys = conf.order.filter { !conf.hidden.contains($0) }
-        let width: CGFloat = conf.square ? conf.side : 120
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width + 40), spacing: 8, alignment: .leading)],
-                         alignment: .leading, spacing: 8) {
-            ForEach(keys, id: \.self) { k in
-                VisorButton(conf: conf, name: names[k] ?? k, icon: visorIcon(k, model.look.iconos), tip: "", action: {})
+    /// El tamaño de los botones cuadrados de Proyectos y Docker (y, en el visor clásico, también el del cargado)
+    func sizeRow(_ title: String, _ labelWidth: CGFloat) -> some View {
+        let text: String = conf.square ? "\(Int(conf.side))×\(Int(conf.side)) px" : "—"
+        return HStack(spacing: 12) {
+            Text(title).frame(width: labelWidth, alignment: .leading)
+            Slider(value: Binding(get: { Double(conf.size) }, set: { (v: Double) in
+                conf.size = Int(v)
+                sizeTouched = true
+            }), in: Double(VISOR_SIZE_MIN)...Double(VISOR_SIZE_MAX), step: 4)
+            .disabled(!conf.square)
+            Text(text)
+                .font(.system(size: 11.5, design: .monospaced)).foregroundColor(.secondary)
+                .frame(width: 90, alignment: .trailing)
+        }
+    }
+
+    /// «Tamaño arriba»: el lado de los botones del visor de arriba, de su tamaño de siempre a un poco más grande
+    func topSizeRow(_ labelWidth: CGFloat) -> some View {
+        let text: String = "\(conf.top)×\(conf.top) px"
+        return HStack(spacing: 12) {
+            Text("Tamaño arriba").frame(width: labelWidth, alignment: .leading)
+            Slider(value: Binding(get: { Double(conf.top) }, set: { (v: Double) in
+                conf.top = Int(v)
+            }), in: Double(TOP_VISOR_SIDE)...Double(TOP_VISOR_MAX), step: 4)
+            Text(text)
+                .font(.system(size: 11.5, design: .monospaced)).foregroundColor(.secondary)
+                .frame(width: 90, alignment: .trailing)
+        }
+    }
+
+    /// Todos los botones, como quedarán (los ocultos, apagados; ⋮, el último), en varias filas si no caben
+    func preview(_ names: [String: String], _ up: Bool) -> some View {
+        var look: VisorConf = conf
+        look.compact = up
+        // (salen todos, también los ocultos: apagados, para poder volver a verlos)
+        look.hidden = []
+        let shown: VisorConf = look
+        let width: CGFloat = shown.square ? shown.side : 120
+        let widest: CGFloat = shown.square ? width : width + 40
+        let columns: [GridItem] = [GridItem(.adaptive(minimum: width, maximum: widest), spacing: 8, alignment: .leading)]
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+            ForEach(conf.order, id: \.self) { (k: String) in
+                previewItem(k, names[k] ?? k, shown)
             }
-            VisorButton(conf: conf, name: "Más", icon: .symbol("ellipsis", Color.primary), tip: "", action: {})
+            moreItem(shown)
         }
         .padding(4)
     }
 
-    func move(_ i: Int, _ d: Int) {
-        let j = i + d
-        guard j >= 0 && j < conf.order.count else { return }
-        conf.order.swapAt(i, j)
+    /// Un botón de la vista previa: el de verdad, pero sin hacer nada; la pulsación (ocultarlo o volver a verlo) y el
+    /// arrastre son del recuadro que lo envuelve (un Button de macOS se queda con el ratón y no deja arrastrar)
+    func previewItem(_ k: String, _ name: String, _ look: VisorConf) -> some View {
+        let hidden: Bool = conf.hidden.contains(k)
+        let tip: String = hidden ? name + " (oculto): púlsalo para verlo; arrástralo para cambiarlo de sitio"
+                                 : name + ": arrástralo para cambiarlo de sitio; púlsalo para ocultarlo"
+        let delegate: ButtonDrop = ButtonDrop(key: k, width: widths[k] ?? look.side, order: $conf.order,
+                                              dragging: $dragging, dropOn: $dropOn, dropAfter: $dropAfter)
+        return VisorButton(conf: look, name: name, icon: visorIcon(k, model.look.iconos), tip: "", action: {})
+            .allowsHitTesting(false)
+            .opacity(hidden ? 0.35 : 1)
+            .background(GeometryReader { (g: GeometryProxy) in
+                Color.clear
+                    .onAppear { widths[k] = g.size.width }
+                    .onChange(of: g.size.width) { (w: CGFloat) in widths[k] = w }
+            })
+            .overlay(dropMark(k))
+            // (una capa casi transparente recoge el ratón: el botón de debajo no lo recibe)
+            .overlay(Color.white.opacity(0.001))
+            .contentShape(Rectangle())
+            .onTapGesture { toggle(k) }
+            .onDrag { () -> NSItemProvider in
+                dragging = k
+                return NSItemProvider(object: k as NSString)
+            }
+            .onDrop(of: [UTType.text], delegate: delegate)
+            .hoverPointer()
+            .tip(tip)
+    }
+
+    /// ⋮, siempre el último: soltar encima de él lleva al final
+    func moreItem(_ look: VisorConf) -> some View {
+        let delegate: ButtonDrop = ButtonDrop(key: "", width: look.side, order: $conf.order,
+                                              dragging: $dragging, dropOn: $dropOn, dropAfter: $dropAfter)
+        return VisorButton(conf: look, name: "Más", icon: .symbol("ellipsis", Color.primary), tip: "", action: {})
+            .allowsHitTesting(false)
+            .overlay(dropMark(""))
+            // (una capa casi transparente recoge el ratón: el botón de debajo no lo recibe)
+            .overlay(Color.white.opacity(0.001))
+            .contentShape(Rectangle())
+            .onDrop(of: [UTType.text], delegate: delegate)
+            .tip("Siempre el último: suelta aquí un botón para llevarlo al final")
+    }
+
+    /// La raya del color de acento en el lado del botón (delante o detrás) donde caerá lo que se arrastra, en el
+    /// hueco entre los botones
+    func dropMark(_ k: String) -> some View {
+        let on: Bool = dropOn == k
+        let after: Bool = on && dropAfter
+        let shift: CGFloat = after ? 5.5 : -5.5
+        return HStack(spacing: 0) {
+            if after { Spacer(minLength: 0) }
+            RoundedRectangle(cornerRadius: 1.5).fill(on ? ACCENT : Color.clear).frame(width: 3)
+            if !after { Spacer(minLength: 0) }
+        }
+        .offset(x: shift)
+        .allowsHitTesting(false)
+    }
+
+    /// Al pulsar un botón de la vista previa: se oculta o se vuelve a ver
+    func toggle(_ k: String) {
+        if conf.hidden.contains(k) {
+            conf.hidden.remove(k)
+        } else {
+            conf.hidden.insert(k)
+        }
+    }
+}
+
+/// Soltar un botón de la vista previa de «Botones del proyecto» sobre otro: delante o detrás de él según la mitad
+/// donde cae; sobre ⋮ (key ""), al final. Mientras se arrastra, dropOn y dropAfter dicen dónde va la raya
+struct ButtonDrop: DropDelegate {
+    let key: String
+    let width: CGFloat
+    @Binding var order: [String]
+    @Binding var dragging: String?
+    @Binding var dropOn: String?
+    @Binding var dropAfter: Bool
+
+    /// (detrás si cae en la mitad de la derecha; sobre ⋮, siempre delante de él, que es el final)
+    func after(_ info: DropInfo) -> Bool {
+        return !key.isEmpty && info.location.x >= width / 2
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        return info.hasItemsConforming(to: [UTType.text])
+    }
+
+    func dropEntered(info: DropInfo) {
+        dropOn = key
+        dropAfter = after(info)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        let a: Bool = after(info)
+        if dropOn != key { dropOn = key }
+        if dropAfter != a { dropAfter = a }
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if dropOn == key { dropOn = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let a: Bool = after(info)
+        dropOn = nil
+        if let k = dragging {
+            dragging = nil
+            move(k, a)
+            return true
+        }
+        // (si no se sabe cuál, se lee del propio arrastre: su clave, en texto)
+        guard let item = info.itemProviders(for: [UTType.text]).first else { return false }
+        let target: ButtonDrop = self
+        _ = item.loadObject(ofClass: NSString.self) { (obj: NSItemProviderReading?, _: Error?) -> Void in
+            guard let s = obj as? NSString else { return }
+            let k: String = s as String
+            DispatchQueue.main.async { target.move(k, a) }
+        }
+        return true
+    }
+
+    /// Lleva k delante (o detrás) de este botón; sobre ⋮, al final
+    func move(_ k: String, _ after: Bool) {
+        guard k != key, let from = order.firstIndex(of: k) else { return }
+        var o: [String] = order
+        o.remove(at: from)
+        if key.isEmpty {
+            o.append(k)
+        } else if let at = o.firstIndex(of: key) {
+            o.insert(k, at: after ? at + 1 : at)
+        } else {
+            return
+        }
+        order = o
     }
 }

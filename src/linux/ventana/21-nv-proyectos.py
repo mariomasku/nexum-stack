@@ -251,7 +251,8 @@ class NvProyectos:
         if not pw:
             self.toast("No se encuentra la contraseña de %s (%s)" % (p["folder"], path))
             return
-        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(pw, -1)
+        # (se borra del portapapeles a los 60 s, si sigue en él)
+        copy_secret(pw)
         if p.get("web"):
             self.toast("Contraseña de root de la MariaDB %s de Docker copiada: en phpMyAdmin, usuario root" % p["maria"])
         else:
@@ -599,6 +600,7 @@ class NvProyectos:
         repo = repo_button(os.path.join(HTDOCS, x["name"]), self.open_uri)
         if repo is not None:
             btns["repo"] = repo
+        btns["filezilla"] = self.nv_filezilla_button(x["name"], os.path.join(HTDOCS, x["name"]))
         pma = nv_button(logo("phpmyadmin", 18), "phpMyAdmin", None, lambda *_: self.open_project_pma(), "nv-proyecto-btn")
         pma.set_sensitive(bool(self.loaded_project_db()))
         btns["pma"] = pma

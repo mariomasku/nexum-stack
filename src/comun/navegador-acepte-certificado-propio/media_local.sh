@@ -50,7 +50,7 @@ def resolve(domain):
         ips = []
         for t, want in (("A", 1), ("AAAA", 28)):
             try:
-                r = subprocess.run(["curl", "-s", "--proto", "=https", "--max-redirs", "0", "--connect-timeout", "10",
+                r = subprocess.run(["curl", "-q", "-s", "--proto", "=https", "--max-redirs", "0", "--connect-timeout", "10",
                                     "--max-time", "20", "-H", "accept: application/dns-json",
                                     "%s?name=%s&type=%s" % (doh, name, t)],
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
@@ -97,24 +97,52 @@ def save(base, dest, data):
     except OSError as e:
         print("no se ha podido guardar %s: %s" % (dest, e), flush=True)
 
+def redirect_host(url):
+    """El nombre al que lleva una redireccion, si es https a un dominio (no una IP ni otro puerto)"""
+    try:
+        u = urllib.parse.urlsplit(url)
+        host = (u.hostname or "").lower()
+        if u.scheme != "https" or u.port not in (None, 443) or u.username or u.password:
+            return None
+    except ValueError:
+        return None
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return None
+    except ValueError:
+        pass
+    return host if DOMAIN.match(host) else None
+
 def fetch(domain, rel):
-    """(codigo, datos): 200 con la imagen, 404 si produccion no la tiene, 502 si no se ha podido"""
-    names = resolve(domain)
-    if not names:
-        return 502, b""
+    """(codigo, datos): 200 con la imagen, 404 si produccion no la tiene, 502 si no se ha podido.
+    Las redirecciones se siguen a mano (hasta 3): solo a https y a un dominio cuyas direcciones, del DNS
+    cifrado, sean publicas (curl no pregunta nunca al DNS del sistema: va con --resolve), nunca a una
+    IP privada o de este equipo"""
+    url = "https://%s/%s" % (domain, urllib.parse.quote(rel, safe="/"))
     with tempfile.TemporaryDirectory(prefix="nexum-imagen-") as tmp:
         out = os.path.join(tmp, "f")
-        cmd = ["curl", "-s", "--proto", "=https", "--proto-redir", "=https", "--fail", "--location", "--max-redirs", "3",
-               "--max-filesize", "30000000", "--connect-timeout", "10", "--max-time", "60", "-A", agent,
-               "-o", out, "-w", "%{http_code} %{content_type}"]
-        for name, ips in names:
-            cmd += ["--resolve", "%s:443:%s" % (name, ips)]
-        cmd.append("https://%s/%s" % (domain, urllib.parse.quote(rel, safe="/")))
-        try:
-            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=90)
-        except subprocess.SubprocessError:
+        for _hop in range(4):
+            host = redirect_host(url)
+            names = resolve(host) if host else []
+            if not any(n == host for n, _ in names):
+                return 502, b""
+            cmd = ["curl", "-q", "-s", "--proto", "=https", "--fail", "--max-redirs", "0",
+                   "--max-filesize", "30000000", "--connect-timeout", "10", "--max-time", "60", "-A", agent,
+                   "-o", out, "-w", "%{http_code} %{content_type} %{redirect_url}"]
+            for name, ips in names:
+                cmd += ["--resolve", "%s:443:%s" % (name, ips)]
+            cmd.append(url)
+            try:
+                r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=90)
+            except subprocess.SubprocessError:
+                return 502, b""
+            code, ctype, where = (r.stdout.decode(errors="replace").strip().split(" ", 2) + ["", ""])[:3]
+            if code in ("301", "302", "303", "307", "308") and where:
+                url = where
+                continue
+            break
+        else:
             return 502, b""
-        code, ctype = (r.stdout.decode(errors="replace").strip().split(" ", 1) + [""])[:2]
         # (solo una imagen: una web que lleva lo que no tiene a su pagina de error, con 200, no deja un HTML
         # con nombre de .jpg)
         if r.returncode == 0 and code == "200" and ctype.lower().startswith("image/") \
@@ -141,6 +169,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if ctype == "image/svg+xml":
+            self.send_header("Content-Security-Policy", "script-src 'none'")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
@@ -205,6 +235,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with busy:
                 code, data = fetch(domain, rel)
             if code == 200:
+                # (los .svg no se guardan: Apache los serviria tal cual y, abiertos solos, podrian llevar
+                # scripts de la web real en la local. Este los sirve sin scripts, cada vez)
+                if ctype == "image/svg+xml":
+                    return self.answer(200, data, ctype)
                 save(base, dest, data)
                 return self.answer(200, data, ctype)
             if code == 404:
@@ -265,7 +299,7 @@ function media_local_start() {
         "$APP_NAME/$APP_VERSION" "$MEDIA_LOCAL_PID" ) < /dev/null >> "$MEDIA_LOCAL_LOG" 2>&1 &
     for i in $(seq 30); do
         sleep 0.1
-        [ -n "$(media_local_pid)" ] && curl -s --noproxy '*' --max-time 1 -o /dev/null -H "X-Nexum-Imagenes: 1" \
+        [ -n "$(media_local_pid)" ] && curl -q -s --noproxy '*' --max-time 1 -o /dev/null -H "X-Nexum-Imagenes: 1" \
             "http://127.0.0.1:$MEDIA_LOCAL_PORT/__nexum/ok" 2> /dev/null && break
     done
     if [ -z "$(media_local_pid)" ]; then

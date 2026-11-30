@@ -101,9 +101,14 @@ extension AppModel {
     /// Columna Proyecto de la tabla de proyectos: tan ancha como el nombre más largo (se ve entero),
     /// entre 260 y 320 (uno más largo se corta con «…» y se ve entero al pasar el ratón)
     func projectNameWidth() -> CGFloat {
+        // (medir todos los nombres en cada redibujado es caro: solo cuando cambian los proyectos)
+        let names: [String] = (projects?.list ?? []).map { $0.name }
+        if names == nameWidthCache.0 { return nameWidthCache.1 }
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let widest = (projects?.list ?? []).map { ceil(($0.name as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 0
-        return Swift.min(320, Swift.max(260, widest + 8))
+        let widest: CGFloat = names.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 0
+        let w: CGFloat = Swift.min(320, Swift.max(260, widest + 8))
+        nameWidthCache = (names, w)
+        return w
     }
 
     /// Lo que necesita la tabla de proyectos para que no se apriete nada: los márgenes y los espacios
@@ -473,8 +478,7 @@ extension AppModel {
                               text: "Usuario: \(k[1])\nContraseña: \(pass)\n\n\(k[3...].joined(separator: "|"))",
                               okLabel: "Copiar la contraseña", cancelLabel: "Cerrar")
             if r.ok {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(pass, forType: .string)
+                copySecret(pass)
                 self.toast("Contraseña de \(p.folder) copiada")
             }
         }
@@ -484,8 +488,7 @@ extension AppModel {
     func dockerOpenPma(_ p: DockerProject) {
         runQuick(["docker-clave", p.slug]) { rc, out in
             if rc == 0, let k = parseLines(out).first(where: { $0[0] == "K" && $0.count >= 4 }) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(k[2], forType: .string)
+                copySecret(k[2])
                 self.toast(p.isWeb ? "Contraseña de root de la MariaDB \(p.maria) de Docker copiada: en phpMyAdmin, usuario root"
                            : "Contraseña de root de \(p.folder) copiada: en su phpMyAdmin, usuario root")
             }
@@ -694,3 +697,6 @@ extension AppModel {
         runTask("Borrando \(v.name)", ["docker-volumen-borrar", v.name], doneText: "Volumen borrado", autoClose: true)
     }
 }
+
+/// (el ancho de la columna Proyecto para esos nombres: projectNameWidth)
+private var nameWidthCache: ([String], CGFloat) = (["\u{0}"], 260)

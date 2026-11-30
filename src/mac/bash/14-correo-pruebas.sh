@@ -100,6 +100,7 @@ PHP
 
 #@incluir comun/correo-pruebas/mail_on.sh
 #@incluir comun/seguridad-apache/apache_stale.sh
+#@incluir comun/seguridad-apache/memoria_desarrollo.sh
 # ¿Es <pid> un Mailpit del gestor tuyo? Sin /proc: su usuario y su orden, de ps, que empieza por el
 # binario y --smtp (el Python que lo arranca, antes de pasar a ser Mailpit, no vale)
 function mailpit_is() {
@@ -831,6 +832,7 @@ if mail_stack:
         + ("".join(l + "\n" for l in mail_lines) if mail_lines else "; (apagado: el correo de PHP sale como sin el gestor)\n")
     if (mail_lines and not os.path.lexists(path)) or (own(path) and read(path) != want):
         save(path, want, "PHP, el correo de las webs va a Mailpit" if mail_lines else "PHP, correo de pruebas apagado")
+#@incluir comun/seguridad-apache/memoria_desarrollo.py.txt
 # (las carpetas primero: si no se pudiera crear la de secure_file_priv, no se cambia el my.cnf)
 for c in sorted(changes, key=lambda c: not c[0].endswith("/")):
     print("|".join(c))
@@ -917,7 +919,8 @@ function secure_version() {
     mail=$(mail_secure_spec)
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/lvm-seguridad.XXXXXX") || return 2
     # macOS siempre tiene ::1 (lo0)
-    list=$(LVM_CORREO=$mail LVM_CORREO_PHP=$MAIL_WP_PHP LVM_CORREO_PRUEBA= /usr/bin/python3 -I -c "$SECURE_PY" \
+    list=$(LVM_CORREO=$mail LVM_CORREO_PHP=$MAIL_WP_PHP LVM_CORREO_PRUEBA= LVM_MEMORIA_APACHE=$APACHE_MEMORY_CONF LVM_MEMORIA_MARIADB=$MARIADB_MEMORY_CNF \
+        /usr/bin/python3 -I -c "$SECURE_PY" \
         "$base" "$tmp" 1 "$UNKNOWN_HOST_CONF" "$(unknown_host_vhost)" \
         "$UNKNOWN_HOST_SSL" "$PHP_SECURITY_INI" "$PHP_SECURITY_INI_85") || { rm -rf "$tmp"; return 2; }
     rm -rf "$tmp"
@@ -930,7 +933,7 @@ function secure_version() {
             tmp=$($SUDO mktemp -d /tmp/lvm-seguridad.XXXXXX) && $SUDO chmod 700 "$tmp" || return 2
         fi
         list=$($sudo env LVM_SECURE_APPLY=1 LVM_CORREO="$mail" LVM_CORREO_PHP="$MAIL_WP_PHP" \
-            /usr/bin/python3 -I -c "$SECURE_PY" "$base" \
+            LVM_MEMORIA_APACHE="$APACHE_MEMORY_CONF" LVM_MEMORIA_MARIADB="$MARIADB_MEMORY_CNF" /usr/bin/python3 -I -c "$SECURE_PY" "$base" \
             "$tmp" 1 "$UNKNOWN_HOST_CONF" "$(unknown_host_vhost)" "$UNKNOWN_HOST_SSL" \
             "$PHP_SECURITY_INI" "$PHP_SECURITY_INI_85") || { $sudo rm -rf "$tmp"; return 2; }
         rooted=1
@@ -1032,7 +1035,7 @@ function secure_all() {
 # Versiones a las que les falta algo de lo que pondria secure_version, separadas por espacios
 # La ventana lo pregunta cada 20 s y es un python3 por version, pero solo cambia si cambian sus ficheros:
 # con la misma huella (cambio, fecha, dueño y permisos de la version, de xamppfiles y de lo de etc y
-# apache2/conf, y lo que se le pasa a SECURE_PY) y de hace menos de 10 min, la respuesta de antes. Sin
+# apache2/conf, SECURE_PY y lo que se le pasa) y de hace menos de 10 min, la respuesta de antes. Sin
 # cache con root (escribiria en tu carpeta) ni con LVM_SIN_CACHE
 function unsecured_versions() {
     local d tmp list out="" mail checked="" key="" cache=$LOG_DIR/cache/versiones-abiertas dirs=() deep=() top=()
@@ -1048,7 +1051,7 @@ function unsecured_versions() {
     done
     if [ "$EUID" -ne 0 ] && [ -z "${LVM_SIN_CACHE:-}" ]; then
         key=$({ printf '%s\n' "$APP_VERSION" "$mail" "$MAIL_WP_PHP" "$(unknown_host_vhost)" "$UNKNOWN_HOST_SSL" \
-                    "$PHP_SECURITY_INI" "$PHP_SECURITY_INI_85" "${dirs[@]}"
+                    "$PHP_SECURITY_INI" "$PHP_SECURITY_INI_85" "$SECURE_PY" "$APACHE_MEMORY_CONF" "$MARIADB_MEMORY_CNF" "${dirs[@]}"
                 if [ ${#dirs[@]} -gt 0 ]; then
                     { find -H "${top[@]}" -maxdepth 0 -print0; find -H "${deep[@]}" -maxdepth 6 -print0; } 2> /dev/null \
                         | xargs -0 stat -f '%c %m %u %g %p %N' 2> /dev/null
@@ -1063,7 +1066,8 @@ function unsecured_versions() {
     fi
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/lvm-seguridad.XXXXXX") || return 0
     for d in "${dirs[@]}"; do
-        list=$(LVM_CORREO=$mail LVM_CORREO_PHP=$MAIL_WP_PHP LVM_CORREO_PRUEBA= python3 -I -c "$SECURE_PY" \
+        list=$(LVM_CORREO=$mail LVM_CORREO_PHP=$MAIL_WP_PHP LVM_CORREO_PRUEBA= LVM_MEMORIA_APACHE=$APACHE_MEMORY_CONF LVM_MEMORIA_MARIADB=$MARIADB_MEMORY_CNF \
+            python3 -I -c "$SECURE_PY" \
             "$d/xamppfiles" "$tmp" 1 "$UNKNOWN_HOST_CONF" \
             "$(unknown_host_vhost)" "$UNKNOWN_HOST_SSL" "$PHP_SECURITY_INI" "$PHP_SECURITY_INI_85" 2> /dev/null)
         [ -n "$list" ] || ! trusted_version_dir "$d" && checked+="${checked:+ }$(version_name "$d")"

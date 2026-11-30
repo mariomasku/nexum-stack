@@ -1062,6 +1062,8 @@ Include $UNKNOWN_HOST_CONF
 Include etc/extra/httpd-vhosts.conf
 Include etc/extra/httpd-ssl.conf
 Include etc/extra/httpd-xampp.conf
+
+$APACHE_MEMORY_CONF
 EOF
     unknown_host_vhost > "$S/$UNKNOWN_HOST_CONF"
     # OpenSSL (copiado de Homebrew) con la configuracion de la version, no la de /opt/homebrew
@@ -1159,7 +1161,7 @@ listen.mode = 0660
 pm = ondemand
 pm.max_requests = 50
 pm.max_children = 20
-pm.process_idle_timeout = 60s
+pm.process_idle_timeout = 30s
 request_terminate_timeout = 300
 catch_workers_output = yes
 EOF
@@ -1194,7 +1196,7 @@ read_buffer_size = 2560K
 read_rnd_buffer_size = 5120K
 myisam_sort_buffer_size = 80M
 innodb_lock_wait_timeout = 50
-# Mismo cotejamiento que XAMPP, para que los volcados se puedan importar en versiones
+$MARIADB_MEMORY_CNF# Mismo cotejamiento que XAMPP, para que los volcados se puedan importar en versiones
 # anteriores y en los servidores (desde MariaDB 11.2 el de por defecto es uca1400)
 character-set-server = utf8mb4
 collation-server = utf8mb4_general_ci

@@ -163,6 +163,7 @@ struct LinkChevrons: View {
     @State private var goal: Double = 0
     @State private var changed = Date.distantPast
     @State private var still = true
+    @ObservedObject private var activity = AppActivity.shared
     static let count = 5, step: CGFloat = 9, period = 1.6, fade = 0.45
     static let dim = (0.10, 0.45, 0.25), bright = (0.19, 0.82, 0.35)
 
@@ -173,7 +174,7 @@ struct LinkChevrons: View {
 
     var body: some View {
         // (unos 30 dibujos por segundo bastan para la onda; quieto y sin enlace, no se dibuja más)
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still && !linked)) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: (still && !linked) || !activity.active)) { ctx in
             Canvas { g, size in
                 let lv = level(ctx.date)
                 let t = ctx.date.timeIntervalSinceReferenceDate

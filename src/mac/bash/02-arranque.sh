@@ -327,6 +327,10 @@ if [ "$(uname -s)" != "Darwin" ] || [ "$(uname -m)" != "arm64" ]; then
     exit 1
 fi
 
+# El gestor de root no admite LVM_PRUEBA: con ella no pasaria por su bash limpio ni por sudo y
+# aceptaria las variables de prueba (LVM_HTDOCS, LVM_VHOSTS...), que puede poner cualquier programa
+# tuyo. Las pruebas corren una copia (la del repositorio)
+[ "$BOOT_ME" == "$TRUSTED_SCRIPT" ] && unset LVM_PRUEBA
 if [ -n "$LVM_PRUEBA" ]; then
     # Pruebas sin sudo (LVM_PRUEBA): como hasta la 1.39.2, con el bash de Homebrew. Nada va como root
     # (SUDO vacio, y el sudo de abajo no ejecuta nada fuera del gestor de root)
@@ -1820,6 +1824,7 @@ jSU4pR7HrrgvNk0egcO/zh/Sew59gdi0WntFEdmqB431mw==
 # Solo para probar el instalador sin sudo: LVM_PRUEBA=/ruta instala las pilas en /ruta/XAMPP-X.Y
 # con puertos altos y sin tocar /Applications
 TEST_DIR=${LVM_PRUEBA:-}
+[ "$SELF" == "$TRUSTED_SCRIPT" ] && TEST_DIR=""
 # Las variables de prueba solo valen con LVM_PRUEBA: si no, una variable de tu sesion (que puede
 # poner cualquier programa tuyo) cambiaria que ficheros toca el gestor con sudo
 if [ -z "$TEST_DIR" ]; then
@@ -1869,7 +1874,7 @@ PROGRESS=""
 SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.60.0"
+APP_VERSION="1.60.5"
 
 # Actualizaciones: las publicaciones (Releases) del repositorio de GitHub. Las que traen la version
 # de Mac llevan nexum-mac-<version>.zip (hasta la 1.57.10, lvm-instalador-mac-<version>.zip; la 1.57.11

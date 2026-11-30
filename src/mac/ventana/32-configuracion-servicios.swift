@@ -420,6 +420,9 @@ struct ToolsView: View {
     @State private var dkHTTPS = ""
     /// La explicación del apartado abierto (la de su tarjeta)
     @State private var toolsDesc: String? = nil
+    /// Lo que ocupa la caché de descargas (Carpetas): se mide al abrir el apartado y al acabar una tarea, no en
+    /// cada redibujado
+    @State private var dlCache: (files: Int, size: Int64) = (0, 0)
 
     /// Apartados de Configuración (como en Linux): su clave, su nombre en la columna de la izquierda y su icono.
     /// Cada pestaña (Ajustes o Sistema, configTabOf) enseña solo los suyos
@@ -579,11 +582,13 @@ struct ToolsView: View {
                     Button("Abrir") { openFolder(LOG_DIR) }
                 }
                 // Caché de descargas de las pilas propias: lo que ocupa y vaciarla
-                let cache = downloadsCacheSize()
+                let cache = dlCache
                 Tile("Caché de descargas", "\(DL_CACHE_DIR): lo ya descargado de PHP, Apache, MariaDB… · "
                      + (cache.files > 0 ? "\(fmtSize(cache.size)), \(cache.files) \(cache.files == 1 ? "fichero" : "ficheros")" : "vacía")) {
                     Button("Vaciar…") { model.clearDownloads(cache.size) }.disabled(cache.files == 0).busyGuard(model.busy)
                 }
+                .onAppear { dlCache = downloadsCacheSize() }
+                .onChange(of: model.busy) { _ in dlCache = downloadsCacheSize() }
             }
         case "oficial":
             officialCard(d)
@@ -624,7 +629,7 @@ struct ToolsView: View {
             generalBlock("Parches nuevos", "Los parches de seguridad de todo lo que usa Nexum: cada versión de PHP (PHP, Apache, MariaDB, ProFTPD, Perl y phpMyAdmin, frente a lo último de su rama), Docker Desktop (frente a la que ofrece su actualizador) y las imágenes de Docker (las MariaDB comunes, phpMyAdmin y PHP, frente a Docker Hub), los Node que ha descargado Nexum (frente a lo último de su rama), Mailpit, cloudflared y Nginx. Se busca al abrir la ventana el primer arranque del día y cada pocos arranques. Las versiones XAMPP-X.Y se rehacen (la de ahora sigue funcionando mientras se compila); las XAMPP-X.Y.Z llevan su parche en el nombre: la nueva se instala a su lado. Los contenedores de Docker se rehacen en unos segundos, con sus BBDD. Docker Desktop se instala a mano: antes, «Actualizar todo» copia todas las BBDD de Docker en ~/nexum-backups y abre su descarga.") {
                 componentsCard()
             }
-            generalBlock("Programa", "El propio Nexum Dev Stack: lo que hace al cerrar la ventana y al iniciar sesión.") {
+            generalBlock("Programa", "El propio Nexum Dev Stack: lo que hace al cerrar la ventana y al iniciar sesión, y la contraseña de administrador.") {
                 TileCard(wide: true) {
                     Tile("Dejar en la barra de menús al cerrar",
                          "Icono junto al reloj: al cerrar la ventana, la aplicación sigue en él. Desde ahí se abre otra vez, se arranca o para la versión, se abre web.local o se sale.") {
@@ -636,6 +641,7 @@ struct ToolsView: View {
                         Toggle("", isOn: Binding(get: { model.loginOn }, set: { model.setLoginItem($0) }))
                             .toggleStyle(SwitchToggleStyle()).labelsHidden()
                     }
+                    SudoKeepTile()
                 }
             }
         }
@@ -836,7 +842,11 @@ struct ToolsView: View {
     func mailInbox(_ m: MailState) -> some View {
         Group {
             if m.running {
-                MailWebView(host: model.mailWeb, url: m.url)
+                // (se crea aquí, al entrar en el apartado; si se soltó por no verse, otro nuevo: .id)
+                MailWebView(model: model, url: m.url)
+                    .id(model.mailWebGen)
+                    .onAppear { model.mailWebShown(true) }
+                    .onDisappear { model.mailWebShown(false) }
                     // (mientras se ve, el número de sin leer de arriba sigue a lo que se lee o se borra aquí)
                     .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in model.pollMail() }
             } else {
@@ -1292,5 +1302,31 @@ struct VSCodeWsTile: View {
         saveVscodeWsDir(url.path)
         dir = url.path
         model.toast("Los proyectos se abren en VS Code con su espacio de trabajo de \(url.path)")
+    }
+}
+
+/// Programa: cuánto recuerda la ventana la contraseña de administrador (SUDO_KEEP, «clave» de la apariencia) y
+/// «Olvidarla» (solo con una recordada). Al cambiar el plazo se olvida la que hubiera: el nuevo empieza con la próxima
+struct SudoKeepTile: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var keep = SudoKeep.shared
+
+    var body: some View {
+        let items: [(String, String)] = SUDO_KEEP.map { (m: (Int, String)) -> (String, String) in (String(m.0), m.1) }
+        let choice = Binding<String>(get: { String(model.look.clave) }, set: { (v: String) in
+            guard let n = Int(v), n != model.look.clave else { return }
+            model.look.clave = n
+            keep.forget()
+        })
+        return Tile("Contraseña de administrador",
+                    "Para no pedirla en cada tarea: solo en la memoria de la ventana, nunca en un fichero. Se olvida al pasar el plazo, al bloquear la pantalla o al salir del programa") {
+            SearchPicker(selection: choice, items: items, width: 250)
+            Button("Olvidarla") {
+                keep.forget()
+                model.toast("Contraseña olvidada: la próxima tarea la vuelve a pedir")
+            }
+            .disabled(!keep.kept)
+            .tip("Olvidar ahora la contraseña recordada: la próxima tarea la vuelve a pedir")
+        }
     }
 }

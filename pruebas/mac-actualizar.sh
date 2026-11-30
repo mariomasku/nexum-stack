@@ -55,6 +55,8 @@ mkdir -p "$HOME/Downloads"
 eval "$(sed -n "/^MAC_RELEASE_PY='/,/^'\$/p" "$SRC")"
 # (desde la 1.39.3 la firma la comprueba el gestor, sin gpgv: UPDATE_VERIFY_PY)
 eval "$(sed -n "/^UPDATE_VERIFY_PY='/,/^'\$/p; /^UPDATE_EXTRACT_PY='/,/^'\$/p" "$SRC")"
+# (1.60.1: root copia el .zip y la firma con UPDATE_COPY_PY)
+eval "$(sed -n "/^UPDATE_COPY_PY='/,/^'\$/p" "$SRC")"
 NEW_VERIFY=0; [ -n "$UPDATE_VERIFY_PY" ] && NEW_VERIFY=1
 
 # --- Versiones
@@ -247,4 +249,18 @@ try no "un .zip con otro nombre" "$W/m/nombre.zip"
 ln -sf "$W/z/lvm-instalador-mac-1.38.0.zip" "$W/m/x" && mkdir "$W/l" && ln -s "$W/z/lvm-instalador-mac-1.38.0.zip" "$W/l/lvm-instalador-mac-1.38.0.zip" \
     && cp "$W/z/lvm-instalador-mac-1.38.0.zip.sig" "$W/l/"
 try no "el .zip es un enlace" "$W/l/lvm-instalador-mac-1.38.0.zip"
+if [ -n "$UPDATE_COPY_PY" ]; then
+    # (1.60.1) La firma es un enlace o un fichero de otro: root no la sigue ni la copia
+    mkdir "$W/s" && cp "$W/z/lvm-instalador-mac-1.38.0.zip" "$W/s/" && ln -s "$W/z/lvm-instalador-mac-1.38.0.zip.sig" "$W/s/lvm-instalador-mac-1.38.0.zip.sig"
+    try no "la firma es un enlace" "$W/s/lvm-instalador-mac-1.38.0.zip" "update_signed() { return 0; };"
+    try no "el .zip no es del uid de quien lo pide" "$W/z/lvm-instalador-mac-1.38.0.zip" "SUDO_UID=12345"
+    mkfifo "$W/fifo"
+    out=$(timeout 5 /usr/bin/python3 -I -c "$UPDATE_COPY_PY" "$W/fifo" "$W/fifo.copia" "$(id -u)" 1000 2>&1); rc=$?
+    check "copia de root: una tuberia con nombre no la deja esperando ni se copia" '[ $rc -ne 0 ] && [ $rc -ne 124 ] && [ ! -e "$W/fifo.copia" ]'
+    head -c 2000 /dev/zero > "$W/grande"
+    out=$(/usr/bin/python3 -I -c "$UPDATE_COPY_PY" "$W/grande" "$W/grande.copia" "$(id -u)" 1000 2>&1); rc=$?
+    check "copia de root: lo que pasa del limite no se copia" '[ $rc -ne 0 ] && [ ! -e "$W/grande.copia" ]'
+    /usr/bin/python3 -I -c "$UPDATE_COPY_PY" "$W/z/lvm-instalador-mac-1.38.0.zip.sig" "$W/sig.copia" "$(id -u)" 65536
+    check "copia de root: la copia queda solo para root (600)" '[ "$(command stat -c %a "$W/sig.copia")" = 600 ]'
+fi
 exit $fail

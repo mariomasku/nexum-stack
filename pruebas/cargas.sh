@@ -23,10 +23,13 @@ for i in $(seq 50); do "$DB_CLIENT" -uroot -e 'SELECT 1' > /dev/null 2>&1 && bre
 "$DB_CLIENT" -uroot -e 'SELECT 1' > /dev/null 2>&1 || { echo "  FALLA el MariaDB temporal no arranca"; exit 1; }
 trap '"$DB_CLIENT" -uroot -e "SHUTDOWN" > /dev/null 2>&1; wait; rm -rf "$MDB"; [ "$SOCKD" != "$MDB" ] && rm -rf "$SOCKD"' EXIT
 
-extract "$SRC" import_database db_exists db_drop_import_users db_kill_user db_lock_import_user db_root_cleanup || exit 1
+extract "$SRC" import_database db_exists db_pass_hash db_drop_import_users db_kill_user db_neutralize_extras \
+    db_neutralize_invoker db_lock_import_user db_root_cleanup || exit 1
+# (1.60.1: con el usuario de la base por defecto; --como-root, con la foto de antes y despues)
+extract "$SRC" db_import_denied db_root_snapshot db_root_changes db_scheduler_off db_scheduler_restore || exit 1
 [ $MAC -eq 1 ] && { extract "$SRC" human_size || exit 1; }
 for v in DB_SAFE; do eval "$(grep -m1 "^$v=(" "$SRC")"; done
-for v in DB_DIRECTORY_PY ZIP_SQL_PY; do
+for v in INVOKER_PY DB_DIRECTORY_PY ZIP_SQL_PY; do
     eval "$(sed -n "/^$v='/,/^'\$/p" "$SRC")"
     [ -n "${!v}" ] || { echo "  FALLA no esta $v"; exit 1; }
 done
@@ -112,14 +115,42 @@ printf 'CREATE TABLE a (x INT);\nINSERT INTO noexiste VALUES (1);\n' > "$MDB/rot
 out=$(load "$MDB/roto.sql" wpz --copia); rc=$?
 check "si el volcado falla, dice donde esta la copia de lo que habia" '[ $rc -ne 0 ] && grep -q "Lo que tenia antes esta en .*nexum-backups/bbdd/[^/]*/wpz-antes-de-cargar-" <<< "$out"'
 
-# Como root (desde la 1.57.48): un volcado que toca otra base, crea usuarios o trae SQL SECURITY
-# INVOKER se carga tal cual, sin «Access denied»
-printf '%s\n' 'CREATE DATABASE IF NOT EXISTS otra_de_volcado;' 'CREATE TABLE otra_de_volcado.t (x INT);' \
-    "CREATE USER IF NOT EXISTS 'u_volcado'@'localhost';" 'CREATE TABLE propia (x INT);' \
-    'CREATE SQL SECURITY INVOKER VIEW vi AS SELECT x FROM propia;' > "$MDB/root.sql"
-out=$(load "$MDB/root.sql" wpr --crear); rc=$?
-check "como root: carga lo de otras bases, los usuarios y las vistas INVOKER" '[ $rc -eq 0 ] && [ "$(sql "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=\"otra_de_volcado\"")" = 1 ] && [ "$(sql "SELECT COUNT(*) FROM mysql.user WHERE User=\"u_volcado\"")" = 1 ] && [ "$(sql "SELECT SECURITY_TYPE FROM information_schema.VIEWS WHERE TABLE_SCHEMA=\"wpr\"")" = INVOKER ]' || echo "$out" | tail -5
-check "como root: no se crea el usuario lvm_bd_ de la base" '[ "$(sql "SELECT COUNT(*) FROM mysql.user WHERE User LIKE \"lvm\\_bd\\_%\"")" = 0 ]'
+# Por defecto (1.60.1, como antes de la 1.57.48), con el usuario de la base: un volcado que toca otra
+# base o crea usuarios da «Access denied», no cambia nada fuera de su base y el mensaje dice --como-root
+printf '%s\n' 'CREATE TABLE propia (x INT);' 'CREATE SQL SECURITY INVOKER VIEW vi AS SELECT x FROM propia;' \
+    'CREATE DATABASE IF NOT EXISTS otra_de_volcado;' 'CREATE TABLE otra_de_volcado.t (x INT);' \
+    "CREATE USER IF NOT EXISTS 'u_volcado'@'localhost';" > "$MDB/root.sql"
+out=$(load "$MDB/root.sql" wpu --crear); rc=$?
+check "con el usuario de la base: lo de otras bases da «Access denied» y no se crea" '[ $rc -ne 0 ] && grep -q "Access denied" <<< "$out" && [ "$(sql "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=\"otra_de_volcado\"")" = 0 ] && [ "$(sql "SELECT COUNT(*) FROM mysql.user WHERE User=\"u_volcado\"")" = 0 ]' || echo "$out" | tail -5
+check "... el mensaje dice que se puede cargar con --como-root, solo con volcados de confianza" 'grep -q -- "--como-root" <<< "$out" && grep -q "volcados de confianza" <<< "$out"'
+check "... la vista INVOKER queda DEFINER, del usuario de la base" '[ "$(sql "SELECT CONCAT(SECURITY_TYPE, \" \", DEFINER) FROM information_schema.VIEWS WHERE TABLE_SCHEMA=\"wpu\"")" = "DEFINER lvm_bd_wpu@localhost" ]'
+check "... y el usuario de la base queda bloqueado" 'sql "SELECT Priv FROM mysql.global_priv WHERE User=\"lvm_bd_wpu\"" | grep -q "\"account_locked\":true"'
+# (un DEFINER de otro usuario se quita y la vista queda del usuario de la base: se carga sin error)
+printf '%s\n' 'CREATE TABLE t (x INT);' '/*!50001 CREATE ALGORITHM=UNDEFINED */' '/*!50013 DEFINER=`admin`@`%` SQL SECURITY DEFINER */' \
+    '/*!50001 VIEW v AS SELECT x FROM t */;' > "$MDB/definer.sql"
+out=$(load "$MDB/definer.sql" wpd --crear); rc=$?
+check "con el usuario de la base: el DEFINER de otro usuario se quita y carga" '[ $rc -eq 0 ] && [ "$(sql "SELECT DEFINER FROM information_schema.VIEWS WHERE TABLE_SCHEMA=\"wpd\"")" = lvm_bd_wpd@localhost ]' || echo "$out" | tail -5
+check "... sin mencionar --como-root (no ha hecho falta)" '! grep -q -- "--como-root" <<< "$out"'
+
+# --como-root: un volcado que toca otra base, crea usuarios o trae SQL SECURITY INVOKER se carga tal
+# cual, sin «Access denied», con el planificador apagado mientras carga y el aviso de lo que ha cambiado
+sql "SET GLOBAL event_scheduler = ON"
+printf '%s\n' 'CREATE TABLE ev_visto (s VARCHAR(10));' 'CREATE EVENT ev_volcado ON SCHEDULE EVERY 1 SECOND DO INSERT INTO ev_visto VALUES (@@GLOBAL.event_scheduler);' 'DO SLEEP(1.5);' > "$MDB/root2.sql"
+cat "$MDB/root.sql" "$MDB/root2.sql" > "$MDB/root-todo.sql"
+out=$(load "$MDB/root-todo.sql" wpr --crear --como-root); rc=$?
+check "--como-root: carga lo de otras bases, los usuarios y las vistas INVOKER" '[ $rc -eq 0 ] && [ "$(sql "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=\"otra_de_volcado\"")" = 1 ] && [ "$(sql "SELECT COUNT(*) FROM mysql.user WHERE User=\"u_volcado\"")" = 1 ] && [ "$(sql "SELECT SECURITY_TYPE FROM information_schema.VIEWS WHERE TABLE_SCHEMA=\"wpr\"")" = INVOKER ]' || echo "$out" | tail -5
+check "--como-root: no se crea el usuario lvm_bd_ de la base" '[ "$(sql "SELECT COUNT(*) FROM mysql.user WHERE User=\"lvm_bd_wpr\"")" = 0 ]'
+check "--como-root: avisa de la base, la cuenta y el evento nuevos" 'grep -q "ATENCION: el volcado, cargado como root" <<< "$out" && grep -q "nuevo o cambiado: base otra_de_volcado" <<< "$out" && grep -q "nuevo o cambiado: cuenta u_volcado@localhost" <<< "$out" && grep -q "nuevo o cambiado: evento wpr.ev_volcado" <<< "$out"' || echo "$out" | tail -8
+check "--como-root: el evento no se ha ejecutado durante la carga (planificador apagado)" '[ "$(sql "SELECT COUNT(*) FROM wpr.ev_visto")" = 0 ]'
+check "--como-root: el planificador vuelve a estar como estaba (ON)" '[ "$(sql "SELECT @@GLOBAL.event_scheduler")" = ON ]'
+check "--como-root: las contraseñas no salen en el aviso" '! grep -qE "\*[0-9A-F]{40}|[0-9a-f]{32}" <<< "$out"'
+sql "SET GLOBAL event_scheduler = OFF; DROP DATABASE otra_de_volcado; DROP USER u_volcado@localhost"
+printf 'CREATE TABLE t (x INT);\n' > "$MDB/limpio.sql"
+out=$(load "$MDB/limpio.sql" wpl --crear --como-root); rc=$?
+check "--como-root con un volcado normal: nada que avisar" '[ $rc -eq 0 ] && grep -q "nada nuevo" <<< "$out" && ! grep -q ATENCION <<< "$out"' || echo "$out" | tail -5
+printf '%s\n' 'CREATE TABLE t (x INT);' 'SET SESSION sql_mode = "", GLOBAL event_scheduler = ON;' > "$MDB/sched.sql"
+out=$(load "$MDB/sched.sql" wpl --como-root); rc=$?
+check "--como-root: si el volcado enciende el planificador (esquivando el sed), se avisa y se apaga" 'grep -q "ha encendido el planificador" <<< "$out" && [ "$(sql "SELECT @@GLOBAL.event_scheduler")" = OFF ]' || echo "$out" | tail -5
 
 # Volcados que empiezan con SET GLOBAL: pasan a DO 0 (no cambian el MariaDB de todas las webs)
 printf '%s\n' '/*!40030 SET GLOBAL max_allowed_packet=16777216 */;' 'SET @@GLOBAL.net_buffer_length=16384;' \

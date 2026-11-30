@@ -175,9 +175,21 @@ class App2(NvBandeja,
         GLib.timeout_add_seconds(UPDATE_RECHECK_OPEN, lambda: (self.update_recheck(), True)[1])
         # (los correos sin leer, tambien al volver a la ventana)
         self.win.connect("notify::is-active", lambda w, _p: w.is_active() and self.nv_mail_poll())
+        # (sin foco, las animaciones que no acaban nunca, quietas: los chevrones y los puntos que laten)
+        self.win.connect("notify::is-active", lambda *_: self.nv_focus_quiet())
+        self.nv_focus_quiet()
         # Capturas de cada página (LVM_CAPTURA=<carpeta>: las del manual, con LVM_DEMO)
         if os.environ.get("LVM_CAPTURA"):
             GLib.timeout_add(6000, self.nv_capture_all)
+
+    def nv_focus_quiet(self):
+        """Con la ventana sin foco (otra delante, o escondida junto al reloj), la clase nv-quieta (los puntos que laten
+        y la flecha de la tarea, sin animación) y los chevrones de la barra de abajo parados; con foco, como siempre."""
+        quiet = not self.win.is_active()
+        (self.win.get_style_context().add_class if quiet else self.win.get_style_context().remove_class)("nv-quieta")
+        chev = getattr(self, "st_chev", None)
+        if chev is not None:
+            chev.set_paused(quiet)
 
     def nv_fit_dialog(self, dlg):
         """Un diálogo, más pequeño que la ventana de Nexum (y que la pantalla), centrado sobre ella: su tamaño de
@@ -275,6 +287,9 @@ class App2(NvBandeja,
         if DEMO and re.fullmatch(r"[A-Za-z0-9]{6,40}", mail_id):
             def open_mail():
                 self.nv_tools_show("Correo de pruebas (Mailpit)")
+                # (el visor se crea al verse el apartado: aquí, ya, para abrir el correo en él)
+                if getattr(self, "mail_holder", None) is not None:
+                    self.nv_mail_attach(self.mail_holder)
                 web, m = getattr(self, "mail_web", None), self.nv_mail()
                 if web is not None and m:
                     web.load_uri(m["url"] + "view/" + mail_id)

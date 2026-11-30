@@ -150,12 +150,36 @@ func logoAction(_ logo: String, _ tip: String, _ action: @escaping () -> Void) -
     .tip(tip)
 }
 
+/// ¿Está la aplicación delante? Las animaciones que no acaban (el latido de los puntos, la flecha de la tarea en
+/// segundo plano, la onda de los chevrones) se paran sin el foco y vuelven al volver, como en Linux
+final class AppActivity: ObservableObject {
+    static let shared = AppActivity()
+    @Published var active = true
+    private var observers: [Any] = []
+
+    init() {
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
+                                        queue: .main) { [weak self] _ in self?.active = true })
+        observers.append(nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil,
+                                        queue: .main) { [weak self] _ in self?.active = false })
+    }
+}
+
+/// Sin animación: para quitar una que se repite sin fin (al cambiar el valor en esta transacción, se para)
+func withoutAnimation(_ change: () -> Void) {
+    var t = Transaction()
+    t.disablesAnimations = true
+    withTransaction(t, change)
+}
+
 /// Punto de estado: verde y latiendo despacio si está en marcha, gris si no
 struct StatusDot: View {
     let on: Bool
     var size: CGFloat = 8
     var blink = true
     @State private var dim = false
+    @ObservedObject private var activity = AppActivity.shared
 
     var body: some View {
         Circle().fill(on ? GREEN : Color.secondary.opacity(0.45))
@@ -163,11 +187,13 @@ struct StatusDot: View {
             .opacity(on && blink && dim ? 0.3 : 1)
             .onAppear { pulse() }
             .onChange(of: on) { _ in pulse() }
+            .onChange(of: activity.active) { _ in pulse() }
     }
 
     func pulse() {
-        guard on && blink else {
-            dim = false
+        // (sin el foco, quieto)
+        guard on && blink && activity.active else {
+            withoutAnimation { dim = false }
             return
         }
         withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { dim = true }
@@ -764,7 +790,7 @@ enum Panel: Identifiable, Equatable {
         case .components: return 760
         case .install: return 720
         case .dockerNew: return 620
-        case .buttons: return 900
+        case .buttons: return 760
         }
     }
 }

@@ -15,24 +15,37 @@ LISTS_LINK_RE = re.compile(re.escape(os.path.join(LOG_DIR, "listas")) + r"/[^\s/
 def link_lists(view, opener):
     """En un TextView de registro, las rutas de las listas de ~/.nexum/listas subrayadas y en azul, con la mano al
     pasar por encima; al pulsar una, se abre (solo si es un fichero de esa carpeta). Se vuelven a marcar al cambiar
-    el texto, como mucho dos veces por segundo (la consola reescribe sus últimas líneas)."""
+    el texto, como mucho dos veces por segundo, y solo desde la línea del primer cambio hasta el final (la consola
+    reescribe sus últimas líneas: con un registro largo, recorrerlo entero cada vez costaba). La primera vez, todo."""
     buf = view.get_buffer()
     tag = buf.create_tag("enlace-lista", foreground="#4c8dff", underline=1)  # (Pango.Underline.SINGLE)
-    state = {"pending": False}
+    # (from: el primer carácter cambiado desde la última vez; None, nada)
+    state = {"pending": False, "from": 0}
+
+    def mark(offset):
+        state["from"] = offset if state["from"] is None else min(state["from"], offset)
 
     def retag():
         state["pending"] = False
-        start, end = buf.get_bounds()
+        frm, state["from"] = state["from"], None
+        if frm is None:
+            return False
+        start, end = buf.get_iter_at_offset(frm), buf.get_end_iter()
+        start.set_line_offset(0)
+        base = start.get_offset()
         buf.remove_tag(tag, start, end)
         text = buf.get_text(start, end, True)
         for m in LISTS_LINK_RE.finditer(text):
-            buf.apply_tag(tag, buf.get_iter_at_offset(m.start()), buf.get_iter_at_offset(m.end()))
+            buf.apply_tag(tag, buf.get_iter_at_offset(base + m.start()), buf.get_iter_at_offset(base + m.end()))
         return False
 
     def changed(*_):
         if not state["pending"]:
             state["pending"] = True
             GLib.timeout_add(500, retag)
+    # (antes de que se escriba o se borre: dónde)
+    buf.connect("insert-text", lambda _b, it, *_: mark(it.get_offset()))
+    buf.connect("delete-range", lambda _b, a, e: mark(min(a.get_offset(), e.get_offset())))
     buf.connect("changed", changed)
 
     def at(event):
@@ -124,6 +137,24 @@ LOGO_PATHS = {
     "imagenes": "M 9 10 C 10.105 10 11 9.105 11 8 C 11 6.895 10.105 6 9 6 C 7.895 6 7 6.895 7 8 C 7 9.105 7.895 10 9 10 Z M 13 2 L 9 2 C 4 2 2 4 2 9 L 2 15 C 2 20 4 22 9 22 L 15 22 C 20 22 22 20 22 15 L 22 10 M 18 2 L 18 8 L 20 6 M 18 8 L 16 6 M 2.67 18.95 L 7.6 15.64 C 8.39 15.11 9.53 15.17 10.24 15.78 L 10.57 16.07 C 11.35 16.74 12.61 16.74 13.39 16.07 L 17.55 12.5 C 18.33 11.83 19.59 11.83 20.37 12.5 L 22 13.9",
     # (el del botón Log: un folio con «LOG» en hueco, dibujado para Nexum)
     "log": "M 2 1 L 15 1 L 15 8 L 22 8 L 22 23 L 2 23 Z M 16.5 1 L 22 6.5 L 16.5 6.5 Z M 3.6 11 L 3.6 20 L 8.6 20 L 8.6 18.3 L 5.3 18.3 L 5.3 11 Z M 9.5 11 L 9.5 20 L 14.5 20 L 14.5 11 Z M 11.2 12.7 L 12.8 12.7 L 12.8 18.3 L 11.2 18.3 Z M 20.4 11 L 15.4 11 L 15.4 20 L 20.4 20 L 20.4 15.1 L 17.9 15.1 L 17.9 16.8 L 18.7 16.8 L 18.7 18.3 L 17.1 18.3 L 17.1 12.7 L 20.4 12.7 Z",
+    # FileZilla (Simple Icons 13.21.0, CC0)
+    "filezilla": (
+        "M23.999 1.861V.803a.81.81 0 0 1-.568-.236.81.81 0 0 1-.234-.567h-1.06a.806.806 0 0 1-1.608 0h-1."
+        "06a.805.805 0 0 1-1.608 0h-1.059a.807.807 0 0 1-.845.765.808.808 0 0 1-.764-.765h-1.06a.806.806 "
+        "0 0 1-1.609 0h-1.058a.805.805 0 0 1-1.608 0h-1.06a.794.794 0 0 1-.825.774A.803.803 0 0 1 7.197 0"
+        "h-1.06A.806.806 0 0 1 4.53 0H3.47a.803.803 0 0 1-1.607 0H.803a.806.806 0 0 1-.802.803V1.86a.804."
+        "804 0 0 1 0 1.607v1.06a.803.803 0 0 1 0 1.607v1.059a.805.805 0 0 1 0 1.608v1.06a.803.803 0 1 1 0"
+        " 1.607v1.06a.803.803 0 0 1 0 1.606v1.06a.803.803 0 1 1 0 1.608v1.06c.444.017.79.388.774.83a.801."
+        "801 0 0 1-.774.775v1.061a.803.803 0 1 1 0 1.608v1.06A.805.805 0 0 1 .804 24h1.06a.806.806 0 0 1 "
+        "1.607 0h1.06a.806.806 0 0 1 1.608 0h1.059a.806.806 0 0 1 1.609 0h1.06a.804.804 0 0 1 1.607 0h1.0"
+        "6a.806.806 0 0 1 1.607 0H15.2a.807.807 0 0 1 1.61 0h1.058a.807.807 0 0 1 1.61 0h1.059a.804.804 0"
+        " 0 1 1.606 0h1.054c0-.21.086-.418.235-.568a.808.808 0 0 1 .567-.234v-1.06a.805.805 0 0 1 0-1.606"
+        "v-1.06a.805.805 0 0 1 0-1.608v-1.06a.806.806 0 0 1 0-1.608v-1.061a.804.804 0 0 1 0-1.608V11.47a."
+        "806.806 0 0 1 0-1.608v-1.06a.804.804 0 0 1 0-1.607v-1.06a.805.805 0 0 1 0-1.606v-1.06a.806.806 0"
+        " 0 1 0-1.608zm-4.067 9.836L13.53 17.92c.58.09 1.14.225 1.742.225 1.464 0 3.147-.445 4.285-.916l-"
+        ".584 2.745c-1.675.805-2.7.87-3.701.87-1.095 0-2.144-.356-3.215-.356-.602 0-1.473.045-2.008.4l-1."
+        "16-2.052 6.604-6.54h-7.6l-1.45 6.806h-3.17L6.577 3.528h10.487l-.67 3.145H9.097l-.624 2.924h11.97"
+        "3z"),
     # Cloudflare (Simple Icons 13.21.0, CC0)
     "cloudflare": (
         "M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8."
@@ -365,6 +396,7 @@ LOGO_COLORS = {"log": ("#15803D", "#4ADE80"), "bbdd": ("#0284C7", "#38BDF8"), "n
                "wordpress": ("#21759B", "#55A6D2"), "prestashop": ("#DF0067", "#F0498F"),
                "globo": ("#1C71D8", "#62A0EA"), "docker": ("#2496ED", "#4FAEF2"),
                "mailpit": ("#00A87B", "#2FD3A4"), "cloudflare": ("#F38020", "#F6A35A"),
+               "filezilla": ("#BF0000", "#E35050"),
                "github": ("#181717", "#E6EDF3")}
 # Los que van en varios colores, por partes (trazo y color claro, oscuro): phpMyAdmin, con las velas naranjas y el
 # casco y las olas azules, como su logotipo (en un solo color, el morado, no se distinguía)
@@ -1411,7 +1443,15 @@ def look_conf():
             "zoom": conf.get("zoom") if conf.get("zoom") in LOOK_ZOOMS else 100, "cristal": conf.get("cristal") is True,
             "visor": "clasico" if conf.get("visor") == "clasico" else "arriba",
             "iconos": {k: v for k, v in conf.get("iconos", {}).items() if k in ("actualizar", "log", "unlink") and v in (1, 2)}
-            if isinstance(conf.get("iconos"), dict) else {}}
+            if isinstance(conf.get("iconos"), dict) else {},
+            "clave": conf.get("clave") if conf.get("clave") in [m for m, _t in SUDO_KEEP] else SUDO_KEEP_DEFAULT}
+
+
+# Contraseña de administrador (Ajustes → General → Programa): cuánto la recuerda la ventana sin usarla, en minutos
+# (-1: mientras esté abierta; 0: no se recuerda, se pide en cada tarea)
+SUDO_KEEP = [(15, "15 minutos sin usarla"), (60, "1 hora sin usarla"), (-1, "Mientras la ventana esté abierta"),
+             (0, "No recordarla (pedirla en cada tarea)")]
+SUDO_KEEP_DEFAULT = 15
 
 
 # Tamaño de la ventana (Apariencia): en tanto por ciento
@@ -1423,7 +1463,8 @@ def look_save(conf):
             "zoom": conf.get("zoom", 100), "cristal": conf.get("cristal") is True,
             "visor": "clasico" if conf.get("visor") == "clasico" else "arriba",
             "iconos": {k: v for k, v in conf.get("iconos", {}).items() if k in ("actualizar", "log", "unlink") and v in (1, 2)}
-            if isinstance(conf.get("iconos"), dict) else {}}
+            if isinstance(conf.get("iconos"), dict) else {},
+            "clave": conf.get("clave", SUDO_KEEP_DEFAULT)}
     if SIMULATE:
         _look_sim.clear()
         _look_sim.update(data)
@@ -1779,10 +1820,10 @@ def on_row_activated(_lb, row):
         row.on_activate()
 
 
-def password_dialog(parent, user, retry):
+def password_dialog(parent, user, retry, keep_note=""):
     """Contraseña de administrador, como el diálogo de autorización del sistema: centrado y con
     aire, el icono de la aplicación con un candado, un campo estrecho y alto y los botones abajo.
-    Devuelve (respuesta, contraseña)."""
+    keep_note: cuánto la va a recordar la ventana. Devuelve (respuesta, contraseña)."""
     dlg = Gtk.Dialog(title="", transient_for=parent, modal=True, use_header_bar=True)
     css(dlg, "dialogo-clave")
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, margin_start=36,
@@ -1809,6 +1850,9 @@ def password_dialog(parent, user, retry):
                 "campo-clave")
     entry.set_size_request(260, -1)
     box.pack_start(entry, False, False, 0)
+    if keep_note:
+        box.pack_start(label(keep_note, "nv-chico", "dim-label", xalign=0.5, wrap=True, max_width_chars=40,
+                             justify=Gtk.Justification.CENTER, margin_top=12), False, False, 0)
     buttons = Gtk.Box(spacing=10, homogeneous=True, halign=Gtk.Align.CENTER, margin_top=22)
     buttons.set_size_request(260, -1)
     cancel = css(Gtk.Button(label="Cancelar"), "boton-grande")
@@ -2136,7 +2180,7 @@ def steps_box(steps, note=""):
     return box
 
 
-def copy_check(warn="Sin copia, lo que se sustituya no se podrá recuperar."):
+def copy_check(warn="Sin copia, lo que se sustituya no se podrá recuperar.", as_root=False, backup=True):
     """La casilla «Guardar antes una copia en ~/nexum-backups», desmarcada de partida (marcada, se pasa
     --copia) y, debajo y mientras esté desmarcada, el aviso en rojo de que no se podrá recuperar. Para el
     extra de confirm(): box.wanted dice si se ha marcado."""
@@ -2152,12 +2196,49 @@ def copy_check(warn="Sin copia, lo que se sustituya no se podrá recuperar."):
         note.set_visible(not box.wanted)
     check.connect("toggled", toggled)
     box.check = check
+    # (sin nada que sustituir, sin la casilla de la copia: solo la de root)
+    if not backup:
+        for w in (check, note):
+            w.set_no_show_all(True)
+            w.hide()
+    # (al cargar un volcado de fuera: «Cargar como root», desmarcada. Sin ella se carga con el usuario de su BBDD,
+    # que no puede tocar otras bases, usuarios ni el servidor; marcada, se pasa --como-root)
+    box.as_root = False
+    if as_root:
+        root = Gtk.CheckButton(label="Cargar como root (solo volcados de confianza: vistas y rutinas de otros usuarios)",
+                               active=False, tooltip_text="Sin marcar, el volcado no puede tocar otras bases, crear "
+                               "usuarios ni cambiar el servidor. Márcala solo si falla por permisos y el volcado es de "
+                               "confianza: se avisa de lo que cambie (usuarios, plugins, tareas programadas…)")
+        root.connect("toggled", lambda c: setattr(box, "as_root", c.get_active()))
+        box.pack_start(root, False, False, 0)
     return box
 
 
 # TASK_GUARD[0](): con otra tarea en marcha, lo que se añade a la pregunta de una tarea (que va a la cola), o None;
 # lo pone la ventana al abrirse
 TASK_GUARD = [None]
+
+
+def web_url_ok(url):
+    """¿Es una dirección web (http o https)? Las que vienen de datos (la de un proyecto de Node, la del túnel) solo se
+    abren si lo son: no un file://, ni otra cosa que el sistema abriría con su programa."""
+    return isinstance(url, str) and re.match(r"https?://", url) is not None
+
+
+def copy_secret(text, seconds=60):
+    """Copia una contraseña al portapapeles y, a los 60 s, la borra si el portapapeles sigue teniendo ese texto (si
+    se ha copiado otra cosa después, no se toca)."""
+    clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    clip.set_text(text, -1)
+
+    def got(_clip, now, *_):
+        if now == text:
+            clip.set_text("", -1)
+
+    def check():
+        clip.request_text(got)
+        return False
+    GLib.timeout_add_seconds(seconds, check)
 
 
 def busy_guard(w, dim):

@@ -68,15 +68,16 @@ function disable_lampp() {
 
 # Motivo por el que no se puede desinstalar una version (vacio si se puede)
 function remove_blocker() {
-    local version=$1
+    local version=$1 users
     local dir=/opt/lampp-$version
 
     if [ -z "$version" ] || [[ "$version" == */* ]] || [ ! -d "$dir" ] || [ -L "$dir" ]; then
         echo "No existe la version $version de lampp en el sistema."
     elif [ "$(active_dir)" == "$dir" ]; then
         echo "lampp-$version es la version activa. Cambia antes a otra version (o desactivala) y vuelve a intentarlo."
-    elif [ -n "$(data_users "$version")" ]; then
-        echo "lampp-$version no se puede desinstalar porque estas versiones usan sus bases de datos: $(printf 'lampp-%s ' $(data_users "$version"))\nDesinstala antes esas versiones."
+    elif users=$(data_users "$version"); [ -n "$users" ]; then
+        # (las versiones que las usan, leidas una sola vez)
+        echo "lampp-$version no se puede desinstalar porque estas versiones usan sus bases de datos: $(printf 'lampp-%s ' $users)\nDesinstala antes esas versiones."
     elif [ -e "$dir/htdocs" ] && [ ! -L "$dir/htdocs" ]; then
         # htdocs deberia ser un enlace a /opt/htdocs; si es una carpeta real puede tener proyectos
         echo "lampp-$version tiene una carpeta htdocs propia (no es un enlace a /opt/htdocs) y podria contener proyectos.\nRevisala y muevela a mano antes de desinstalar."

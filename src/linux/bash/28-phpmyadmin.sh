@@ -336,6 +336,7 @@ case "$1" in
     reiniciar|restart) control_lampp restart ;;
     gui-datos) gui_data ;;
     gui-vuelta) gui_round ;;
+    gui-bandeja) gui_tray ;;
     gui-paquete) gui_package ;;
     gui-ramas) gui_branches ;;
     gui-fechas) gui_php_dates ;;

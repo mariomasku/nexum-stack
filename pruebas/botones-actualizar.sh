@@ -13,8 +13,9 @@ out=$(python3 -I - "$W/gui.py" "$W" << 'EOF'
 import ast, json, os, sys, time
 src, w = sys.argv[1:3]
 tree = ast.parse(open(src, encoding="utf-8").read())
-want = {"buttons_conf", "buttons_save", "update_check_due"}
-consts = {"VISOR_BUTTONS", "BUTTON_STYLES", "UPDATE_EVERY", "UPDATE_RECHECK", "UPDATE_RECHECK_OPEN", "BUTTON_SIZES", "BUTTON_SIZE_MIN", "BUTTON_SIZE_MAX"}
+want = {"buttons_conf", "buttons_save", "update_check_due", "top_visor_sizes"}
+consts = {"VISOR_BUTTONS", "BUTTON_STYLES", "UPDATE_EVERY", "UPDATE_RECHECK", "UPDATE_RECHECK_OPEN", "BUTTON_SIZES", "BUTTON_SIZE_MIN", "BUTTON_SIZE_MAX",
+          "TOP_VISOR_SIDE", "TOP_VISOR_MAX"}
 code = []
 for node in ast.walk(tree):
     if isinstance(node, ast.FunctionDef) and node.name in want:
@@ -56,6 +57,14 @@ json.dump({"style": "grande", "size": 9999}, open(g["BUTTONS_FILE"], "w"))
 say("botones: un tamaño fuera de lo que deja el deslizador no vale", g["buttons_conf"]()["size"] == g["BUTTON_SIZES"]["grande"])
 g["buttons_save"]({"order": keys, "hidden": set(), "style": "icono", "size": 64})
 say("botones: se guarda el tamaño", g["buttons_conf"]()["size"] == 64)
+# (1.60.3) el visor de arriba, con su propio tamaño: de 56 a 80, con el icono y el nombre a la par
+say("botones: el visor de arriba, de 56 si no se ha elegido otro", g["buttons_conf"]()["arriba"] == 56)
+g["buttons_save"]({"order": keys, "hidden": set(), "style": "icono", "size": 64, "arriba": 72})
+say("botones: se guarda el tamaño del visor de arriba", g["buttons_conf"]()["arriba"] == 72 and g["buttons_conf"]()["size"] == 64)
+json.dump({"arriba": 200}, open(g["BUTTONS_FILE"], "w"))
+say("botones: un tamaño arriba fuera de 56…80 no vale", g["buttons_conf"]()["arriba"] == 56)
+say("botones: arriba, el icono y las letras del nombre crecen con el lado",
+    g["top_visor_sizes"](56) == (20, 9) and g["top_visor_sizes"](80) == (32, 13))
 g["buttons_save"]({"order": list(reversed(keys)), "hidden": {"vscode"}, "style": "grande", "size": 96})
 g["SIMULATE"] = True
 g["buttons_save"]({"order": keys, "hidden": set(), "style": "icono", "size": 40})
@@ -103,5 +112,6 @@ check "ventana: cada logotipo, ajustado a su contorno (la bola del mundo como el
 check "ventana: phpMyAdmin en dos colores (velas naranjas, casco azul)" 'grep -q "^LOGO_PARTS = {\"phpmyadmin\": \[" "$SRC" && grep -q "(\"#F39C12\", \"#FBB040\")" "$SRC"'
 check "ventana: los dos visores colocan sus botones con lo elegido" '[ "$(grep -c "self.nv_place_buttons(flow, btns" "$SRC")" -eq 2 ]'
 check "configuración: sus apartados en tarjetas de dos en dos (Docker: dirección y puertos juntos, a lo ancho)" '[ "$(grep -c "tile_group(\"" "$SRC")" -ge 10 ] && grep -q "^class TileGrid(Gtk.Grid):" "$SRC" && grep -q "row = ActionRow(\"Dirección y puertos\"," "$SRC"'
-check "botones: el configurador en horizontal (cabe en un portátil)" 'grep -q "cols = Gtk.Box(spacing=26)" "$SRC" && grep -q "side.pack_start(preview, False, False, 0)" "$SRC"'
+check "botones: sin la lista de al lado; se ordenan arrastrándolos en la vista previa y se ocultan al pulsarlos (1.60.3)" '! grep -q "cols = Gtk.Box(spacing=26)" "$SRC" && grep -q "side.pack_start(preview, False, False, 0)" "$SRC" && grep -qF "b.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, target, Gdk.DragAction.MOVE)" "$SRC" && grep -qF "make_drop(more, None, after_all=True)" "$SRC" && grep -qF "b.connect(\"clicked\", lambda _w, k=key: toggle(k))" "$SRC" && grep -qF "Arrastra un botón para cambiarlo de sitio; púlsalo para ocultarlo o volver " "$SRC"'
+check "botones: el visor de arriba con su tamaño (barra, Correo, Terminal y botones)" 'grep -qF "self.top_wrap.set_size_request(-1, own[\"arriba\"] + 2)" "$SRC" && grep -qF "side=own[\"arriba\"])" "$SRC" && grep -qF "size=own[\"arriba\"], compacto=True" "$SRC" && grep -qF "(\"Tamaño arriba\", top_scale, top_lbl)" "$SRC"'
 exit $fail

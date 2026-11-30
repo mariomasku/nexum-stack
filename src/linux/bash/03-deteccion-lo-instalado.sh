@@ -2,7 +2,18 @@
 # Deteccion de lo instalado
 # ===========================================================================
 
+# En las ordenes de datos de la ventana (gui-datos, gui-vuelta y gui-docker) lo que no cambia en lo que
+# tarda la orden se lee una sola vez (gui_memo, en 20-ventana.sh): las carpetas de las versiones, la
+# version activa, de quien son las BBDD de cada una, si LAMPP esta en marcha y sus procesos. Con
+# GUI_MEMO=0 (todas las demas ordenes) se mira cada vez, como siempre
+GUI_MEMO=0 GUI_MEMO_DIRS="" GUI_MEMO_ACTIVE="" GUI_MEMO_RUN=0 GUI_MEMO_PROCS="" GUI_MEMO_PROCS_OK=0
+declare -A GUI_MEMO_OWNER=()
+
 function lampp_dirs() {
+    if [ "${GUI_MEMO:-0}" == 1 ]; then
+        [ -n "$GUI_MEMO_DIRS" ] && printf '%s\n' "$GUI_MEMO_DIRS"
+        return 0
+    fi
     find /opt -maxdepth 1 -type d -name "lampp-*" 2> /dev/null | sort -V
 }
 
@@ -98,11 +109,18 @@ function xampp_fields() {
 
 # Versiones que usan las bases de datos de otra (separadas por espacios)
 function data_users() {
-    local version=$1 dir
+    local version=$1 dir dirs owner
 
-    for dir in $(lampp_dirs); do
+    # (con gui_memo, sin leer nada: las carpetas y sus dueños ya estan en GUI_MEMO_DIRS y GUI_MEMO_OWNER)
+    [ "${GUI_MEMO:-0}" == 1 ] && dirs=$GUI_MEMO_DIRS || dirs=$(lampp_dirs)
+    for dir in $dirs; do
         [ "$dir" == "/opt/lampp-$version" ] && continue
-        [ "$(data_owner "$dir")" == "$version" ] && echo -n "${dir#/opt/lampp-} "
+        if [ "${GUI_MEMO:-0}" == 1 ] && [ -n "${GUI_MEMO_OWNER[$dir]+x}" ]; then
+            owner=${GUI_MEMO_OWNER[$dir]}
+        else
+            owner=$(data_owner "$dir")
+        fi
+        [ "$owner" == "$version" ] && echo -n "${dir#/opt/lampp-} "
     done
 }
 
@@ -125,12 +143,25 @@ function db_names() {
 
 #@incluir comun/deteccion-lo-instalado/columns.sh
 function active_dir() {
+    if [ "${GUI_MEMO:-0}" == 1 ]; then
+        [ -n "$GUI_MEMO_ACTIVE" ] && echo "$GUI_MEMO_ACTIVE"
+        return
+    fi
     [ -L /opt/lampp ] && readlink -f /opt/lampp
 }
 
-# Version cuyas bases de datos usa una instalacion
+# Version cuyas bases de datos usa una instalacion (de /opt/lampp-<version>/var/mysql, adonde lleva su
+# var/mysql; con gui_memo, la que ya se ha leido)
 function data_owner() {
-    readlink -f "$1/var/mysql" | sed -n 's|^/opt/lampp-\(.*\)/var/mysql$|\1|p'
+    local owner
+    if [ "${GUI_MEMO:-0}" == 1 ] && [ -n "${GUI_MEMO_OWNER[$1]+x}" ]; then
+        owner=${GUI_MEMO_OWNER[$1]}
+    else
+        owner=$(readlink -f "$1/var/mysql")
+        [[ "$owner" =~ ^/opt/lampp-(.*)/var/mysql$ ]] && owner=${BASH_REMATCH[1]} || owner=""
+    fi
+    [ -n "$owner" ] && echo "$owner"
+    return 0
 }
 
 # XAMPP del que se copio una version de PHP antigua (o la propia version si es un XAMPP)
@@ -319,6 +350,7 @@ function item_folder() {
 }
 
 function lampp_running() {
+    [ "${GUI_MEMO:-0}" == 1 ] && return $((1 - ${GUI_MEMO_RUN:-0}))
     pgrep -f "^/opt/lampp(-[^/]+)?/(bin/httpd|sbin/mysqld|sbin/proftpd|apache2/bin/httpd|mysql/bin/mariadbd|proftpd/sbin/proftpd)( |$)" > /dev/null
 }
 

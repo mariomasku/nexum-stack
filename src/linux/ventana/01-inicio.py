@@ -53,6 +53,8 @@ ICON = "nexum"
 # renombra a ~/.nexum al arrancar (y deja un enlace en su sitio) antes de abrir la ventana. Si no se ha pasado
 # (con --simular o en las pruebas), la de antes, como el script: no se crea una ~/.nexum al lado
 LOG_DIR = os.path.expanduser("~/.nexum")
+# Lo que se guarda el visor del correo (s) después de dejar de verse: después se suelta, con su proceso de WebKit
+MAIL_VIEW_KEEP = 300
 # Lo que un diálogo queda por dentro de la ventana de Nexum (px, entre los dos lados): nunca más grande que ella
 DIALOG_MARGIN = 80
 # Lo que tarda en abrirse un desplegable (ms): corto, que se note que se abre sin hacer esperar (GTK, 250)

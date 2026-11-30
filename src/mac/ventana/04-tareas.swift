@@ -243,6 +243,85 @@ func showTaskLog(_ path: String) {
     }
 }
 
+/// Contraseña de administrador recordada (SUDO_KEEP): solo en la memoria de la ventana (sin depuradores:
+/// PT_DENY_ATTACH), nunca en un fichero, en UserDefaults ni en el llavero. Se usa sola únicamente cuando la pide el
+/// sudo de verdad de una tarea (las mismas comprobaciones que al escribirla: sudoAsking). Se olvida al pasar el plazo
+/// sin usarla (cada uso lo renueva; se mira al usarla y cada medio minuto), si deja de valer, al bloquear la
+/// pantalla, al dormir el Mac, al cerrar la ventana o con «Olvidarla». En la simulación no se recuerda
+final class SudoKeep: ObservableObject {
+    static let shared = SudoKeep()
+    /// ¿Hay una recordada? («Olvidarla» en Ajustes)
+    @Published private(set) var kept = false
+    private var secret: String? = nil
+    /// Hasta cuándo vale (nil: mientras la ventana esté abierta)
+    private var until: Date? = nil
+    private var timer: Timer? = nil
+    private var observers: [Any] = []
+
+    init() {
+        // Al bloquear la pantalla (y al dormir el Mac), se olvida. Con la ventana escondida en la barra de menús se
+        // sigue recordando (como en Linux con el icono junto al reloj); al salir del programa, se pierde con él
+        let locked = NSNotification.Name("com.apple.screenIsLocked")
+        observers.append(DistributedNotificationCenter.default().addObserver(forName: locked, object: nil, queue: .main) {
+            [weak self] (_: Notification) in self?.forget()
+        })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification,
+                                                                            object: nil, queue: .main) {
+            [weak self] (_: Notification) in self?.forget()
+        })
+    }
+
+    /// La recordada, si sigue en plazo (si no, se olvida), o nil
+    func get() -> String? {
+        guard let pw = secret else { return nil }
+        if let u = until, Date() > u {
+            forget()
+            return nil
+        }
+        return pw
+    }
+
+    /// La recuerda lo elegido en Ajustes (minutes, SUDO_KEEP; 0 o en la simulación, nada), con el plazo desde ahora
+    func keep(_ password: String, minutes: Int) {
+        if minutes == 0 || SIMULATE {
+            forget()
+            return
+        }
+        secret = password
+        until = minutes > 0 ? Date().addingTimeInterval(TimeInterval(minutes * 60)) : nil
+        if !kept { kept = true }
+        // (se mira cada medio minuto si ha pasado el plazo: así no se queda en memoria más de la cuenta)
+        if minutes > 0 && timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] (_: Timer) in
+                self?.tick()
+            }
+        }
+    }
+
+    private func tick() {
+        if get() == nil || until == nil {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+
+    func forget() {
+        secret = nil
+        until = nil
+        timer?.invalidate()
+        timer = nil
+        if kept { kept = false }
+    }
+
+    /// Lo que dice el diálogo de la contraseña de cuánto se va a recordar ("" si no se recuerda)
+    static func note(minutes: Int) -> String {
+        if minutes == 0 || SIMULATE { return "" }
+        let hours: String = minutes == 60 ? "1 hora" : "\(minutes) minutos"
+        let when: String = minutes < 0 ? "mientras la ventana esté abierta" : hours + " sin usarla"
+        return "Nexum la recordará " + when + " para no pedírtela en cada tarea (Ajustes → General)."
+    }
+}
+
 /// Una tarea de la cola (runTask con otra en marcha): lo que hace falta para lanzarla cuando le toque
 struct QueuedTask: Identifiable {
     let id = UUID()
@@ -310,6 +389,15 @@ final class TaskRunner: ObservableObject, Identifiable {
     /// Cuándo se guardó el registro con la tarea en marcha y cuánto llevaba la consola
     private var liveSaved = Date.distantPast
     private var liveCount = 0
+    /// La consola ha cambiado y aún no se ha publicado en log (se publica en tick: cada 0,15 s, o 1 s con progreso;
+    /// publicarla con cada trozo que llega rehacía todo el texto cada vez)
+    private var logDirty = false
+    /// Lo último que ha llegado (512 caracteres), donde se busca la marca de fin sin recorrer todo el registro
+    private var finTail = ""
+    /// Se está leyendo el progreso (fuera del hilo principal: lsof y el registro pueden tardar)
+    private var progressBusy = false
+    /// Los registros de la tarea se escriben en orden, en una cola propia: uno en vivo atrasado no pisa el final
+    private let logQueue = DispatchQueue(label: "nexum.tarea.registro")
 
     init(title: String, args: [String], withProgress: Bool, doneText: String, autoClose: Bool,
          env: [String: String], cancelText: (String, String, String)?) {
@@ -373,7 +461,7 @@ final class TaskRunner: ObservableObject, Identifiable {
         do {
             try p.run()
         } catch {
-            log += "No se ha podido ejecutar el instalador: \(error.localizedDescription)\n"
+            append("No se ha podido ejecutar el instalador: \(error.localizedDescription)\n")
             finish(1)
             return
         }
@@ -389,15 +477,16 @@ final class TaskRunner: ObservableObject, Identifiable {
             let ms = Int(started.timeIntervalSince1970 * 1000) % 1000
             logPath = TASKS_DIR + "/" + fmt.string(from: started) + "-" + String(ProcessInfo.processInfo.processIdentifier)
                 + String(format: "%03d", ms) + ".txt"
-            saveLog(TASK_RUNNING)
+            let owner = model
+            saveLog(TASK_RUNNING) { owner?.taskLogsChanged += 1 }
             taskLogPrune()
-            model?.taskLogsChanged += 1
         }
     }
 
     /// El registro de la tarea en TASKS_DIR: la cabecera (título, orden, fecha, cómo acabó) y su salida, la
     /// misma de su ventana, sin secretos
-    private func saveLog(_ result: String, _ text: String = "") {
+    /// (se escribe en logQueue, por orden; then, al acabar, en el hilo principal)
+    private func saveLog(_ result: String, _ text: String = "", then: (() -> Void)? = nil) {
         guard let path = logPath else { return }
         let fmt = DateFormatter()
         fmt.dateFormat = "dd/MM/yyyy HH:mm:ss"
@@ -414,9 +503,13 @@ final class TaskRunner: ObservableObject, Identifiable {
         if body.count > TASK_LOG_MAX {
             body = "(…se ha cortado el principio: solo se guarda el final)\n" + String(body.suffix(TASK_LOG_MAX))
         }
-        let all = head.joined(separator: "\n") + "\n" + TASK_LOG_SEP + "\n"
+        let all: String = head.joined(separator: "\n") + "\n" + TASK_LOG_SEP + "\n"
             + body.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
-        taskLogWrite(path, taskLogRedact(all, env: env))
+        let vars: [String: String] = env
+        logQueue.async {
+            taskLogWrite(path, taskLogRedact(all, env: vars))
+            if let done = then { DispatchQueue.main.async { done() } }
+        }
     }
 
     private func feed(_ text: String) {
@@ -438,7 +531,8 @@ final class TaskRunner: ObservableObject, Identifiable {
         // La marca de fin la escribe bash al acabar el instalador: la tarea ha terminado aunque
         // script siga abierto (un servicio arrancado por la tarea puede seguir con su terminal)
         // (finish saca el código de salida de la propia marca)
-        if !finished && !finSeen, FIN.firstMatch(in: log, range: NSRange(log.startIndex..., in: log)) != nil {
+        finTail = String((finTail + text).suffix(512))
+        if !finished && !finSeen, FIN.firstMatch(in: finTail, range: NSRange(finTail.startIndex..., in: finTail)) != nil {
             finSeen = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.finish(0) }
         }
@@ -448,7 +542,7 @@ final class TaskRunner: ObservableObject, Identifiable {
         if text.isEmpty { return }
         // El registro, como lo pintaría una terminal (las barras de las descargas en una línea)
         console.write(text)
-        log = console.text
+        logDirty = true
         if !withProgress {
             let plain = ANSI.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
             let ns = plain as NSString
@@ -484,8 +578,17 @@ final class TaskRunner: ObservableObject, Identifiable {
             cancel()
             return
         }
-        let user = ProcessInfo.processInfo.environment["USER"] ?? NSUserName()
-        if let pass = PasswordPanel.ask(user: user, retry: retry) {
+        // La recordada, si la hay y no acaba de fallar (si ha fallado, se olvida y se pide)
+        let keep = SudoKeep.shared
+        let minutes: Int = model?.look.clave ?? loadLook().clave
+        if retry { keep.forget() }
+        var password: String? = keep.get()
+        if password == nil {
+            let user = ProcessInfo.processInfo.environment["USER"] ?? NSUserName()
+            guard let typed = PasswordPanel.ask(user: user, retry: retry, note: SudoKeep.note(minutes: minutes)) else {
+                cancel()
+                return
+            }
             // Mientras el panel estaba abierto, sudo ha podido dejar de esperar (o la tarea acabar):
             // se vuelve a comprobar antes de escribirla
             guard !finished, sudoAsking() else {
@@ -493,14 +596,18 @@ final class TaskRunner: ObservableObject, Identifiable {
                 cancel()
                 return
             }
-            input?.write((pass + "\n").data(using: .utf8) ?? Data())
-        } else {
-            cancel()
+            password = typed
         }
+        guard let pass = password else { return }
+        input?.write((pass + "\n").data(using: .utf8) ?? Data())
+        // (recordada, o con su plazo renovado; si no valiera, la siguiente petición lo dice y se olvida)
+        keep.keep(pass, minutes: minutes)
     }
 
-    /// ¿Hay un sudo de root de esta tarea (descendiente de su proceso) leyendo de su terminal? Es lo
-    /// que hace al pedir la contraseña, con el eco apagado (si solo espera a la orden que ejecuta, no)
+    /// ¿Hay un sudo de root de esta tarea (descendiente de su proceso, en su misma terminal y sin hijos: si ya tiene
+    /// hijos, está ejecutando la orden y la contraseña iría a ella) que puede estar esperando la contraseña? El eco
+    /// apagado no se comprueba: se mira dónde espera (wchan), y macOS casi nunca lo dice («-»), así que entonces se
+    /// da por bueno
     private func sudoAsking() -> Bool {
         guard let root = proc?.processIdentifier else { return false }
         var children: [Int32: [Int32]] = [:]
@@ -549,10 +656,31 @@ final class TaskRunner: ObservableObject, Identifiable {
 
     private func tick() {
         if finished { return }
+        if logDirty {
+            logDirty = false
+            log = console.text
+        }
         let clock = fmtClock(Int(Date().timeIntervalSince(started)))
         if withProgress {
-            if let path = pfile, let p = readProgress(path) {
-                show(p)
+            if let path = pfile {
+                // (fuera del hilo principal: lsof y la lectura del registro; de vuelta, se pinta)
+                if !progressBusy {
+                    progressBusy = true
+                    DispatchQueue.global(qos: .utility).async { [weak self] in
+                        let p: InstallProgress? = readProgress(path)
+                        DispatchQueue.main.async {
+                            guard let self = self else { return }
+                            self.progressBusy = false
+                            if self.finished { return }
+                            if let pr = p {
+                                self.show(pr)
+                            } else {
+                                let now = fmtClock(Int(Date().timeIntervalSince(self.started)))
+                                self.update(nil, "Preparando…", "0 %", "Tiempo: \(now)")
+                            }
+                        }
+                    }
+                }
             } else {
                 update(nil, "Preparando…", "0 %", "Tiempo: \(clock)")
             }
@@ -616,19 +744,21 @@ final class TaskRunner: ObservableObject, Identifiable {
         pending = ""
         // Codigo de salida del instalador (el de script no siempre es el del comando)
         var rc = status
-        let range = NSRange(log.startIndex..., in: log)
-        if let m = FIN.matches(in: log, range: range).last, let r = Range(m.range(at: 1), in: log) {
-            rc = Int32(log[r]) ?? status
-        }
         let text = console.text
+        logDirty = false
+        let range = NSRange(text.startIndex..., in: text)
+        if let m = FIN.matches(in: text, range: range).last, let r = Range(m.range(at: 1), in: text) {
+            rc = Int32(text[r]) ?? status
+        }
         log = FIN.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
 
         let p = pfile.flatMap { readProgress($0) }
         if let path = pfile { try? FileManager.default.removeItem(atPath: path) }
         let ok = rc == 0 && !cancelled
-        saveLog(cancelled ? "Cancelada" : (ok ? "Terminada bien" : "Ha fallado (código \(rc))"), log.isEmpty ? "(sin salida)" : log)
-        // (Sistema, Registro de tareas, con esta ya acabada)
-        model?.taskLogsChanged += 1
+        // (Sistema, Registro de tareas, con esta ya acabada: cuando su registro está escrito)
+        let result: String = cancelled ? "Cancelada" : (ok ? "Terminada bien" : "Ha fallado (código \(rc))")
+        let owner = model
+        saveLog(result, log.isEmpty ? "(sin salida)" : log) { owner?.taskLogsChanged += 1 }
         info = "Tiempo total: \(fmtClock(Int(Date().timeIntervalSince(started))))"
         if cancelled {
             head = "Cancelado"

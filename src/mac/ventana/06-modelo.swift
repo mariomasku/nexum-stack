@@ -164,8 +164,9 @@ final class AppModel: ObservableObject {
     @Published var mailUnread: Int? = nil
     /// Botones del visor de los proyectos (cuáles, en qué orden y cómo)
     @Published var visorConf = loadVisorConf()
-    /// Lo que gastan Nexum y sus servicios (cada 3 s; nil hasta la primera lectura)
-    @Published var usage: [String: UsagePart]? = nil
+    /// Lo que gastan Nexum y sus servicios (cada 3 s), aparte del modelo: al cambiar, solo se redibuja su texto, no
+    /// toda la ventana
+    let usageMeter = UsageMeter()
     var usageBusy = false
     /// El túnel de Cloudflare abierto, cloudflared (I|instalado|versión|la del programa) y su configuración
     @Published var tunnel: TunnelState? = nil
@@ -393,7 +394,9 @@ final class AppModel: ObservableObject {
                                                queue: .main) { [weak self] _ in self?.pollMail() }
         // Lo que gastan Nexum y sus servicios (arriba) y el túnel abierto: cada 3 s, con la ventana a la vista
         fastTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-            guard let self = self, NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+            // (solo con la aplicación delante, como el de 20 s: sin foco no hace falta medir nada)
+            guard let self = self, NSApp.isActive,
+                  NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) else { return }
             self.usageTick()
         }
         usageTick()
@@ -445,6 +448,20 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// El visor de la bandeja, siempre el mismo: al cambiar de apartado no se pierde el correo abierto
-    lazy var mailWeb = MailWebHost()
+    /// El visor de la bandeja (su proceso web gasta mucha memoria): se crea al entrar en Ajustes, Correo de pruebas
+    /// (mailWebOpen) y se suelta si lleva MAIL_WEB_IDLE s sin verse (fuera del apartado, en otra pestaña o con la
+    /// ventana escondida); al volver, otro. Mientras tanto es el mismo: al cambiar de apartado y volver enseguida, no
+    /// se pierde el correo abierto. El número de sin leer de arriba no depende de él (pollMail, por la API)
+    var mailWebHost: MailWebHost? = nil
+    /// (cambia al soltarlo: la vista se rehace con uno nuevo la próxima vez que se vea)
+    @Published var mailWebGen = 0
+    /// Si el visor está en la página (onAppear / onDisappear) y desde cuándo no se ve
+    var mailWebOnScreen = false
+    /// (cuántas veces está a la vista: al rehacerse, SwiftUI puede avisar de la nueva antes que de que se va la vieja)
+    var mailWebVisible = 0
+    var mailWebHiddenSince: Date? = nil
+    var mailWebTimer: Timer? = nil
+    /// Se soltó mientras estaba en la página (con la ventana escondida): al volver la ventana, se rehace
+    var mailWebRebuild = false
+    var mailWebObservers: [Any] = []
 }

@@ -218,6 +218,18 @@ db_names() { [[ "$1" == *8.2* ]] && echo wp_x; }
 : > "$LOG"
 TEST_DIR=$W/v BASE_DIR=$W/v HOME=$W/casa2 LOG_DIR=$W/casa2/.lvm DRY=0 copy_database wp_x $src 8.4 --sustituir > /dev/null 2>&1
 check "con --sustituir a una version que no la tiene: sin copia y con --crear" '[ "$(grep -c EXPORT "$LOG")" = 1 ] && grep -qx "IMPORT wp_x --crear" "$LOG"'
+# (1.60.2) --desde-fichero: se carga el volcado dado (no hace falta que la de origen la tenga) y nunca se borra
+if grep -q -- "--desde-fichero)" <<< "$(declare -f copy_database)"; then
+    db_names() { :; }
+    import_database() { echo "IMPORT $*" >> "$LOG"; }
+    printf 'CREATE TABLE t (a int);\n' > "$W/prod.sql"
+    : > "$LOG"
+    out=$(TEST_DIR=$W/v BASE_DIR=$W/v HOME=$W/casa2 LOG_DIR=$W/casa2/.lvm DRY=0 copy_database wp_x $src 8.4 --desde-fichero "$W/prod.sql" 2>&1); rc=$?
+    check "copiar-bd --desde-fichero: sin descargar de la de origen, carga el volcado dado y no lo borra (1.60.2)" '[ $rc -eq 0 ] && ! grep -q EXPORT "$LOG" && grep -qxF "IMPORT $W/prod.sql wp_x --crear" "$LOG" && [ -f "$W/prod.sql" ] && grep -q "^Carga de prod.sql en " <<< "$out"'
+    : > "$LOG"
+    TEST_DIR=$W/v BASE_DIR=$W/v HOME=$W/casa2 LOG_DIR=$W/casa2/.lvm DRY=0 copy_database wp_x $src 8.4 --desde-fichero "$W/prod.sql" --como-root > /dev/null 2>&1
+    check "... como root solo con --como-root (1.60.2)" 'grep -qxF "IMPORT $W/prod.sql wp_x --crear --como-root" "$LOG" && [ -f "$W/prod.sql" ]'
+fi
 unset -f export_database import_database db_names db_valid_name valid_version_name data_owner active_dir realpath_f lampp_running db_temp_stop php_version version_name
 
 # --- Versiones de php.net: solo X.Y.Z (un | descolocaria las lineas de la ventana)

@@ -47,18 +47,36 @@ class NvBandeja:
         if self.tray is None:
             return
         d = self.data or {}
-        act = d.get("active") or ""
+        act, running = d.get("active") or "", d.get("running")
+        # (lo último de gui-bandeja, si ha llegado después de los datos: la versión activa y si está en marcha)
+        live = getattr(self, "tray_live", None)
+        if live is not None:
+            act, running = live
         it = self.tray_items
         if not act:
             it["state"].set_label("Ninguna versión activa")
             it["power"].set_label("Elegir una versión…")
         else:
-            it["state"].set_label("● lampp-%s en marcha" % act if d.get("running") else "○ lampp-%s parada" % act)
-            it["power"].set_label("Parar y desactivar" if d.get("running") else "Arrancar lampp-%s" % act)
+            it["state"].set_label("● lampp-%s en marcha" % act if running else "○ lampp-%s parada" % act)
+            it["power"].set_label("Parar y desactivar" if running else "Arrancar lampp-%s" % act)
         busy_guard(it["power"], self.busy).set_sensitive(bool(d))
         link = (self.projects or {}).get("link") or ""
         it["web"].set_label("Abrir %s" % (link or "web.local"))
-        it["web"].set_sensitive(bool(link) and bool(d.get("running")))
+        it["web"].set_sensitive(bool(link) and bool(running))
+
+    def on_tray_data(self, rc, out):
+        """gui-bandeja (escondida junto al reloj, cada minuto): A|activa|en marcha|… Si ha cambiado algo de eso, el
+        menú del icono al momento y, detrás, gui-datos entero (para que Arrancar o Parar hagan lo que dicen)."""
+        a = next((f for f in parse_lines(out) if f[0] == "A" and len(f) >= 6), None)
+        if rc != 0 or a is None:
+            return False
+        d = self.data or {}
+        live = (a[1], a[2] == "1")
+        if live != (d.get("active") or "", bool(d.get("running"))):
+            self.tray_live = live
+            self.nv_tray_update()
+            run_quick(["gui-datos"], self.on_data)
+        return False
 
     def nv_tray_hide(self):
         """La X de la ventana: con el icono, la esconde (True: no se cierra); sin él, se cierra como siempre."""
@@ -443,7 +461,7 @@ class NvBandeja:
             self.nv_build_projects()
         self.nv_top_visor_fill()
 
-    def nv_mail_term_look(self, square, named=True):
+    def nv_mail_term_look(self, square, named=True, side=TOP_VISOR_SIDE):
         """Correo y Terminal: planos, con el icono y el nombre al lado (clásico) o cuadrados, con el nombre
         debajo, como los botones del visor de arriba. El número de correos sin leer va con ellos."""
         unread = self.mail_num.get_visible()
@@ -454,8 +472,9 @@ class NvBandeja:
                     self.mail_num.get_parent().remove(self.mail_num)
                 b.remove(old)
         ctx_m, ctx_t = self.mail_btn.get_style_context(), self.term_btn.get_style_context()
-        for b, ctx, ic, name in ((self.mail_btn, ctx_m, logo("mailpit", 18 if not square else TOP_VISOR_ICON), "Correo"),
-                                 (self.term_btn, ctx_t, tint_icon(icon("utilities-terminal-symbolic", 16 if not square else TOP_VISOR_ICON),
+        top_icon, chars = top_visor_sizes(side)
+        for b, ctx, ic, name in ((self.mail_btn, ctx_m, logo("mailpit", 18 if not square else top_icon), "Correo"),
+                                 (self.term_btn, ctx_t, tint_icon(icon("utilities-terminal-symbolic", 16 if not square else top_icon),
                                                                   "utilities-terminal-symbolic"), "Terminal")):
             if square:
                 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
@@ -465,11 +484,11 @@ class NvBandeja:
                     row.pack_start(self.mail_num, False, False, 0)
                 box.pack_start(row, False, False, 0)
                 if named:
-                    box.pack_start(label(name, "nv-visor-nombre", xalign=0.5, ellipsize=3, max_width_chars=9), False, False, 0)
+                    box.pack_start(label(name, "nv-visor-nombre", xalign=0.5, ellipsize=3, max_width_chars=chars), False, False, 0)
                 b.set_relief(Gtk.ReliefStyle.NORMAL)
                 for c in ("nv-proyecto-btn", "nv-boton-cuadrado", "nv-visor-btn"):
                     ctx.add_class(c)
-                b.set_size_request(TOP_VISOR_SIDE, TOP_VISOR_SIDE)
+                b.set_size_request(side, side)
             else:
                 box = Gtk.Box(spacing=6)
                 box.pack_start(ic, False, False, 0)
@@ -513,8 +532,10 @@ class NvBandeja:
         self.top_btns.pack_start(css(Gtk.Box(), "nv-sep"), False, False, 4)
         # (siempre cuadrados y del mismo tamaño; con «Solo el icono», sin el nombre)
         own = buttons_conf()
-        self.nv_mail_term_look(True, named=own["style"] != "icono")
-        conf = dict(own, style="grande", size=TOP_VISOR_SIDE, compacto=True, sin_nombre=own["style"] == "icono")
+        self.nv_mail_term_look(True, named=own["style"] != "icono", side=own["arriba"])
+        # (la barra, del alto de los botones: con ellos más grandes, más alta)
+        self.top_wrap.set_size_request(-1, own["arriba"] + 2)
+        conf = dict(own, style="grande", size=own["arriba"], compacto=True, sin_nombre=own["style"] == "icono")
         btns = self.nv_project_buttons(x)[0] if x is not None else {}
         for key in conf["order"]:
             if key in conf["hidden"]:

@@ -1,0 +1,75 @@
+# Memoria para desarrollo (APACHE_MEMORY_CONF y MARIADB_MEMORY_CNF, en LVM_MEMORIA_APACHE y
+# LVM_MEMORIA_MARIADB; sin ellas no se mira). Vale al reiniciar la version (Protegerlas la reinicia)
+# (este trozo va dentro de SECURE_PY en Linux y en el Mac: sin comillas simples)
+MEM_APACHE = os.environ.get("LVM_MEMORIA_APACHE", "")
+MEM_BEGIN = MEM_APACHE.split("\n", 1)[0].strip()
+MEM_MARIADB = [l.split("=", 1) for l in os.environ.get("LVM_MEMORIA_MARIADB", "").split("\n")
+               if "=" in l and not l.lstrip().startswith("#")]
+MEM_OFF = "# (lvm-instalador: memoria para desarrollo) "
+# Apache: el bloque al final de etc/httpd.conf (lo ultimo es lo que vale). Si ya esta (su primera
+# linea), se deja como este
+path = os.path.join(base, "etc/httpd.conf")
+if MEM_BEGIN.startswith("# >>> lvm-instalador") and own(path):
+    text = read(path)
+    if not any(l.strip() == MEM_BEGIN for l in text.splitlines()):
+        nl = "\r\n" if "\r\n" in text else "\n"
+        block = nl.join(MEM_APACHE.rstrip("\n").split("\n")) + nl
+        save(path, text + ("" if text.endswith("\n") or not text else nl) + nl + block,
+             "Apache, memoria para desarrollo: pocos procesos esperando y se renuevan (al reiniciar la version)")
+# PHP-FPM de las pilas propias: si sus procesos se quedan esperando (pm = static o dynamic), solo los
+# que hagan falta y se cierran a los 30 s sin peticiones (pm.max_requests ya lo pone PHP2Shell)
+path = os.path.join(base, "php/etc/php-fpm.conf")
+if MEM_BEGIN and own(path):
+    text = read(path)
+    new = re.sub(r"(?mi)^([ \t]*pm[ \t]*=[ \t]*)(?:static|dynamic)[ \t]*(\r?)$", r"\1ondemand\2", text)
+    if new != text and not re.search(r"(?mi)^[ \t]*pm\.process_idle_timeout[ \t]*=", new):
+        new = re.sub(r"(?mi)^([ \t]*pm[ \t]*=[ \t]*ondemand)(\r?)$", r"\1\2\npm.process_idle_timeout = 30s\2", new, count=1)
+    if new != text:
+        save(path, new, "PHP-FPM, memoria para desarrollo: sin procesos esperando (pm = ondemand)")
+# MariaDB: en [mysqld] (y sus otros nombres), las caches con un valor mas alto se comentan y las que
+# falten se ponen detras de [mysqld]. Un valor mas bajo puesto a mano se respeta
+def mem_size(v):
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([kmgt]?)b?", v.strip().strip("\"\x27").lower())
+    return float(m.group(1)) * 1024 ** " kmgt".index(m.group(2) or " ") if m else None
+path = os.path.join(base, "etc/my.cnf")
+mariadb = own(os.path.join(base, "etc/lvm-stack")) or own(os.path.join(base, "etc/pvm-stack")) \
+    or any(os.path.exists(os.path.join(base, d, "aria_chk")) for d in ("bin", "mysql/bin", "sbin"))
+want = [(k.strip(), v.strip()) for k, v in MEM_MARIADB if mariadb or not k.strip().startswith("aria")]
+if want and own(path):
+    text = read(path)
+    nl = "\r\n" if "\r\n" in text else "\n"
+    rx = {}
+    for k, v in want:
+        # (key_buffer, como lo trae XAMPP, es el mismo: MariaDB acepta el principio del nombre)
+        name = "[-_]".join(re.escape(p) for p in k.split("_"))
+        name = name[:-len("[-_]size")] + "(?:[-_]size)?" if name.endswith("[-_]size") else name
+        rx[k] = re.compile(r"(?i)(?:loose[-_])?%s\s*=\s*([^#;\r\n]*)(?:[#;].*)?" % name)
+    section, has, out_lines = None, set(), []
+    for line in text.splitlines(True):
+        s = line.strip()
+        m = re.match(r"\[([^\]]+)\]", s)
+        if m:
+            section = m.group(1).strip().lower()
+        elif section in ("mysqld", "mariadb", "mariadbd", "server"):
+            for k, v in want:
+                o = rx[k].fullmatch(s)
+                if o:
+                    cur, lim = mem_size(o.group(1)), mem_size(v)
+                    if cur is not None and cur <= lim:
+                        has.add(k)
+                    else:
+                        line = MEM_OFF + line
+        out_lines.append(line)
+    new = "".join(out_lines)
+    add = ["%s = %s" % (k, v) for k, v in want if k not in has]
+    if add:
+        head = [l for l in os.environ.get("LVM_MEMORIA_MARIADB", "").split("\n") if l.lstrip().startswith("#")]
+        add = nl.join(head + add) + nl
+        m = re.search(r"(?m)^[ \t]*\[mysqld\][ \t]*\r?(\n|$)", new)
+        if m:
+            start = new[:m.end()]
+            new = start + ("" if start.endswith("\n") else nl) + add + new[m.end():]
+        else:
+            new = new + ("" if new.endswith("\n") or not new else nl) + nl + "[mysqld]" + nl + add
+    if new != text:
+        save(path, new, "MariaDB, memoria para desarrollo: caches de MyISAM y Aria pequeñas (al reiniciar la version)")

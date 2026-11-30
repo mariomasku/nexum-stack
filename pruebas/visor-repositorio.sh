@@ -54,7 +54,8 @@ print("SINORIGEN=%s" % (f(os.path.dirname(d)),))
 exec(re.search(r"(?ms)^VISOR_BUTTONS = .*?\n(?=\S)", text).group(0), g)
 code = re.search(r"(?ms)^def buttons_conf\(.*?\n(?=\S)", text).group(0)
 g.update({"_buttons_sim": {}, "BUTTONS_FILE": os.path.join(w, "botones-visor"), "BUTTON_STYLES": [("nombre", "")],
-          "BUTTON_SIZES": {"icono": 44}, "BUTTON_SIZE_MIN": 32, "BUTTON_SIZE_MAX": 128})
+          "BUTTON_SIZES": {"icono": 44}, "BUTTON_SIZE_MIN": 32, "BUTTON_SIZE_MAX": 128, "TOP_VISOR_SIDE": 56,
+          "TOP_VISOR_MAX": 80})
 exec(code, g)
 open(g["BUTTONS_FILE"], "w").write(json.dumps({"order": ["log", "web", "vscode", "pma"], "hidden": []}))
 order = g["buttons_conf"]()["order"]
@@ -66,5 +67,5 @@ check "otro servidor (GitLab, con puerto): su web" 'grep -q "^GITLAB=(.https://g
 check "una ruta local, file://, con .. o con caracteres raros: sin botón" 'grep -qx "LOCAL=None" "$W/o" && grep -qx "FILE=None" "$W/o" && grep -qx "PUNTOS=None" "$W/o" && grep -qx "RARO=None" "$W/o"'
 check "un worktree (.git es un fichero gitdir:)" 'grep -q "^WORKTREE=(.https://github.com/ana/arbol.," "$W/o"'
 check "sin git o sin remote origin (aunque tenga otro): sin botón" 'grep -qx "SINGIT=None" "$W/o" && grep -qx "SINORIGEN=None" "$W/o"'
-check "con el orden guardado de antes, el botón nuevo sale detrás de VS Code (y lo tuyo sigue en su orden)" 'grep -qx "ORDEN=log,actualizar,imagenes,web,vscode,repo,pma,panel,docker,compartir,unlink,correo,terminal" "$W/o"'
+check "con el orden guardado de antes, los botones nuevos salen detrás del que les precede: Repositorio tras VS Code y FileZilla tras él (y lo tuyo sigue en su orden)" 'grep -qx "ORDEN=log,actualizar,imagenes,web,vscode,repo,filezilla,pma,panel,docker,compartir,unlink,correo,terminal" "$W/o"'
 exit $fail

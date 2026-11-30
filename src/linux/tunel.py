@@ -215,6 +215,10 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         self.send_page(401, page("Web en pruebas", body))
 
     def handle_any(self):
+        # Solo rutas (/...): una peticion con la direccion entera (GET http://otro/wp-admin) se
+        # saltaria la lista de bloqueados, que mira la ruta
+        if not self.path.startswith("/"):
+            return self.send_page(400, page("Petición no válida", ""))
         if not self.logged_in():
             return self.login()
         why = blocked(self.path)

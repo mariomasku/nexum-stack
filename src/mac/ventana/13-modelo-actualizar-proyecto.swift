@@ -49,6 +49,22 @@ extension AppModel {
         upShown = true
     }
 
+    /// Solo el código de producción en una carpeta, ya elegido (después de Replicar): el mismo camino que «Actualizar
+    /// código…» (upAsk, con la pregunta del git pull), sin pasar por su diálogo
+    func upCodeOnlyAsk(_ folder: String, _ code: String, _ mode: String) {
+        upCodeOnly = true
+        upFolder = folder
+        upSql = ""
+        upCode = code
+        upMode = mode
+        upDb = ""
+        upNoDb = false
+        upCreateDb = false
+        upDbGone = ""
+        upDbKnown = false
+        upAsk()
+    }
+
     /// Fichero o carpeta elegidos o arrastrados (ruta vacía: quitarlo). Lo que no vale se dice en su zona
     func upSet(code: Bool, _ path: String) {
         var isDir: ObjCBool = false
@@ -100,9 +116,10 @@ extension AppModel {
         runQuick(["gui-proyecto-git", folder]) { _, out in
             let f = parseLines(out).first(where: { $0.first == "G" && $0.count >= 6 })
             guard !code.isEmpty, let g = f, g[1] == "1" else {
-                let c = confirmCopy("¿Actualizar \(folder)?", "", "Actualizar", steps: what)
+                // (con un volcado, la casilla de cargarlo como root)
+                let c = confirmCopy("¿Actualizar \(folder)?", "", "Actualizar", steps: what, rootCheck: !sql.isEmpty)
                 if c.ok {
-                    self.upStart(folder, sql, db, code, mode, pull: false, copy: c.copy, create: making)
+                    self.upStart(folder, sql, db, code, mode, pull: false, copy: c.copy, create: making, root: c.root)
                 }
                 return
             }
@@ -120,26 +137,30 @@ extension AppModel {
             let steps = dialogSteps(what)
             let note = dialogLabel(text.joined(separator: "\n\n"), color: .secondaryLabelColor, align: .left)
             let cc = copyCheckViews()
-            alert.accessoryView = dialogStack([steps, note, cc.box, cc.note])
+            let rc = rootCheckViews()
+            let parts: [NSView] = sql.isEmpty ? [steps, note, cc.box, cc.note] : [steps, note, cc.box, cc.note, rc.box, rc.note]
+            alert.accessoryView = dialogStack(parts)
             if canPull { alert.addButton(withTitle: "Hacer pull y copiar") }
             alert.addButton(withTitle: "Copiar sin pull")
             alert.addButton(withTitle: "Cancelar")
             let resp = withExtendedLifetime(cc.validator) { alert.runModal() }
             let copy = cc.box.state == .on
+            let root: Bool = !sql.isEmpty && rc.box.state == .on
             if canPull && resp == .alertFirstButtonReturn {
-                self.upStart(folder, sql, db, code, mode, pull: true, copy: copy, create: making)
+                self.upStart(folder, sql, db, code, mode, pull: true, copy: copy, create: making, root: root)
             } else if resp == (canPull ? .alertSecondButtonReturn : .alertFirstButtonReturn) {
-                self.upStart(folder, sql, db, code, mode, pull: false, copy: copy, create: making)
+                self.upStart(folder, sql, db, code, mode, pull: false, copy: copy, create: making, root: root)
             }
         }
     }
 
     /// create: el proyecto no tiene BBDD y se crea (--crear-base)
+    /// root: el volcado, como root (--como-root; sin él, con el usuario de su BBDD)
     func upStart(_ folder: String, _ sql: String, _ db: String, _ code: String, _ mode: String, pull: Bool, copy: Bool,
-                 create: Bool = false) {
+                 create: Bool = false, root: Bool = false) {
         var args = ["actualizar-proyecto", folder] + (copy ? ["--copia"] : []) + (create ? ["--crear-base"] : [])
         if !code.isEmpty { args += ["--codigo", code, "--modo", mode] + (pull ? ["--pull"] : []) }
-        if !sql.isEmpty { args += ["--bd", sql] }
+        if !sql.isEmpty { args += ["--bd", sql] + (root ? ["--como-root"] : []) }
         // (también solo con el código: al volver a cargarlo, su configuración vuelve a esta BBDD)
         if !db.isEmpty { args += ["--base", db] }
         let go = {
@@ -893,7 +914,8 @@ extension AppModel {
         guard alert.runStyled() == .alertFirstButtonReturn else { return }
         let chosen = targets[group.buttons.firstIndex(where: { $0.state == .on }) ?? 0]
         let dst = chosen.folder
-        var args = ["copiar-bd", db, folder, dst]
+        // (tu propia BBDD local, de confianza: como root, como hasta ahora)
+        var args = ["copiar-bd", db, folder, dst, "--como-root"]
         var notes = ["De XAMPP-\(folder) (PHP \(src.php)) a XAMPP-\(dst) (PHP \(chosen.php)), con el mismo nombre. La de XAMPP-\(folder) no se toca."]
         if dst != data?.active {
             notes.append("XAMPP-\(dst) no es la activa: su MariaDB se arranca solo para la copia (pide la contraseña de administrador).")
@@ -1023,20 +1045,100 @@ extension AppModel {
             pop.action = #selector(DialogValidator.changed(_:))
         }
         field.delegate = fieldAct
+        // Opcional, como en Linux: una copia de producción más nueva (se carga esa en lugar de copiar la de «Desde») y
+        // el código de producción para la carpeta (al acabar, como en Actualizar proyecto, con la pregunta del git pull)
+        var sqlPath: String = "", codePath: String = ""
+        let sqlShown = dialogLabel("Ninguna: se copia la de «Desde»", color: .secondaryLabelColor, align: .left)
+        let codeShown = dialogLabel("Ninguno", color: .secondaryLabelColor, align: .left)
+        func pickPath(code: Bool, folder: Bool) -> String? {
+            let panel = NSOpenPanel()
+            panel.title = code ? "Código de producción" : "BBDD de producción más nueva"
+            panel.prompt = "Elegir"
+            panel.canChooseFiles = !folder
+            panel.canChooseDirectories = folder
+            panel.allowsMultipleSelection = false
+            panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            guard panel.runModal() == .OK, let url = panel.url else { return nil }
+            return url.path
+        }
+        func setSql(_ path: String) {
+            let low: String = path.lowercased()
+            var isDir: ObjCBool = false
+            let exists: Bool = FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
+            let ok: Bool = path.isEmpty || (exists && !isDir.boolValue && [".sql", ".gz", ".zip"].contains(where: { low.hasSuffix($0) }))
+            sqlPath = ok ? path : ""
+            sqlShown.stringValue = ok ? (path.isEmpty ? "Ninguna: se copia la de «Desde»" : path) : "Tiene que ser .sql, .gz o .zip"
+            sqlShown.textColor = ok ? .secondaryLabelColor : .systemRed
+        }
+        func setCode(_ path: String) {
+            let low: String = path.lowercased()
+            var isDir: ObjCBool = false
+            let exists: Bool = FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
+            let archive: Bool = [".zip", ".tar", ".tgz", ".tar.gz", ".tar.bz2", ".tar.xz"].contains(where: { low.hasSuffix($0) })
+            let ok: Bool = path.isEmpty || (exists && (isDir.boolValue || archive))
+            codePath = ok ? path : ""
+            codeShown.stringValue = ok ? (path.isEmpty ? "Ninguno" : path) : "Tiene que ser un .zip, un .tar.gz o una carpeta"
+            codeShown.textColor = ok ? .secondaryLabelColor : .systemRed
+        }
+        let sqlPickAct = DialogValidator(), sqlClearAct = DialogValidator()
+        let codeFileAct = DialogValidator(), codeDirAct = DialogValidator(), codeClearAct = DialogValidator(), fAct = DialogValidator()
+        sqlPickAct.update = { if let path = pickPath(code: false, folder: false) { setSql(path) } }
+        sqlClearAct.update = { setSql("") }
+        codeFileAct.update = { if let path = pickPath(code: true, folder: false) { setCode(path) } }
+        codeDirAct.update = { if let path = pickPath(code: true, folder: true) { setCode(path) } }
+        codeClearAct.update = { setCode("") }
+        let sel = #selector(DialogValidator.changed(_:))
+        let sqlPick = NSButton(title: "Elegir fichero…", target: sqlPickAct, action: sel)
+        let sqlClear = NSButton(title: "Quitar", target: sqlClearAct, action: sel)
+        let codeFile = NSButton(title: "Elegir fichero…", target: codeFileAct, action: sel)
+        let codeDir = NSButton(title: "Elegir carpeta…", target: codeDirAct, action: sel)
+        let codeClear = NSButton(title: "Quitar", target: codeClearAct, action: sel)
+        let modeGroup = RadioGroup()
+        let merge = NSButton(radioButtonWithTitle: "Fusionar: copia lo que trae y deja lo demás de la carpeta",
+                             target: modeGroup, action: #selector(RadioGroup.pick(_:)))
+        let over = NSButton(radioButtonWithTitle: "Sobrescribir: además borra lo que no traiga",
+                            target: modeGroup, action: #selector(RadioGroup.pick(_:)))
+        modeGroup.buttons = [merge, over]
+        merge.state = .on
+        over.state = .off
+        func buttonsRow(_ buttons: [NSButton]) -> NSView {
+            let row = NSStackView(views: buttons)
+            row.orientation = .horizontal
+            row.spacing = 8
+            return row
+        }
+        // (el código va a una carpeta: sin carpeta, nada)
+        func updateCode() {
+            let on: Bool = fPop.indexOfSelectedItem >= 1
+            for b in [codeFile, codeDir, codeClear, merge, over] { b.isEnabled = on }
+            // (sin carpeta no hay código: que no se quede su ruta a la vista)
+            if !on { setCode("") }
+        }
+        fAct.update = { updateCode() }
+        fPop.target = fAct
+        fPop.action = sel
+        pAct.update = { onProject(); updateCode() }
         // (el de la fila desde la que se pide o, si no, el cargado)
         if let x = project ?? loadedEntry(), let n = list.firstIndex(where: { $0.name == x.name }) { pPop.selectItem(at: n) } else { pPop.selectItem(at: 0) }
         onProject()
+        updateCode()
         let views: [NSView] = [
             dialogLabel("Se copia su BBDD a otra versión, con el nombre y la carpeta que elijas, y Cargar proyecto ya lo monta con ella. La de origen no se toca.", color: .secondaryLabelColor),
             line("Proyecto", pPop), line("Desde", sPop), line("A la versión", tPop),
             line("Nombre de la BBDD", field), line("", hint), line("Carpeta", fPop),
             line("", dialogLabel("La carpeta con la que se carga en esa versión.", color: .secondaryLabelColor, align: .left)),
+            line("BBDD más nueva", buttonsRow([sqlPick, sqlClear])), line("", sqlShown),
+            line("", dialogLabel("BBDD de producción más nueva (opcional). Si eliges una, se carga esa en la versión de destino en lugar de copiar la BBDD de «Desde» (que da el nombre y no se toca).", color: .secondaryLabelColor, align: .left)),
+            line("Código", buttonsRow([codeFile, codeDir, codeClear])), line("", codeShown),
+            line("", merge), line("", over),
+            line("", dialogLabel("Código de producción (opcional). Al acabar de replicar se pasa a la carpeta elegida, como en Actualizar proyecto (si es un repositorio, te pregunta si hacer git pull antes).", color: .secondaryLabelColor, align: .left)),
         ]
         alert.accessoryView = dialogStack(views, spacing: 10)
         alert.window.initialFirstResponder = field
         let resp = alert.runStyled()
         // (los objetos de las acciones viven hasta aquí)
-        withExtendedLifetime([pAct, sAct, tAct, fieldAct]) {}
+        withExtendedLifetime([pAct, sAct, tAct, fieldAct, sqlPickAct, sqlClearAct, codeFileAct, codeDirAct, codeClearAct, fAct]) {}
+        withExtendedLifetime(modeGroup) {}
         guard resp == .alertFirstButtonReturn, let s = source(), let t = target() else { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, cleanDbName(name) == name else { return }
@@ -1044,8 +1146,26 @@ extension AppModel {
         let dst = t.folder
         let fi = fPop.indexOfSelectedItem
         let folder = fi >= 1 && fi <= folders.count ? folders[fi - 1] : ""
+        let sql: String = sqlPath
+        let code: String = folder.isEmpty ? "" : codePath
+        let mode: String = over.state == .on ? "sobrescribir" : "fusionar"
+        // (tu propia BBDD local, de confianza: como root, como hasta ahora; un volcado de fuera, con el usuario de su
+        // BBDD salvo que se marque «Cargar como root»)
         var args = ["copiar-bd", db, src.folder, dst, "--como", name, "--carpeta", folder.isEmpty ? "-" : folder]
-        var notes = ["\(db) de XAMPP-\(src.folder) (PHP \(src.php)) se copia a XAMPP-\(dst) (PHP \(t.php)) como \(name), vinculada a \(folder.isEmpty ? "ninguna carpeta" : folder)."]
+        args += sql.isEmpty ? ["--como-root"] : ["--desde-fichero", sql]
+        let linked: String = folder.isEmpty ? "ninguna carpeta" : folder
+        var notes: [String] = []
+        if sql.isEmpty {
+            notes.append("\(db) de XAMPP-\(src.folder) (PHP \(src.php)) se copia a XAMPP-\(dst) (PHP \(t.php)) como \(name), vinculada a \(linked).")
+        } else {
+            let file: String = (sql as NSString).lastPathComponent
+            notes.append("Se carga «\(file)» en XAMPP-\(dst) (PHP \(t.php)) como \(name), vinculada a \(linked). La BBDD \(db) de XAMPP-\(src.folder) no se toca.")
+        }
+        if !code.isEmpty {
+            let base: String = (code as NSString).lastPathComponent
+            notes.append(mode == "fusionar" ? "Después, se fusiona «\(base)» con \(HTDOCS)/\(folder)."
+                         : "Después, se sobrescribe \(HTDOCS)/\(folder) con «\(base)»: se borra lo que no traiga.")
+        }
         if dst != d.active {
             notes.append("XAMPP-\(dst) no es la activa: su MariaDB se arranca solo para la copia (pide la contraseña de administrador).")
         }
@@ -1055,13 +1175,25 @@ extension AppModel {
             args.append("--sustituir")
         }
         if replace {
-            let c = confirmCopy("¿Replicar en XAMPP-\(dst)?", "", "Sustituir y replicar", destructive: true, steps: notes)
+            let c = confirmCopy("¿Replicar en XAMPP-\(dst)?", "", "Sustituir y replicar", destructive: true, steps: notes,
+                                rootCheck: !sql.isEmpty)
             if !c.ok { return }
             if c.copy { args.append("--copia") }
+            if c.root { args.append("--como-root") }
+        } else if !sql.isEmpty {
+            // (con un volcado y sin sustituir: sin la casilla de la copia, con la de cargar como root)
+            let r = runDialog(title: "¿Replicar en XAMPP-\(dst)?", text: withTaskNote(""), okLabel: "Replicar en XAMPP-\(dst)",
+                              steps: notes, rootCheck: true)
+            if !r.ok { return }
+            if r.root { args.append("--como-root") }
         } else {
             guard confirm("¿Replicar en XAMPP-\(dst)?", "", "Replicar en XAMPP-\(dst)", steps: notes) else { return }
         }
-        runTask("Replicando en XAMPP-\(dst)", args, doneText: "\(db) replicada en XAMPP-\(dst) como \(name)", autoClose: true)
+        // (y el código, si se ha dado: como en Actualizar proyecto, solo con el código y la pregunta del git pull)
+        runTask("Replicando en XAMPP-\(dst)", args, doneText: "\(db) replicada en XAMPP-\(dst) como \(name)", autoClose: true) { ok, _, _ in
+            guard ok && !code.isEmpty else { return }
+            DispatchQueue.main.async { self.upCodeOnlyAsk(folder, code, mode) }
+        }
     }
 
     func downloadDb(_ db: String, _ folder: String) {

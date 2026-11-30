@@ -394,9 +394,11 @@ struct TintIcon: View {
 /// Los nombres que se acortan en un botón cuadrado si el entero no cabe debajo de su icono (SQUARE_SHORT_NAMES)
 let SQUARE_SHORT_NAMES: [String: String] = ["phpMyAdmin": "PMA", "Imágenes de producción": "Imágenes"]
 
-/// El nombre de un botón cuadrado: entero si cabe en avail puntos con esa letra y, si no, su forma corta, si tiene
-func squareName(_ name: String, _ avail: CGFloat, _ fontSize: CGFloat) -> String {
+/// El nombre de un botón cuadrado: entero si cabe en avail puntos con esa letra (y, con maxChars, en esas letras,
+/// como en Linux) y, si no, su forma corta, si tiene
+func squareName(_ name: String, _ avail: CGFloat, _ fontSize: CGFloat, _ maxChars: Int = 0) -> String {
     guard let short = SQUARE_SHORT_NAMES[name] else { return name }
+    if maxChars > 0 && name.count > maxChars { return short }
     let w = (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: fontSize)]).width
     return w > avail ? short : name
 }

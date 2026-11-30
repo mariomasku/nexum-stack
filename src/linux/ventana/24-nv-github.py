@@ -224,7 +224,8 @@ class NvGithub:
         if p["running"]:
             add("view-refresh-symbolic", None, "Volver a compilar y arrancar" if p["mode"] == "compilado" else "Reiniciar su servidor",
                 lambda: self.nv_node_start(p, p["mode"]))
-            add(logo("globo", 18), "Abrir web", "Abrir %s" % p["url"], lambda: self.open_uri(p["url"]), task=False)
+            add(logo("globo", 18), "Abrir web", "Abrir %s" % p["url"],
+                lambda: web_url_ok(p["url"]) and self.open_uri(p["url"]), task=False)
         else:
             add("media-playback-start-symbolic", "Arrancar", "En desarrollo: los cambios se ven al momento",
                 lambda: self.nv_node_start(p, "desarrollo"))
@@ -1076,11 +1077,12 @@ class NvGithub:
                                "%s: %s" % (name, tip) if tip and not tip.startswith(name) else tip or name)
         elif conf.get("compacto"):
             # (el visor de arriba: pequeños, siempre del mismo lado, con el nombre en letra pequeña; ⋮, solo el icono)
+            top_icon, chars = top_visor_sizes(side)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
-            box.pack_start(button_icon(spec, TOP_VISOR_ICON + (4 if conf.get("sin_nombre") else 0)), False, False, 0)
+            box.pack_start(button_icon(spec, top_icon + (4 if conf.get("sin_nombre") else 0)), False, False, 0)
             if name != "Más" and not conf.get("sin_nombre"):
-                box.pack_start(label(square_name(name, TOP_VISOR_SIDE - 6, 9, "nv-visor-nombre"), "nv-visor-nombre", xalign=0.5,
-                                     ellipsize=3, max_width_chars=9), False, False, 0)
+                box.pack_start(label(square_name(name, side - 6, chars, "nv-visor-nombre"), "nv-visor-nombre", xalign=0.5,
+                                     ellipsize=3, max_width_chars=chars), False, False, 0)
                 if not b.get_tooltip_text():
                     b.set_tooltip_text(name)
             b.add(box)
@@ -1099,52 +1101,21 @@ class NvGithub:
         b.show_all()
 
     def nv_buttons_dialog(self):
-        """Personalizar los botones del visor: cuáles se ven, en qué orden y cómo."""
+        """Personalizar los botones del visor: cuáles se ven, en qué orden y cómo. El orden, arrastrándolos en la
+        vista previa; al pulsar uno, se oculta o se vuelve a ver (los ocultos, apagados)."""
         conf = buttons_conf()
-        names = dict((k, (n, visor_spec(k))) for k, n, _i in VISOR_BUTTONS)
+        up = getattr(self, "visor_mode", None) == "arriba"
         dlg = Gtk.Dialog(title="Botones del proyecto", transient_for=self.win, modal=True, use_header_bar=True)
-        # (en horizontal: la lista a la izquierda y el estilo, el tamaño y la vista previa a la derecha, para
-        # que quepa en la altura de un portátil)
-        dlg.set_default_size(900, -1)
+        dlg.set_default_size(760, -1)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
         box.pack_start(label("Botones del visor del proyecto", "nv-titulo"), False, False, 0)
-        box.pack_start(label("Los que se ven y en qué orden (el del proyecto cargado y el de Docker). ⋮, el último, y los "
-                             "propios de Docker (Versiones de PHP, Arrancar o Parar) se ven siempre. Unlink es solo del "
-                             "proyecto cargado, y Correo y Terminal, del visor de arriba. «Icono y nombre en horizontal», "
-                             "solo en el visor clásico: en el de arriba van siempre cuadrados.",
-                             "nv-tenue", wrap=True, max_width_chars=110), False, False, 0)
-        cols = Gtk.Box(spacing=26)
-        box.pack_start(cols, True, True, 0)
-        lb = css(Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START), "caja")
-        lb.set_size_request(320, -1)
-        cols.pack_start(lb, False, False, 0)
+        box.pack_start(label("Para el proyecto cargado y el de Docker. ⋮, el último, y los propios de Docker (Versiones de "
+                             "PHP, Arrancar o Parar) se ven siempre. Unlink es solo del proyecto cargado, y Correo y "
+                             "Terminal, del visor de arriba. «Icono y nombre en horizontal», solo en el visor clásico: en "
+                             "el de arriba van siempre cuadrados.",
+                             "nv-tenue", wrap=True, max_width_chars=100), False, False, 0)
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        cols.pack_start(side, True, True, 0)
-
-        def fill():
-            for row in lb.get_children():
-                lb.remove(row)
-            for n, key in enumerate(conf["order"]):
-                name, spec = names[key]
-                row = ActionRow(name)
-                row.prefix.foreach(row.prefix.remove)
-                chk = Gtk.CheckButton(active=key not in conf["hidden"], tooltip_text="Verlo en el visor")
-                chk.connect("toggled", lambda w, k=key: (conf["hidden"].discard(k) if w.get_active() else conf["hidden"].add(k),
-                                                         show_preview()))
-                row.add_prefix(chk)
-                row.add_prefix(button_icon(spec, 18))
-                for icon_name, step, tip in (("go-up-symbolic", -1, "Antes"), ("go-down-symbolic", 1, "Después")):
-                    b = nv_button(icon_name, None, tip, lambda *_, i=n, d=step: move(i, d), flat=True)
-                    b.set_sensitive(0 <= n + step < len(conf["order"]))
-                    row.add_suffix(b)
-                lb.add(row)
-            lb.show_all()
-
-        def move(i, d):
-            o = conf["order"]
-            o[i], o[i + d] = o[i + d], o[i]
-            fill()
-        fill()
+        box.pack_start(side, False, False, 0)
         grid = Gtk.Grid(column_spacing=12, row_spacing=10)
         grid.attach(label("Estilo", valign=Gtk.Align.CENTER), 0, 0, 1, 1)
         combo = Gtk.ComboBoxText(hexpand=True)
@@ -1152,44 +1123,132 @@ class NvGithub:
             combo.append(key, text)
         combo.set_active_id(conf["style"])
         grid.attach(combo, 1, 0, 2, 1)
-        grid.attach(label("Tamaño", valign=Gtk.Align.CENTER), 0, 1, 1, 1)
+        # (el tamaño del visor de arriba, aparte: de su tamaño de siempre a un poco más grande)
+        top_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, TOP_VISOR_SIDE, TOP_VISOR_MAX, 4)
+        top_scale.set_draw_value(False)
+        top_scale.set_hexpand(True)
+        top_scale.set_value(conf["arriba"])
+        top_lbl = label("", "nv-mono", "nv-tenue", width_chars=9)
         scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, BUTTON_SIZE_MIN, BUTTON_SIZE_MAX, 4)
         scale.set_draw_value(False)
         scale.set_hexpand(True)
         scale.set_value(conf["size"])
-        grid.attach(scale, 1, 1, 1, 1)
         size_lbl = label("", "nv-mono", "nv-tenue", width_chars=9)
-        grid.attach(size_lbl, 2, 1, 1, 1)
+        # (con el visor arriba, el otro tamaño es el de los botones de Docker y de los demás proyectos)
+        sizes = [("Tamaño arriba", top_scale, top_lbl), ("Tamaño en Proyectos\ny Docker", scale, size_lbl)] if up \
+            else [("Tamaño", scale, size_lbl)]
+        for n, (text, sc, lbl) in enumerate(sizes, 1):
+            grid.attach(label(text, valign=Gtk.Align.CENTER), 0, n, 1, 1)
+            grid.attach(sc, 1, n, 1, 1)
+            grid.attach(lbl, 2, n, 1, 1)
         side.pack_start(grid, False, False, 0)
-        # Vista previa: los botones que se ven, como quedarán (con ⋮, el último)
-        side.pack_start(label("Así quedan", "nv-chico", "nv-tenue"), False, False, 0)
+        # Vista previa: todos los botones, como quedarán en el visor %s (con ⋮, el último). Se ordenan arrastrándolos
+        side.pack_start(label("Así quedan%s. Arrastra un botón para cambiarlo de sitio; púlsalo para ocultarlo o volver "
+                              "a verlo (los ocultos, apagados)." % (" arriba" if up else ""),
+                              "nv-chico", "nv-tenue", wrap=True, max_width_chars=100), False, False, 0)
         # (en varias filas si no caben: se ven todos, del tamaño que tendrán)
         preview = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8,
-                              max_children_per_line=12, homogeneous=False, margin=4)
+                              max_children_per_line=14, homogeneous=False, margin=4)
+        if up:
+            css(preview, "nv-visor-arriba")
         side.pack_start(preview, False, False, 0)
+        # (drop, a mano en las pruebas: el arrastre de verdad necesita el ratón)
+        preview.nv_drop = lambda *a: drop(*a)
         touched = {"size": False}
+        target = [Gtk.TargetEntry.new("nexum/boton-visor", Gtk.TargetFlags.SAME_APP, 0)]
+
+        def drop(key, onto, after):
+            """Pone key delante (o detrás) de onto; onto None: al final, delante de ⋮."""
+            o = conf["order"]
+            if key == onto or key not in o:
+                return
+            o.remove(key)
+            o.insert(len(o) if onto is None else o.index(onto) + (1 if after else 0), key)
+            GLib.idle_add(lambda: (show_preview(), False)[1])
+
+        def toggle(key):
+            (conf["hidden"].discard if key in conf["hidden"] else conf["hidden"].add)(key)
+            GLib.idle_add(lambda: (show_preview(), False)[1])
+
+        def mark(w, cls):
+            ctx = w.get_style_context()
+            for c in ("nv-soltar-antes", "nv-soltar-despues"):
+                ctx.remove_class(c) if c != cls else ctx.add_class(c)
+
+        def drag_icon(w, ctx):
+            """Al arrastrar, el propio botón bajo el ratón (y apagado en su sitio mientras tanto)."""
+            a = w.get_allocation()
+            pix = Gdk.pixbuf_get_from_window(w.get_window(), a.x, a.y, a.width, a.height) if w.get_window() else None
+            if pix is not None:
+                Gtk.drag_set_icon_pixbuf(ctx, pix, a.width // 2, a.height // 2)
+            w.set_opacity(0.3)
+
+        def make_drop(b, key, after_all=False):
+            b.drag_dest_set(Gtk.DestDefaults.MOTION | Gtk.DestDefaults.DROP, target, Gdk.DragAction.MOVE)
+            b.drag_dest_set_track_motion(True)
+            b.connect("drag-motion", lambda w, _c, x, _y, _t: mark(w, "nv-soltar-antes" if not after_all
+                                                                   and x < w.get_allocated_width() // 2 else
+                                                                   "nv-soltar-despues") or False)
+            b.connect("drag-leave", lambda w, *_: mark(w, None))
+            b.connect("drag-data-received", lambda w, _c, x, _y, data, *_: drop(
+                (data.get_data() or b"").decode("utf-8", "replace"), None if after_all else key,
+                x >= w.get_allocated_width() // 2))
 
         def show_preview(*_):
             conf["style"] = combo.get_active_id() or "nombre"
             conf["size"] = int(scale.get_value())
+            conf["arriba"] = int(top_scale.get_value())
             square = conf["style"] != "nombre"
             scale.set_sensitive(square)
-            side = max(conf["size"], BUTTON_SIZE_NAMED) if conf["style"] == "grande" else conf["size"]
-            size_lbl.set_label("%d×%d px" % (side, side) if square else "—")
+            side_px = max(conf["size"], BUTTON_SIZE_NAMED) if conf["style"] == "grande" else conf["size"]
+            size_lbl.set_label("%d×%d px" % (side_px, side_px) if square else "—")
+            top_lbl.set_label("%d×%d px" % (conf["arriba"], conf["arriba"]))
             preview.foreach(preview.remove)
+            look = dict(conf, style="grande", size=conf["arriba"], compacto=True,
+                        sin_nombre=conf["style"] == "icono") if up else dict(conf)
+            # (en la vista previa salen todos, también los ocultos: apagados, para poder volver a verlos)
+            look["hidden"] = set()
             btns = {}
             for key, name, _spec in VISOR_BUTTONS:
                 btns[key] = nv_button(button_icon(visor_spec(key), 18), name, None, None, "nv-proyecto-btn")
-            fixed = [(self.nv_menu_button(None, "view-more-symbolic", []), ("icono", "view-more-symbolic"), "Más")]
+            more = self.nv_menu_button(None, "view-more-symbolic", [])
+            fixed = [(more, ("icono", "view-more-symbolic"), "Más")]
             row = Gtk.Box()
-            self.nv_place_buttons(row, btns, fixed, conf)
-            for b in row.get_children() + [b for b, _spec, _name in fixed]:
+            self.nv_place_buttons(row, btns, fixed, look)
+            names = dict((k, n) for k, n, _i in VISOR_BUTTONS)
+            for key in conf["order"]:
+                b = btns[key]
                 if b.get_parent():
                     b.get_parent().remove(b)
-                b.set_can_focus(False)
-                # (cada uno de su tamaño, sin estirarse al ancho de la columna)
-                b.set_halign(Gtk.Align.START)
+                hidden = key in conf["hidden"]
+                b.set_opacity(0.35 if hidden else 1)
+                b.set_tooltip_text("%s (oculto): púlsalo para verlo; arrástralo para cambiarlo de sitio" % names[key]
+                                   if hidden else
+                                   "%s: arrástralo para cambiarlo de sitio; púlsalo para ocultarlo" % names[key])
+                b.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, target, Gdk.DragAction.MOVE)
+                b.connect("drag-begin", drag_icon)
+                b.connect("drag-end", lambda w, _c, k=key: w.set_opacity(0.35 if k in conf["hidden"] else 1))
+                b.connect("drag-data-get", lambda _w, _c, data, *_a, k=key: data.set(data.get_target(), 8,
+                                                                                     k.encode("utf-8")))
+                make_drop(b, key)
+                b.connect("clicked", lambda _w, k=key: toggle(k))
+                if up:
+                    b.get_style_context().add_class("nv-visor-btn")
                 preview.add(b)
+            # ⋮, siempre el último: soltar encima de él lleva al final
+            if more.get_parent():
+                more.get_parent().remove(more)
+            more.set_sensitive(True)
+            more.set_tooltip_text("Siempre el último: suelta aquí un botón para llevarlo al final")
+            make_drop(more, None, after_all=True)
+            if up:
+                more.get_style_context().add_class("nv-visor-btn")
+            preview.add(more)
+            for child in preview.get_children():
+                child.set_can_focus(False)
+                # (cada uno de su tamaño, sin estirarse al ancho de la columna)
+                child.get_child().set_halign(Gtk.Align.START)
+                child.get_child().set_can_focus(False)
             preview.show_all()
 
         def style_changed(*_):
@@ -1202,18 +1261,15 @@ class NvGithub:
             show_preview()
         combo.connect("changed", style_changed)
         scale.connect("value-changed", size_changed)
-        refill = fill
-
-        def fill():
-            refill()
-            show_preview()
+        top_scale.connect("value-changed", show_preview)
         show_preview()
 
         def reset(*_):
             conf.update(order=[k for k, _n, _i in VISOR_BUTTONS], hidden=set())
             touched["size"] = False
+            top_scale.set_value(TOP_VISOR_SIDE)
             combo.set_active_id("nombre")
-            fill()
+            show_preview()
         rb = css(Gtk.Button(label="Como al principio", halign=Gtk.Align.START,
                             tooltip_text="Volver a los botones de siempre"), "flat")
         rb.connect("clicked", reset)
@@ -1226,6 +1282,7 @@ class NvGithub:
         resp = run_dialog(dlg)
         conf["style"] = combo.get_active_id() or "nombre"
         conf["size"] = int(scale.get_value())
+        conf["arriba"] = int(top_scale.get_value())
         dlg.destroy()
         if resp != Gtk.ResponseType.ACCEPT:
             return
@@ -1236,6 +1293,168 @@ class NvGithub:
             return
         self.nv_tunnel_refresh()
         self.toast("Botones del proyecto guardados")
+
+    # ------------------------------------------------------------------ FileZilla
+    def nv_filezilla_button(self, name, folder):
+        """FileZilla, en el visor: abre FileZilla con el sitio de este proyecto (y su carpeta a la izquierda). Sin
+        sitio elegido, lo pregunta antes; sin FileZilla, dice cómo instalarlo."""
+        site = filezilla_links().get(name)
+        tip = ("Abrir FileZilla con el sitio «%s»" % site[2:].replace("\\/", "/") if site else
+               "Elegir el sitio de FileZilla de este proyecto y abrirlo")
+        b = nv_button(logo("filezilla", 18), "FileZilla", tip, lambda *_: self.nv_filezilla(name, folder),
+                      "nv-proyecto-btn")
+        b.nv_logo = "filezilla"
+        return b
+
+    def nv_filezilla(self, name, folder, choose=False):
+        """Abre FileZilla con el sitio del proyecto (filezilla -c) y su carpeta (-a). choose (o sin sitio, o si ya no
+        está en el Gestor de sitios): antes se elige."""
+        fz = filezilla_cmd()
+        if fz is None:
+            self.nv_filezilla_install()
+            return
+        cmd, xml = fz
+        sites = filezilla_sites(xml)
+        site = filezilla_links().get(name)
+        if choose or not site or site not in [x["path"] for x in sites]:
+            site = self.nv_filezilla_choose(name, folder, cmd, xml, sites, site)
+            if not site:
+                return
+        args = cmd + ["-c", site] + (["-a", folder] if os.path.isdir(folder) else [])
+        if SIMULATE:
+            self.toast("Simulación: %s" % " ".join(shlex.quote(a) for a in args))
+            return
+        try:
+            subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except OSError as exc:
+            message(self.win, "No se ha podido abrir FileZilla", str(exc), Gtk.MessageType.ERROR)
+            return
+        self.toast("Abriendo FileZilla con «%s»" % site[2:].replace("\\/", "/"))
+
+    def nv_filezilla_choose(self, name, folder, cmd, xml, sites, current):
+        """Qué sitio del Gestor de sitios de FileZilla es el de este proyecto: la lista (con buscador), con el
+        elegido o el que más se le parece ya marcado. Lo elegido se apunta (filezilla_link_save) y se devuelve
+        (None: cancelado o sin sitio)."""
+        dlg = Gtk.Dialog(title="FileZilla", transient_for=self.win, modal=True, use_header_bar=True)
+        dlg.set_default_size(620, 520)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
+        head = Gtk.Box(spacing=10)
+        head.pack_start(logo("filezilla", 30), False, False, 0)
+        head.pack_start(label("Sitio de FileZilla de %s" % short_project_name(name), "nv-titulo", wrap=True), False, False, 0)
+        box.pack_start(head, False, False, 0)
+        box.pack_start(label("Elige el sitio de tu Gestor de sitios de FileZilla que es el de este proyecto: el botón "
+                             "FileZilla lo abrirá conectado a él, con la carpeta del proyecto a la izquierda. La "
+                             "contraseña se queda en FileZilla: Nexum solo apunta qué sitio es de cada proyecto.",
+                             "nv-tenue", wrap=True, max_width_chars=72), False, False, 0)
+        state = {"sites": sites, "pick": current if current in [x["path"] for x in sites] else
+                 filezilla_guess(name, sites)}
+        search = Gtk.SearchEntry(placeholder_text="Buscar por nombre, servidor o usuario")
+        box.pack_start(search, False, False, 0)
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        sw.set_min_content_height(220)
+        lb = css(Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE), "caja")
+        sw.add(lb)
+        box.pack_start(sw, True, True, 0)
+        empty = label("", "nv-tenue", wrap=True, max_width_chars=72)
+        box.pack_start(empty, False, False, 0)
+
+        def fill(*_):
+            lb.foreach(lb.remove)
+            q = search.get_text().strip().lower()
+            shown = [x for x in state["sites"] if not q or q in (" ".join((x["name"], x["folder"], x["host"],
+                                                                        x["user"]))).lower()]
+            for x in shown:
+                row = ActionRow(x["name"], "%s · %s%s%s" % (x["proto"], "%s@" % x["user"] if x["user"] else "",
+                                                           x["host"] or "sin servidor",
+                                                           "  ·  en %s" % x["folder"] if x["folder"] else ""),
+                                activatable=True)
+                row.set_selectable(True)
+                row.nv_site = x["path"]
+                lb.add(row)
+                if x["path"] == state["pick"]:
+                    lb.select_row(row)
+            lb.show_all()
+            empty.set_label("" if shown else "Aún no tienes sitios en FileZilla: créalo en su Gestor de sitios y "
+                            "pulsa «Volver a leer»." if not state["sites"] else "Ningún sitio coincide con la búsqueda.")
+            sel = lb.get_selected_row()
+            if sel is not None:
+                GLib.idle_add(lambda: (sel.grab_focus(), False)[1] if sel.get_parent() else False)
+            ok.set_sensitive(sel is not None)
+
+        def picked(_lb, row):
+            if row is not None:
+                state["pick"] = row.nv_site
+            ok.set_sensitive(row is not None)
+
+        def reread(*_):
+            state["sites"] = filezilla_sites(xml)
+            fill()
+
+        def manager(*_):
+            if not SIMULATE:
+                try:
+                    subprocess.Popen(cmd + ["-s"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, start_new_session=True)
+                except OSError:
+                    pass
+        tools = Gtk.Box(spacing=8)
+        b = Gtk.Button(label="Abrir el Gestor de sitios", tooltip_text="Para crear el sitio si aún no lo tienes")
+        b.connect("clicked", manager)
+        tools.pack_start(b, False, False, 0)
+        b = Gtk.Button(label="Volver a leer", tooltip_text="Leer otra vez el Gestor de sitios (tras crear o cambiar un sitio)")
+        b.connect("clicked", reread)
+        tools.pack_start(b, False, False, 0)
+        if current:
+            b = css(Gtk.Button(label="Quitar el sitio", tooltip_text="Este proyecto deja de tener sitio de FileZilla"),
+                    "flat")
+            b.connect("clicked", lambda *_: dlg.response(2))
+            tools.pack_end(b, False, False, 0)
+        box.pack_start(tools, False, False, 0)
+        dlg.get_content_area().add(box)
+        dlg.add_button("Cancelar", Gtk.ResponseType.CANCEL)
+        ok = css(dlg.add_button("Abrir FileZilla", Gtk.ResponseType.ACCEPT), "verde")
+        dlg.set_default_response(Gtk.ResponseType.ACCEPT)
+        lb.connect("row-selected", picked)
+        lb.connect("row-activated", lambda *_: dlg.response(Gtk.ResponseType.ACCEPT))
+        search.connect("search-changed", fill)
+        fill()
+        dlg.show_all()
+        resp = run_dialog(dlg)
+        row = lb.get_selected_row()
+        site = row.nv_site if row is not None else None
+        dlg.destroy()
+        if resp == 2:
+            filezilla_link_save(name, None)
+            self.toast("%s ya no tiene sitio de FileZilla" % short_project_name(name))
+            self.nv_filezilla_refresh()
+            return None
+        if resp != Gtk.ResponseType.ACCEPT or not site:
+            return None
+        filezilla_link_save(name, site)
+        self.nv_filezilla_refresh()
+        return site
+
+    def nv_filezilla_refresh(self):
+        """Los visores, con el sitio nuevo en el mensaje del botón."""
+        self.nv_top_visor_fill()
+        if getattr(self, "nv_list", None) is not None:
+            self.nv_build_projects()
+
+    def nv_filezilla_install(self):
+        """Sin FileZilla: la orden para instalarlo, lista para copiar."""
+        cmd = "sudo apt install filezilla"
+        dlg = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.INFO,
+                                buttons=Gtk.ButtonsType.NONE, text="FileZilla no está instalado")
+        dlg.format_secondary_text("Abre una terminal (Ctrl+Alt+T), pega esta orden y escribe tu contraseña:\n\n%s\n\n"
+                                  "Después, vuelve a pulsar FileZilla. (También vale el de Flathub.)" % cmd)
+        dlg.add_button("Copiar la orden", 1)
+        dlg.add_button("Cerrar", Gtk.ResponseType.CLOSE)
+        widen(dlg)
+        if run_dialog(dlg) == 1:
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(cmd, -1)
+            self.toast("Orden copiada: pégala en la terminal")
+        dlg.destroy()
 
     def nv_share_button(self, url, folder, name, tip_extra=""):
         """«Compartir» del visor de un proyecto: abre un túnel de Cloudflare a esa dirección; si ya lo
@@ -1339,7 +1558,11 @@ class NvGithub:
         timer = [0]
 
         def copy(text, what):
-            clip.set_text(text, -1)
+            # (la contraseña, que se borra del portapapeles a los 60 s si sigue en él; la dirección se queda)
+            if text == password and what.startswith("Contraseña"):
+                copy_secret(text)
+            else:
+                clip.set_text(text, -1)
             copied.set_label("✓ %s" % what)
             if timer[0]:
                 GLib.source_remove(timer[0])
@@ -1369,8 +1592,9 @@ class NvGithub:
                              "nv-tenue", wrap=True, max_width_chars=64), False, False, 0)
         # (la dirección y la contraseña se copian cada una por su lado: se mandan por separado)
         acts = Gtk.Box(spacing=8)
+        # (solo una dirección http(s): la del túnel viene de su fichero de estado)
         acts.pack_start(nv_button("web-browser-symbolic", "Abrir", "Abrirla tú en el navegador",
-                                  lambda *_: self.open_uri(st["url"])), False, False, 0)
+                                  lambda *_: web_url_ok(st["url"]) and self.open_uri(st["url"])), False, False, 0)
         box.pack_start(acts, False, False, 0)
         dlg.get_content_area().add(box)
         close = dlg.add_button("Cerrar el túnel", Gtk.ResponseType.REJECT)

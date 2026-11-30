@@ -33,8 +33,13 @@ function docker_sock() {
 # (credsStore) que docker ejecutaria. Cada vez sin complementos propios y con un config.json vacio:
 # docker compose y buildx son los del sistema (/usr/libexec/docker/cli-plugins)
 DOCKER_CONFIG_DIR="$LOG_DIR/docker-config"
+# (en gui-docker, la carpeta, los proyectos y sus proyecto.conf se miran una sola vez: gui_memo docker,
+# en 20-ventana.sh, los deja en estas variables. Con GUI_MEMO_DOCKER=0, cada vez, como siempre)
+GUI_MEMO_DOCKER=0 GUI_MEMO_DCFG="" GUI_MEMO_DPROJ=""
+declare -A GUI_MEMO_DCONF=()
 function docker_config_dir() {
     local cfg=$DOCKER_CONFIG_DIR
+    [ "${GUI_MEMO_DOCKER:-0}" == 1 ] && [ -n "$GUI_MEMO_DCFG" ] && { echo "$GUI_MEMO_DCFG"; return 0; }
     if [ -L "$cfg" ] || { [ -e "$cfg" ] && [ ! -O "$cfg" ]; }; then
         echo "$cfg no es una carpeta tuya: no se usa Docker" >&2
         return 1
@@ -88,15 +93,37 @@ function docker_valid_slug() {
 function docker_conf() {
     local f=$DOCKER_DIR/$1/proyecto.conf
     [ -f "$f" ] && [ ! -L "$f" ] || return 1
+    # (con gui_memo docker, lo ya leido: «<proyecto>|<clave>» en GUI_MEMO_DCONF, y «<proyecto>|=» si se ha leido)
+    if [ "${GUI_MEMO_DOCKER:-0}" == 1 ] && [ -n "${GUI_MEMO_DCONF[$1|=]+x}" ]; then
+        [ -n "${GUI_MEMO_DCONF[$1|$2]+x}" ] && printf '%s\n' "${GUI_MEMO_DCONF[$1|$2]}"
+        return 0
+    fi
     awk -F= -v k="$2" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$f"
+}
+
+# (gui_memo docker: todo el proyecto.conf de un proyecto en GUI_MEMO_DCONF, como lo da docker_conf: de
+# cada clave, lo que va tras el primer = de su primera linea; una linea sin = vale como su propio valor)
+function docker_conf_memo() {
+    local f=$DOCKER_DIR/$1/proyecto.conf line key
+    [ -f "$f" ] && [ ! -L "$f" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        key=${line%%=*}
+        [ -n "${GUI_MEMO_DCONF[$1|$key]+x}" ] || GUI_MEMO_DCONF[$1|$key]=${line#*=}
+    done < "$f"
+    GUI_MEMO_DCONF[$1|=]=1
 }
 
 # Proyectos en Docker (nombres cortos validos con su proyecto.conf)
 function docker_projects() {
     local d
+    if [ "${GUI_MEMO_DOCKER:-0}" == 1 ]; then
+        [ -n "$GUI_MEMO_DPROJ" ] && printf '%s\n' "$GUI_MEMO_DPROJ"
+        return 0
+    fi
     [ -d "$DOCKER_DIR" ] || return 0
     for d in "$DOCKER_DIR"/*/; do
-        d=$(basename "$d")
+        d=${d%/}
+        d=${d##*/}
         docker_valid_slug "$d" && [ -f "$DOCKER_DIR/$d/proyecto.conf" ] && echo "$d"
     done
 }
@@ -115,29 +142,62 @@ function docker_projects() {
 #   Z|nombre|su ultima copia en ~/nexum-backups (o nada)   lo que ha perdido su BBDD (docker_lost: Docker
 #     vacio, tras cambiar de almacen de imagenes o de disco); postgres-<version>, una PostgreSQL comun
 function gui_docker() {
-    local installed=0 ready=0 version="" p
+    local installed=0 ready=0 version="" p info ps="" ps_ok=0 vols line rest state label web_state="" web_seen=0
+    local -A up=() total=()
+    local own=0
+    [ "${GUI_MEMO_DOCKER:-0}" == 1 ] || own=1
+    gui_memo docker
     [ -x "$DOCKER_BIN" ] && installed=1
-    if [ $installed -eq 1 ] && docker_ready; then
+    # (lo de docker_ready y la version, en un solo docker info)
+    if [ $installed -eq 1 ] && info=$(dk info --format '{{json .SecurityOptions}}|{{.ServerVersion}}' 2> /dev/null) \
+            && [[ "${info%|*}" == *rootless* ]]; then
         ready=1
-        version=$(dk version --format '{{.Server.Version}}' 2> /dev/null | tr -cd '0-9.')
+        # (un docker que no entienda {{.ServerVersion}} en info: su version, aparte, como antes)
+        if [[ "$info" == *"|"* ]]; then
+            version=${info##*|}
+        else
+            version=$(dk version --format '{{.Server.Version}}' 2> /dev/null)
+        fi
+        version=${version//[^0-9.]/}
         # (con proyectos del Apache de Docker, que el temporizador de los que no tienen visitas este puesto:
         # los de antes de la 1.56.8 / 1.40.1 no lo tenian)
         [ -n "$(docker_web_projects)" ] && docker_idle_ensure
     fi
     [ $ready -eq 1 ] && docker_fix_restart > /dev/null
+    if [ $ready -eq 1 ]; then
+        # Todos los contenedores en un solo docker ps (despues de los arreglos de docker_fix_restart, que
+        # pueden arrancar alguno): de el salen las lineas C, el estado de cada proyecto (el de docker_state:
+        # sus contenedores, por la etiqueta de compose) y el del Apache de Docker (docker_web_state)
+        ps=$(dk ps -a --format '{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.Label "com.docker.compose.project"}}|{{.ID}}' 2> /dev/null) \
+            && ps_ok=1
+        while IFS= read -r line; do
+            # (nombre|imagen|estado|texto|puertos|etiqueta de compose|ID: la etiqueta, lo que va entre la
+            # quinta | y la ultima)
+            rest=${line#*|*|}
+            state=${rest%%|*}
+            [ -n "$line" ] && [ -n "$state" ] && [ "$rest" != "$line" ] || continue
+            [ "${line%%|*}" == nexum-web ] && [ $web_seen -eq 0 ] && web_state=$state web_seen=1
+            rest=${line#*|*|*|*|*|}
+            [ "$rest" != "$line" ] && [ "${rest%|*}" != "$rest" ] || continue
+            label=${rest%|*}
+            [ -n "$label" ] || continue
+            total[$label]=$(( ${total[$label]:-0} + 1 ))
+            [ "$state" == running ] && up[$label]=$(( ${up[$label]:-0} + 1 ))
+        done <<< "$ps"
+    fi
     echo "S|$installed|$ready|$version|$(lampp_running && echo 1 || echo 0)|$(systemctl is-active -q docker.service docker.socket containerd.service 2> /dev/null && echo 1 || echo 0)"
     echo "V|$DOCKER_PHP_VERSIONS|$DOCKER_MARIADB_VERSIONS"
     for p in $(docker_projects); do
         if docker_web_project "$p"; then
-            echo "P|$p|$(docker_conf "$p" CARPETA)|$(docker_conf "$p" ACTIVA)|$(docker_conf "$p" MARIADB)|$(docker_conf "$p" DOMINIO)|$([ $ready -eq 1 ] && docker_state "$p" || echo "?")|$(docker_conf "$p" BBDD)|web|web|$(docker_conf "$p" ACTIVA)|$(docker_conf "$p" TIPO)|$(docker_conf "$p" PHP)|$(docker_conf "$p" LAMPP_BD)"
+            echo "P|$p|$(docker_conf "$p" CARPETA)|$(docker_conf "$p" ACTIVA)|$(docker_conf "$p" MARIADB)|$(docker_conf "$p" DOMINIO)|$([ $ready -eq 1 ] && gui_docker_state "$p" || echo "?")|$(docker_conf "$p" BBDD)|web|web|$(docker_conf "$p" ACTIVA)|$(docker_conf "$p" TIPO)|$(docker_conf "$p" PHP)|$(docker_conf "$p" LAMPP_BD)"
         else
-            echo "P|$p|$(docker_conf "$p" CARPETA)|$(docker_conf "$p" PHP)|$(docker_conf "$p" MARIADB)|$(docker_conf "$p" DOMINIO)|$([ $ready -eq 1 ] && docker_state "$p" || echo "?")|$(docker_conf "$p" BBDD)|$(docker_conf "$p" PUERTO_PMA)"
+            echo "P|$p|$(docker_conf "$p" CARPETA)|$(docker_conf "$p" PHP)|$(docker_conf "$p" MARIADB)|$(docker_conf "$p" DOMINIO)|$([ $ready -eq 1 ] && gui_docker_state "$p" || echo "?")|$(docker_conf "$p" BBDD)|$(docker_conf "$p" PUERTO_PMA)"
         fi | tr -d '\000-\010\013-\037'
     done
-    echo "W|$(docker_web_get IP)|$(docker_web_get HTTP)|$(docker_web_get HTTPS)|$([ $ready -eq 1 ] && docker_web_state || echo "?")|$(docker_web_ports_ok && echo 1 || echo 0)|$(docker_web_tld)|$(docker_dns_on && echo 1 || echo 0)"
+    echo "W|$(docker_web_get IP)|$(docker_web_get HTTP)|$(docker_web_get HTTPS)|$([ $ready -eq 1 ] && gui_docker_web_state || echo "?")|$(docker_web_ports_ok && echo 1 || echo 0)|$(docker_web_tld)|$(docker_dns_on && echo 1 || echo 0)"
     if [ $ready -eq 1 ]; then
         # (al final, el ID corto del contenedor)
-        dk ps -a --format '{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.Label "com.docker.compose.project"}}|{{.ID}}' 2> /dev/null \
+        [ -n "$ps" ] && printf '%s\n' "$ps" \
             | tr -d '\000-\010\013-\037' | awk -F'|' -v OFS='|' 'NF == 7 && $7 ~ /^[0-9a-f]+$/ {
                 # (el puente hasta la BBDD de una version LAMPP no es de compose: va con su nombre)
                 if ($6 == "" && $1 ~ /^nexum-lampp-bd-[0-9]+-[0-9]+(-[0-9]+)?$/) $6 = $1
@@ -145,11 +205,35 @@ function gui_docker() {
         # (imagen, etiqueta e ID corto por separado)
         dk images --format '{{.Repository}}|{{.Tag}}|{{.ID}}|{{.Size}}|{{.CreatedSince}}' 2> /dev/null \
             | tr -d '\000-\010\013-\037' | awk -F'|' 'NF == 5 && $3 ~ /^[0-9a-f]+$/ { print "I|" $0 }'
-        dk volume ls --format '{{.Name}}|{{.Driver}}' 2> /dev/null \
-            | tr -d '\000-\010\013-\037' | awk -F'|' 'NF == 2 { print "O|" $0 }'
-        docker_lost | tr -d '\000-\010\013-\037' | awk -F'|' 'NF == 2 { print "Z|" $0 }'
+        # (un solo docker volume ls: para las lineas O y para docker_lost)
+        local names="" vols_ok=0
+        vols=$(dk volume ls --format '{{.Name}}|{{.Driver}}' 2> /dev/null) && vols_ok=1
+        [ -n "$vols" ] && printf '%s\n' "$vols" | tr -d '\000-\010\013-\037' | awk -F'|' 'NF == 2 { print "O|" $0 }'
+        if [ $vols_ok -eq 1 ]; then
+            while IFS= read -r line; do names+="${line%%|*}"$'\n'; done <<< "$vols"
+            docker_lost "${names%$'\n'}" | tr -d '\000-\010\013-\037' | awk -F'|' 'NF == 2 { print "Z|" $0 }'
+        fi
     fi
+    # (solo lo de Docker: lo demas, si lo habia leido otra orden, sigue)
+    [ $own -eq 1 ] && GUI_MEMO_DOCKER=0 GUI_MEMO_DCFG="" GUI_MEMO_DPROJ=""
     return 0
+}
+
+# (en gui_docker: el estado de un proyecto, como docker_state, con lo que ha dado su docker ps: marcha,
+# parado, parcial, nuevo o ? si Docker no ha respondido)
+function gui_docker_state() {
+    local n=${total[nexum-$1]:-0} u=${up[nexum-$1]:-0}
+    if [ $ps_ok -eq 0 ]; then echo "?"
+    elif [ $n -eq 0 ]; then echo nuevo
+    elif [ $u -eq $n ]; then echo marcha
+    elif [ $u -eq 0 ]; then echo parado
+    else echo parcial
+    fi
+}
+
+# (y el del Apache de Docker, como docker_web_state: marcha, parado o nuevo)
+function gui_docker_web_state() {
+    case ${web_state:-} in running) echo marcha ;; "") echo nuevo ;; *) echo parado ;; esac
 }
 
 # Uso de CPU y memoria de los contenedores en marcha (tarda un par de segundos: docker stats mide):

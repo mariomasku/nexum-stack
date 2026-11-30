@@ -96,6 +96,14 @@ check "copiar-bd: si el destino ya la tiene, no (no se pisa)" 'db_names() { echo
 db_names() { case "$1" in *8.1) echo wp_a ;; *8.4) echo wp_b ;; esac; }
 check "copiar-bd: nombre de BBDD raro, no" '! copy_database "x;y" 8.1 8.4 > /dev/null'
 check "copiar-bd: simulacion de una copia buena" 'copy_database wp_a 8.1 8.4 | grep -q "MariaDB temporal"'
+# (1.60.2) Replicar con una copia de produccion mas nueva: --desde-fichero carga ese volcado en lugar de descargar la
+# de origen (que no hace falta que exista), y el fichero dado nunca se borra
+if grep -q -- "--desde-fichero)" <<< "$(declare -f copy_database)"; then
+    echo "SELECT 1;" > "$W/volcado.sql"
+    check "copiar-bd --desde-fichero: carga el volcado dado, aunque la BBDD no este en el origen (1.60.2)" 'copy_database wp_x 8.1 8.4 --como wp_x_84 --desde-fichero "$W/volcado.sql" | grep -q "^Carga de volcado.sql en .*8.4 como BBDD wp_x_84"'
+    check "copiar-bd --desde-fichero: un fichero que no se puede leer, no (1.60.2)" '! copy_database wp_a 8.1 8.4 --desde-fichero "$W/no-existe.sql" > /dev/null'
+    check "copiar-bd --desde-fichero: el volcado dado nunca se borra (solo el temporal propio) (1.60.2)" '[ "$(grep -cF "[ -n \"\$from_file\" ] || rm -f \"\$tmp\"; }" "$SRC")" -ge 3 ]'
+fi
 DRY=0
 
 # --- vhosts: certificados solo del gestor y registros sin nombres de control ---

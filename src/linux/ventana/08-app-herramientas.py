@@ -1,6 +1,42 @@
 class AppHerramientas:
     """Configuración: ficheros, carpetas, programa e información."""
 
+    @staticmethod
+    def copies_sub(got):
+        """El subtítulo de la fila de las copias de seguridad, con lo que ocupan (… mientras se mide la primera vez)."""
+        if got is None:
+            what = "…"
+        else:
+            n, size = got
+            what = "%s, %s" % (fmt_size(size), plural(n, "fichero", "ficheros")) if n else "vacía"
+        return "~/nexum-backups: las copias que pides al borrar, sustituir o actualizar · %s" % what
+
+    def copies_measure(self):
+        """copies_size() en un hilo (una medida a la vez); al llegar, on_copies_size."""
+        if getattr(self, "copies_measuring", False):
+            return
+        self.copies_measuring = True
+
+        def work():
+            try:
+                res = copies_size()
+            except Exception:  # noqa: BLE001 - sin medida, se queda lo de antes
+                res = None
+            once(self.on_copies_size, res)
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_copies_size(self, res):
+        self.copies_measuring = False
+        if res is None or res == getattr(self, "copies_measured", None):
+            return
+        self.copies_measured = res
+        row, b = getattr(self, "copies_row", None), getattr(self, "copies_clear", None)
+        if row is not None:
+            row.subtitle.set_label(self.copies_sub(res))
+            row.subtitle.set_visible(True)
+        if b is not None:
+            b.set_sensitive(res[0] > 0)
+
     # ------------------------------------------------------- herramientas
     def build_tools(self):
         """Lo que se usa de vez en cuando: ficheros de configuración, carpetas, actualizar el
@@ -34,19 +70,22 @@ class AppHerramientas:
         box, lb = tile_group("Carpetas")
         add_row(lb, "Proyectos", "/opt/htdocs, compartida por todas las versiones", "Abrir",
                 lambda: self.open_uri(GLib.filename_to_uri("/opt/htdocs")))
-        # Copias de seguridad: abrirlas y borrarlas (nexum copias vaciar)
-        n, size = copies_size()
-        row = ActionRow("Copias de seguridad",
-                        "~/nexum-backups: las copias que pides al borrar, sustituir o actualizar · %s"
-                        % ("%s, %s" % (fmt_size(size), plural(n, "fichero", "ficheros")) if n else "vacía"))
+        # Copias de seguridad: abrirlas y borrarlas (nexum copias vaciar). Lo que ocupan se mide en un hilo (recorrer
+        # ~/nexum-backups paraba la interfaz en cada build_tools): se pinta lo último medido y, al llegar la
+        # medida nueva, solo esta fila
+        got = getattr(self, "copies_measured", None)
+        n, _size = got or (0, 0)
+        row = ActionRow("Copias de seguridad", self.copies_sub(got))
         b = Gtk.Button(label="Abrir", valign=Gtk.Align.CENTER)
         b.connect("clicked", lambda *_: (os.makedirs(COPIES_DIR, mode=0o700, exist_ok=True),
                                          self.open_uri(GLib.filename_to_uri(COPIES_DIR))))
         row.add_suffix(b)
         b = busy_guard(Gtk.Button(label="Borrar…", valign=Gtk.Align.CENTER, sensitive=n > 0), self.busy)
-        b.connect("clicked", lambda *_: self.on_clear_copies(n, size))
+        b.connect("clicked", lambda *_: self.on_clear_copies(*(self.copies_measured or (0, 0))))
         row.add_suffix(b)
         lb.add(row)
+        self.copies_row, self.copies_clear = row, b
+        self.copies_measure()
         # Copias de los ficheros que cambia el programa por su cuenta (nexum copias-ficheros si|no)
         row = ActionRow("Copias de los ficheros que cambia el programa",
                         "El fichero de hosts, los vhosts y la configuración de los proyectos, antes de cambiarlos")
@@ -80,6 +119,7 @@ class AppHerramientas:
                 "si no aparece o no abre esta ventana", "Crear de nuevo",
                 self.on_create_launcher)
         self.nv_tray_row(lb)
+        self.sudo_keep_row(lb)
         self.tools_box.pack_start(box, False, False, 0)
 
         box, lb = tile_group("Información")
@@ -89,6 +129,41 @@ class AppHerramientas:
         add_row(lb, "Acerca de", "%s %s" % (d["name"], d["version"]), "Ver", self.on_about)
         self.tools_box.pack_start(box, False, False, 0)
         self.tools_box.show_all()
+
+    def sudo_keep_row(self, lb):
+        """Programa: cuánto recuerda la ventana la contraseña de administrador (SUDO_KEEP) y «Olvidarla»."""
+        row = ActionRow("Contraseña de administrador",
+                        "Para no pedirla en cada tarea: solo en la memoria de la ventana, nunca en un fichero. Se "
+                        "olvida al pasar el plazo, al bloquear la pantalla o al salir del programa")
+        row.subtitle.set_ellipsize(0)
+        row.subtitle.set_line_wrap(True)
+        row.subtitle.set_xalign(0)
+        combo = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
+        for minutes, text in SUDO_KEEP:
+            combo.append(str(minutes), text)
+        combo.set_active_id(str(look_conf()["clave"]))
+        forget = Gtk.Button(label="Olvidarla", valign=Gtk.Align.CENTER, sensitive=sudo_kept(self) is not None,
+                            tooltip_text="Olvidar ahora la contraseña recordada: la próxima tarea la vuelve a pedir")
+
+        def chosen(w):
+            if not w.get_active_id():
+                return
+            conf = look_conf()
+            conf["clave"] = int(w.get_active_id())
+            look_save(conf)
+            # (al cambiarlo se olvida la que hubiera: el plazo nuevo empieza con la próxima)
+            sudo_forget(self)
+            forget.set_sensitive(False)
+
+        def forget_now(*_):
+            sudo_forget(self)
+            forget.set_sensitive(False)
+            self.toast("Contraseña olvidada: la próxima tarea la vuelve a pedir")
+        combo.connect("changed", chosen)
+        forget.connect("clicked", forget_now)
+        row.add_suffix(combo)
+        row.add_suffix(forget)
+        lb.add(row)
 
     def vscode_ws_row(self, lb):
         """Carpetas: la de los espacios de trabajo de VS Code (vscode_workspace)."""

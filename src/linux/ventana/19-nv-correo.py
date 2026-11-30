@@ -208,14 +208,53 @@ class NvCorreo:
             return note("Mailpit está parado: arranca con la versión activa.")
         if getattr(self, "mail_web_dead", False):
             return note("La bandeja no se puede ver dentro de la ventana en este equipo.")
+        if self.nv_mail_webkit() is None:
+            return note("Para ver la bandeja dentro de la ventana falta su componente:", "sudo apt install gir1.2-webkit2-4.1")
+        # (el visor, con su proceso de WebKit, gasta más de 100 MB: solo mientras se ve este apartado. Se crea al
+        # verse y se suelta MAIL_VIEW_KEEP segundos después de dejar de verse, con otra pestaña o la ventana escondida)
+        self.mail_holder, self.mail_holder_url = box, m["url"]
+        box.connect("map", self.nv_mail_attach)
+        box.connect("unmap", self.nv_mail_release_later)
+        return box
+
+    def nv_mail_attach(self, box):
+        """El apartado del correo se ve: su visor (el de antes, si aún no se ha soltado) y la bandeja."""
+        if getattr(self, "mail_holder", None) is not box:
+            return
+        if getattr(self, "mail_release_id", None):
+            GLib.source_remove(self.mail_release_id)
+            self.mail_release_id = None
         web = self.nv_mail_web()
         if web is None:
-            return note("Para ver la bandeja dentro de la ventana falta su componente:", "sudo apt install gir1.2-webkit2-4.1")
-        box.pack_start(web, True, True, 0)
-        if self.mail_web_url != m["url"]:
-            self.mail_web_url = m["url"]
-            web.load_uri(m["url"])
-        return box
+            return
+        parent = web.get_parent()
+        if parent is not box:
+            if parent is not None:
+                parent.remove(web)
+            box.pack_start(web, True, True, 0)
+            web.show()
+        if self.mail_web_url != self.mail_holder_url:
+            self.mail_web_url = self.mail_holder_url
+            web.load_uri(self.mail_holder_url)
+
+    def nv_mail_release_later(self, _box=None):
+        """El apartado del correo deja de verse: su visor se suelta dentro de un rato (si no se vuelve antes)."""
+        if not getattr(self, "mail_release_id", None):
+            self.mail_release_id = GLib.timeout_add_seconds(MAIL_VIEW_KEEP, self.nv_mail_release)
+
+    def nv_mail_release(self):
+        """Suelta el visor del correo (y con él su proceso de WebKit), si sigue sin verse."""
+        self.mail_release_id = None
+        holder = getattr(self, "mail_holder", None)
+        if holder is not None and holder.get_mapped():
+            return False
+        web = getattr(self, "mail_web", None)
+        if web is not None:
+            if web.get_parent() is not None:
+                web.get_parent().remove(web)
+            web.destroy()
+        self.mail_web, self.mail_web_url, self.mail_web_ctx = None, None, None
+        return False
 
     def nv_mail_tools(self):
         """Configuración, Correo de pruebas: encenderlo, el modo de WordPress y Mailpit."""

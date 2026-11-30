@@ -584,11 +584,12 @@ class NvTerminal:
 
     def on_tick(self):
         res = super().on_tick()
-        # (escondida en el icono: solo lo que enseña su menú, cada minuto)
+        # (escondida en el icono: solo lo que enseña su menú, cada minuto, con gui-bandeja, la línea A de gui-datos:
+        # la versión activa y si está en marcha. gui-datos entero, solo si ha cambiado)
         if self.tray is not None and not self.win.get_visible() and not self.busy:
             self.tray_ticks = (self.tray_ticks + 1) % 3
             if self.tray_ticks == 0:
-                run_quick(["gui-datos"], self.on_data)
+                run_quick(["gui-bandeja"], self.on_tray_data)
         if not self.busy and self.win.is_active() and self.stack.get_visible_child_name() == "docker":
             run_quick(["gui-docker-estadisticas"], self.on_docker_stats)
         if self.win.is_active():

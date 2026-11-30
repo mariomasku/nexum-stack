@@ -166,21 +166,24 @@
 #   nexum crear-bd <base>
 #       Crea una base vacia (utf8mb4_general_ci)
 #
-#   nexum importar-bd <fichero> <base> [--crear] [--copia] [--proyecto <carpeta>]
+#   nexum importar-bd <fichero> <base> [--crear] [--copia] [--proyecto <carpeta>] [--como-root]
 #       Carga un .sql, .gz o .zip; --crear crea la base si no existe. Si ya existe, antes se
 #       borran todas sus tablas (con --copia, antes se guarda una copia en ~/nexum-backups si tenia
 #       alguna; sin ella, no se podran recuperar); --proyecto la deja como base de esa carpeta: WordPress, rehace su wp-config.php
-#       con la plantilla; PrestaShop, su parameters.php pasa a usarla
+#       con la plantilla; PrestaShop, su parameters.php pasa a usarla. Se carga con el usuario de
+#       la base (lvm_bd_<base>, que solo puede tocarla); --como-root, como root (solo volcados de
+#       confianza: vistas y rutinas de otros usuarios), con el planificador de eventos apagado
+#       mientras carga y un aviso de lo que cambie fuera de la base (cuentas, plugins, eventos...)
 #
 #   nexum exportar-bd <base> <fichero.zip|.sql|.sql.gz> [version]
 #       Descarga una copia de una base (sin version, de la activa)
 #
-#   nexum copiar-bd <base> <origen> <destino> [--como <nombre>] [--carpeta <carpeta|->] [--sustituir [--copia]]
+#   nexum copiar-bd <base> <origen> <destino> [--como <nombre>] [--carpeta <carpeta|->] [--sustituir [--copia]] [--como-root] [--desde-fichero <volcado>]
 #       Copia una BBDD a otra version (para probar el proyecto con otro PHP); la de origen no se
 #       toca. --como: nombre de la copia en la de destino (sin el, el mismo). --carpeta: carpeta
 #       del proyecto a la que queda vinculada en la de destino (- = ninguna). Si la de destino ya
 #       tiene una con ese nombre, solo con --sustituir (y con --copia, antes guarda una copia suya
-#       en ~/nexum-backups)
+#       en ~/nexum-backups). --como-root: se carga como root (como en importar-bd)
 #
 #   nexum vincular-bd <base> <version> <carpeta|->
 #       La carpeta de htdocs del proyecto de esa BBDD en esa version (Cargar proyecto la carga
@@ -218,7 +221,7 @@
 #   nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd
 #       Proyecto nuevo desde GitHub (u otro repositorio): lo clona en htdocs/<carpeta> con tu
 #       usuario (solo https o ssh, sin submodulos), lo carga en esa version, crea su base y,
-#       si se indica, carga en ella el volcado (.sql, .gz o .zip) con importar-bd (como root).
+#       si se indica, carga en ella el volcado (.sql, .gz o .zip) con importar-bd (con el usuario de la base).
 #       Con --sin-bd, sin base: se clona y se carga sin BBDD vinculada (un WordPress o una
 #       tienda no abren hasta que tengan la suya: se sube en Bases de datos)
 #
@@ -276,9 +279,9 @@
 #       Proyecto nuevo con su dominio de produccion falseado: carpeta (la usa si existe),
 #       vhost con certificado, base vacia con ese nombre en la version activa (si no existe)
 #
-#   nexum actualizar-proyecto <carpeta> [--codigo <zip, tar.gz o carpeta>] [--modo fusionar|sobrescribir] [--pull] [--bd <fichero>] [--base <base>] [--crear-base] [--copia]
+#   nexum actualizar-proyecto <carpeta> [--codigo <zip, tar.gz o carpeta>] [--modo fusionar|sobrescribir] [--pull] [--bd <fichero>] [--base <base>] [--crear-base] [--copia] [--como-root]
 #       El proyecto con lo de produccion: git pull (si se pide), su codigo, su BBDD (con la carga
-#       de importar-bd, como root) y lo vuelve a cargar. --copia: lo sustituido o quitado del codigo
+#       de importar-bd; con --como-root, como root) y lo vuelve a cargar. --copia: lo sustituido o quitado del codigo
 #       y la BBDD de antes, en ~/nexum-backups. --crear-base: si el proyecto no tiene BBDD, se crea la
 #       de --base (vacia o con el volcado de --bd) y queda como la suya
 #

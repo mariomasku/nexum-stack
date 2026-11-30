@@ -421,12 +421,31 @@ for cmd in curl python3; do
     command -v $cmd > /dev/null || { echo "Falta el comando $cmd. Instalalo con: sudo apt install $cmd"; exit 1; }
 done
 
-# Copias de bases, configuraciones de proyectos y registros: solo para tu usuario
-for dir in "$COPIES_DIR" "$LOG_DIR"; do
-    if [ -d "$dir" ] && [ -O "$dir" ] && [ ! -L "$dir" ]; then
-        chmod 700 "$dir" 2> /dev/null
-        find "$dir" -maxdepth 4 -type f -user "$(id -u)" -perm /077 -exec chmod go-rwx {} + 2> /dev/null
-    fi
-done
+# Copias de bases, configuraciones de proyectos y registros: solo para tu usuario. Las ordenes de datos de
+# la ventana (que la ventana pide cada 20 s y al cambiar algo) no las repasan si ya se ha hecho en los
+# ultimos 10 minutos: cuando se hizo, en cache/permisos (las carpetas ya se dejan en 700 al arrancar, en
+# la cabecera; todas las demas ordenes lo repasan siempre)
+perms_stamp=$LOG_DIR/cache/permisos perms_due=1
+printf -v perms_now '%(%s)T' -1
+case "${1:-}" in
+    gui-datos|gui-vuelta|gui-docker|gui-bandeja|gui-hosts|gui-servicios|gui-proyectos|gui-fechas|gui-ramas|gui-docker-estadisticas|gui-bbdd-tamanos)
+        perms_last=""
+        [ -f "$perms_stamp" ] && [ ! -L "$perms_stamp" ] && { read -r perms_last < "$perms_stamp"; } 2> /dev/null
+        [[ "$perms_last" =~ ^[0-9]{1,12}$ ]] && [ $((perms_now - perms_last)) -ge 0 ] && [ $((perms_now - perms_last)) -lt 600 ] \
+            && perms_due=0
+        ;;
+esac
+if [ $perms_due -eq 1 ]; then
+    for dir in "$COPIES_DIR" "$LOG_DIR"; do
+        if [ -d "$dir" ] && [ -O "$dir" ] && [ ! -L "$dir" ]; then
+            chmod 700 "$dir" 2> /dev/null
+            find "$dir" -maxdepth 4 -type f -user "$(id -u)" -perm /077 -exec chmod go-rwx {} + 2> /dev/null
+        fi
+    done
+    # (solo en tu ~/.nexum y en su cache, si ya existen y son tuyas)
+    [ -d "$LOG_DIR/cache" ] && [ -O "$LOG_DIR/cache" ] && [ ! -L "$LOG_DIR/cache" ] && [ ! -L "$perms_stamp" ] \
+        && { ( umask 077; echo "$perms_now" > "$perms_stamp" ); } 2> /dev/null
+fi
+unset perms_stamp perms_due perms_now perms_last
 
 

@@ -190,6 +190,7 @@ def run_quick_input(args, text, callback, timeout=60):
 # Unlink, los elegidos en Apariencia (visor_spec)
 VISOR_BUTTONS = [("web", "Abrir web", ("logo", "globo")), ("vscode", "VS Code", ("vscode", "text-editor-symbolic")),
                  ("repo", "Repositorio", ("logo", "github")),
+                 ("filezilla", "FileZilla", ("logo", "filezilla")),
                  ("pma", "phpMyAdmin", ("logo", "phpmyadmin")), ("panel", "Panel", ("logo", "wordpress")),
                  ("docker", "Docker", ("logo", "docker")), ("compartir", "Compartir", ("logo", "cloudflare")),
                  ("log", "Log", ("logo", "log")), ("actualizar", "Actualizar", ("logo", "actualizar")),
@@ -244,8 +245,10 @@ BUTTON_SIZE_MIN, BUTTON_SIZE_MAX = 32, 128
 BUTTON_SIZE_NAMED = 72
 BUTTONS_FILE = os.path.join(LOG_DIR, "botones-visor")
 # Visor arriba (Apariencia): sus botones, cuadrados y con el nombre debajo, siempre de este lado (px) y con el
-# icono de este tamaño, para que no crezcan con el tamaño elegido para el visor de Proyectos
+# icono de este tamaño, para que no crezcan con el tamaño elegido para el visor de Proyectos. Se pueden agrandar
+# hasta TOP_VISOR_MAX (Personalizar los botones: «Tamaño arriba»), con el icono y el nombre a la par (top_visor_sizes)
 TOP_VISOR_SIDE, TOP_VISOR_ICON = 56, 20
+TOP_VISOR_MAX = 80
 # Al abrir la ventana se busca una versión nueva el primer arranque de cada día y, después, cada tantos
 UPDATE_EVERY = 4
 # Versión nueva del programa: otra búsqueda al volver a la ventana si hace más de esto (s) de la última, y
@@ -282,11 +285,21 @@ def buttons_conf():
     size = conf.get("size")
     if not isinstance(size, int) or not BUTTON_SIZE_MIN <= size <= BUTTON_SIZE_MAX:
         size = BUTTON_SIZES.get(style, BUTTON_SIZES["icono"])
-    return {"order": order, "hidden": hidden, "style": style, "size": size}
+    top = conf.get("arriba")
+    if not isinstance(top, int) or not TOP_VISOR_SIDE <= top <= TOP_VISOR_MAX:
+        top = TOP_VISOR_SIDE
+    return {"order": order, "hidden": hidden, "style": style, "size": size, "arriba": top}
+
+
+def top_visor_sizes(side):
+    """Visor arriba de side px de lado: (tamaño del icono, letras del nombre que caben)."""
+    grow = max(0, side - TOP_VISOR_SIDE)
+    return TOP_VISOR_ICON + grow // 2, 9 + grow // 6
 
 
 def buttons_save(conf):
-    data = {"order": conf["order"], "hidden": sorted(conf["hidden"]), "style": conf["style"], "size": conf["size"]}
+    data = {"order": conf["order"], "hidden": sorted(conf["hidden"]), "style": conf["style"], "size": conf["size"],
+            "arriba": conf.get("arriba", TOP_VISOR_SIDE)}
     if SIMULATE:
         _buttons_sim.clear()
         _buttons_sim.update(data)
@@ -343,6 +356,115 @@ def repo_button(folder, opener, cls="nv-proyecto-btn"):
                   "Abrir el repositorio: %s" % url, lambda *_: opener(url), cls)
     b.nv_logo = "github" if github else "globo"
     return b
+
+
+# FileZilla: el botón del visor abre FileZilla con el sitio de su Gestor de sitios elegido para cada proyecto (y la
+# carpeta del proyecto a la izquierda). Nexum solo lee el Gestor de sitios (sin las contraseñas, que se quedan en
+# FileZilla) y apunta qué sitio es de cada proyecto en FILEZILLA_FILE ({proyecto: ruta del sitio, «0/Carpeta/Sitio»})
+FILEZILLA_FILE = os.path.join(LOG_DIR, "filezilla-sitios")
+# (el de apt y el de Flatpak, cada uno con su configuración)
+FILEZILLA_FLATPAK = "org.filezillaproject.Filezilla"
+_filezilla_sim = {}
+
+
+def filezilla_cmd():
+    """Cómo se abre FileZilla y dónde está su Gestor de sitios: (orden, sitemanager.xml), o None si no está."""
+    exe = shutil.which("filezilla")
+    if exe:
+        return [exe], os.path.join(GLib.get_user_config_dir(), "filezilla", "sitemanager.xml")
+    for base in ("/var/lib/flatpak", os.path.expanduser("~/.local/share/flatpak")):
+        if os.path.exists(os.path.join(base, "exports", "bin", FILEZILLA_FLATPAK)):
+            return (["flatpak", "run", FILEZILLA_FLATPAK],
+                    os.path.expanduser("~/.var/app/%s/config/filezilla/sitemanager.xml" % FILEZILLA_FLATPAK))
+    return None
+
+
+def filezilla_sites(path):
+    """Los sitios del Gestor de sitios de FileZilla: [{path, name, folder, host, user, proto}], en su orden. path
+    es lo que entiende «filezilla -c»: «0/» y las carpetas y el nombre, con «/» y «\\» escapados. Sin contraseñas."""
+    import xml.etree.ElementTree as ET
+    try:
+        if os.path.islink(path) or os.path.getsize(path) > 8 * 1024 * 1024:
+            return []
+        root = ET.parse(path).getroot().find("Servers")
+    except (OSError, ET.ParseError):
+        return []
+    protos = {"0": "FTP", "1": "SFTP", "3": "FTPS", "4": "FTPES", "6": "FTP"}
+    out = []
+
+    def esc(text):
+        return text.replace("\\", "\\\\").replace("/", "\\/")
+
+    def walk(node, folders):
+        for child in node if node is not None else []:
+            if child.tag == "Folder":
+                walk(child, folders + [(child.text or "").strip()])
+            elif child.tag == "Server":
+                name = (child.findtext("Name") or "").strip()
+                if not name:
+                    continue
+                out.append({"path": "0/" + "/".join(esc(f) for f in folders + [name]), "name": name,
+                            "folder": "/".join(folders), "host": (child.findtext("Host") or "").strip(),
+                            "user": (child.findtext("User") or "").strip(),
+                            "proto": protos.get((child.findtext("Protocol") or "0").strip(), "FTP")})
+    walk(root, [])
+    return out
+
+
+def filezilla_links():
+    """{proyecto: ruta del sitio} de FILEZILLA_FILE."""
+    if SIMULATE:
+        return dict(_filezilla_sim)
+    data = _json_file(FILEZILLA_FILE)
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(data, dict) else {}
+
+
+def filezilla_link_save(project, site_path):
+    """Apunta (o con None, olvida) el sitio de FileZilla de un proyecto."""
+    links = filezilla_links()
+    if site_path:
+        links[project] = site_path
+    else:
+        links.pop(project, None)
+    if SIMULATE:
+        _filezilla_sim.clear()
+        _filezilla_sim.update(links)
+        return
+    os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
+    with open(FILEZILLA_FILE + ".nuevo", "w", encoding="utf-8") as fh:
+        json.dump(links, fh)
+    os.replace(FILEZILLA_FILE + ".nuevo", FILEZILLA_FILE)
+
+
+def filezilla_guess(project, sites):
+    """El sitio que más se parece al proyecto por su nombre (o su servidor), o None: el mismo nombre, uno que
+    contiene al otro o el que comparte más palabras (de 3 letras o más)."""
+    import unicodedata
+
+    def plain(text):
+        # (sin tildes: «Panadería» es «panaderia»)
+        return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+
+    def norm(text):
+        return re.sub(r"[^a-z0-9]+", "", plain(text))
+
+    def words(text):
+        return {w for w in re.split(r"[^a-z0-9]+", plain(text)) if len(w) >= 3}
+    short = short_project_name(project)
+    me, mine = norm(short), words(short) - {"www", "com", "es", "dev", "wordpress", "prestashop"}
+    if not me:
+        return None
+    best, score = None, 0
+    for s in sites:
+        them = norm(s["name"])
+        if them == me:
+            return s["path"]
+        n = 3 if them and (me in them or them in me) else 0
+        n = max(n, 2 if me in norm(s["host"]) else 0)
+        n = max(n, len(mine & words(s["name"] + " " + s["host"])) and 1)
+        if n > score:
+            best, score = s["path"], n
+    return best
 
 
 # Nombres que no caben debajo del icono en los botones cuadrados: su forma corta
@@ -662,18 +784,21 @@ small { display: block; margin-top: 14px; color: var(--muted); font-size: 12px; 
                             "top": top, "mark": mark}
 
 
-def serve_once(page, seconds=60):
-    """Sirve una página en 127.0.0.1 (puerto libre y ruta al azar) durante un minuto y la devuelve.
-    Por http y no como fichero: el Firefox de snap no puede abrir ficheros de /tmp ni de las
-    carpetas ocultas. None si no se puede."""
+def serve_once(page, seconds=20):
+    """Sirve una página en 127.0.0.1 (puerto libre y ruta al azar) y la devuelve: una sola vez (tras la primera
+    respuesta, se cierra) y como mucho 20 s, para que nadie más del equipo la pueda pedir después. Por http y no
+    como fichero: el Firefox de snap no puede abrir ficheros de /tmp ni de las carpetas ocultas. None si no se
+    puede."""
     body = page.encode("utf-8")
     path = "/acceso-%s" % os.urandom(8).hex()
+    served = threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path != path:
+            if self.path != path or served.is_set():
                 self.send_error(404)
                 return
+            served.set()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -689,10 +814,10 @@ def serve_once(page, seconds=60):
     except OSError:
         return None
     srv.timeout = 1
-    end = time.time() + seconds
+    end = time.time() + min(seconds, 20)
 
     def work():
-        while time.time() < end:
+        while time.time() < end and not served.is_set():
             srv.handle_request()
         srv.server_close()
     threading.Thread(target=work, daemon=True).start()
@@ -735,8 +860,7 @@ def _read_progress(path):
         done = 0
         try:
             if mode == "lines":
-                with open(file, "rb") as fh:
-                    done = sum(1 for _ in fh)
+                done = count_lines(file)
             elif mode == "bytes":
                 done = os.path.getsize(file)
             elif mode == "time":
@@ -745,7 +869,9 @@ def _read_progress(path):
                 with open(file, encoding="ascii", errors="replace") as fh:
                     done = next((int(l.split()[1]) for l in fh if l.startswith("pos:")), 0)
             elif mode == "percent":
+                # (solo los últimos 8000 bytes: el registro de una compilación crece hasta varios MB)
                 with open(file, "rb") as fh:
+                    fh.seek(max(0, os.fstat(fh.fileno()).st_size - 8000))
                     tail = fh.read()[-8000:].decode("utf-8", "replace").splitlines()[-40:]
                 found = [m.group(1) for m in (re.match(r"^\[ *(\d+)%\]", t) for t in tail) if m]
                 done = int(found[-1]) if found else 0
@@ -763,6 +889,31 @@ def _read_progress(path):
             "parts": parts, "cur": cur, "what": what, "pct": pct, "mode": mode,
             "done": done, "total": int(total or 0),
             "results": [(r[1], r[2]) for r in results if len(r) > 2]}
+
+
+# (count_lines: de cada fichero, lo ya contado: su inodo, hasta dónde, cuántos saltos de línea y si acababa en uno)
+_LINES_SEEN = {}
+
+
+def count_lines(file):
+    """Líneas de un fichero como «sum(1 for _ in fh)» (la última, aunque no acabe en salto), contando solo lo que
+    ha crecido desde la vez anterior: la tarea lo mira cada segundo y el fichero (un SQL que se carga, una lista)
+    puede ser muy grande. Si encoge o es otro fichero, desde el principio."""
+    with open(file, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        ino, pos, nl, ends = _LINES_SEEN.get(file, (None, 0, 0, True))
+        if ino != (st.st_dev, st.st_ino) or st.st_size < pos:
+            pos, nl, ends = 0, 0, True
+        fh.seek(pos)
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            nl += chunk.count(b"\n")
+            pos += len(chunk)
+            ends = chunk.endswith(b"\n")
+    _LINES_SEEN[file] = ((st.st_dev, st.st_ino), pos, nl, ends)
+    return nl + (0 if ends else 1)
 
 
 def item_folder(item):

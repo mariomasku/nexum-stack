@@ -316,7 +316,9 @@ extension AppModel {
                 m.wp = f[3]
                 m.running = f[4] == "1"
                 m.version = f[5]
-                m.url = f[6].hasPrefix("http://127.0.0.1:") ? f[6] : "http://127.0.0.1:8025/"
+                // (la dirección entera, validada: solo http://127.0.0.1:<puerto>/; si no, la de siempre)
+                let mailOk: Bool = f[6].range(of: "^http://127\\.0\\.0\\.1:[0-9]{1,5}/$", options: .regularExpression) != nil
+                m.url = mailOk ? f[6] : "http://127.0.0.1:8025/"
                 m.offer = f[7]
                 d.mail = m
             case "O" where f.count >= 3:

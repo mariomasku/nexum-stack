@@ -4,6 +4,37 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.60.5 · 27 nov 2026
+
+- **FileZilla en cada proyecto:** botón «FileZilla» en el visor (el del proyecto cargado y el de Docker) que lo abre conectado al sitio del proyecto, con su carpeta a la izquierda. Usa los sitios de tu Gestor de sitios de FileZilla (con su contraseña, que se queda en FileZilla).
+- La primera vez pregunta cuál es el sitio del proyecto, con el que más se le parece ya marcado, y lo recuerda. Se cambia o se quita en ⋮ → «Sitio de FileZilla…». Sin FileZilla, dice cómo instalarlo.
+
+## 1.60.4 · 27 nov 2026
+
+- La contraseña de administrador ya no se pide en cada tarea: una vez escrita, la ventana la recuerda 15 minutos sin usarla (cada tarea que la usa renueva el plazo). Solo en su memoria, nunca en un fichero, y solo se manda si la pide el sudo de verdad de la tarea.
+- Se olvida al pasar el plazo, al bloquear la pantalla, al salir del programa o si deja de valer (se vuelve a pedir). En Ajustes → General → Programa, «Contraseña de administrador»: 15 minutos, 1 hora, mientras la ventana esté abierta o no recordarla, y «Olvidarla».
+
+## 1.60.3 · 27 nov 2026
+
+- Personalizar los botones del visor, sin la lista de al lado: en «Así quedan» se ven todos, del tamaño que tendrán. Se ordenan arrastrándolos (una raya marca dónde caen) y, al pulsar uno, se oculta o se vuelve a ver (los ocultos, apagados).
+- Los botones del visor de arriba se pueden agrandar: «Tamaño arriba», de 56 a 80 píxeles, con el icono y el nombre más grandes. El otro tamaño sigue siendo el de Proyectos y Docker.
+
+## 1.60.2 · 27 nov 2026
+
+- Mucha menos memoria con PHP dentro de Apache (los XAMPP oficiales): Apache abría hasta 10 procesos de reserva y no los renovaba nunca, y cada uno se quedaba con lo que había llegado a usar PHP (más de 2 GB entre todos). Ahora espera con 1 a 3 y los renueva. También los de las versiones propias, con menos procesos esperando.
+- **MariaDB:** sus cachés de tablas antiguas (MyISAM y Aria), de 160 y 128 MB, pasan a 16 y 32 MB.
+- Estos ajustes llegan a las versiones instaladas con el aviso «A algunas versiones les faltan protecciones» → «Protegerlas» (la versión activa se reinicia y los usa al momento). Se pueden cambiar a mano en su bloque del `httpd.conf`: Nexum no lo vuelve a escribir.
+- El visor del correo (WebKit, más de 100 MB) solo existe mientras se ve Correo de pruebas: se crea al entrar y se suelta 5 minutos después de salir.
+- **Replicar un proyecto en otra versión de PHP:** se puede dar una copia de producción más nueva de su BBDD (se carga esa en lugar de copiar la de la versión de origen) y el código de producción, que se pasa a su carpeta como en Actualizar proyecto (con la pregunta del git pull). En la terminal, copiar-bd --desde-fichero <volcado>.
+
+## 1.60.1 · 27 nov 2026
+
+- **Ventana más ágil:** ya no se queda parada casi un segundo cada vez que cambia algún dato (Proyectos se rehacía dos veces y buscaba las BBDD de cada fila recorriéndolas todas); el menú ⋮ de cada fila se prepara al abrirlo. Las lecturas de datos, casi la mitad de rápidas (muchas menos órdenes externas y llamadas a Docker), con el mismo resultado.
+- Escondida junto al reloj, una lectura ligera cada minuto en lugar de la completa; sin el foco, las animaciones se paran.
+- **Mac:** el consumo ya no redibuja toda la ventana cada 3 s; la consola de las tareas largas ya no se vuelve cada vez más lenta; el progreso se lee sin frenar la ventana.
+- Los volcados se cargan otra vez con el usuario de su BBDD, que no puede tocar otras bases, crear usuarios ni cambiar el servidor. Si uno de confianza falla por permisos (vistas o rutinas de otros usuarios), se puede cargar como root con la casilla «Cargar como root» (o --como-root): las tareas programadas de MariaDB se paran mientras carga y se avisa de lo que haya cambiado (usuarios, plugins, tareas programadas que traiga, registros). Copiar una BBDD tuya a otra versión sigue siendo como root.
+- **Seguridad:** la terminal del Mac ya no pasa a cada pestaña lo que tiene abierto el programa; la copia de la actualización del Mac no sigue enlaces; el túnel rechaza las peticiones con la dirección entera; el intermediario de imágenes no sigue redirecciones a la red local y sirve los .svg sin scripts; los .tar de producción, con límite de tamaño; las contraseñas copiadas se borran del portapapeles al minuto; solo se abren direcciones http(s) cuando vienen de datos.
+
 ## 1.60.0 · 27 nov 2026
 
 - Cargar una BBDD (también al actualizar un proyecto) ya no vacía la base y se para con «Unknown command '\-'» cuando la copia viene de un MariaDB de mediados de 2024 (10.6.18, 10.11.8, 11.4.2…): su primera línea, la del modo sandbox, va sin la M y no se quitaba. Ahora se quitan las dos formas.

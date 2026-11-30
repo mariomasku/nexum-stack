@@ -348,7 +348,7 @@ struct DockerView: View {
                     iconAction(up ? "stop.fill" : "play.fill", up ? "Parar todos sus contenedores" : "Arrancar todos sus contenedores",
                                kind: up ? "stop" : "play") { model.dockerAction(p, start: !up) }
                         .busyGuard(model.busy)
-                    iconAction("globe", "Abrir \(model.dockerSite(p))") { openURL(model.dockerSite(p) + "/") }
+                    iconAction("globe", "Abrir \(model.dockerSite(p))") { openWebURL(model.dockerSite(p) + "/") }
                         .disabled(!up)
                     logoAction("phpmyadmin", p.isWeb ? "Abrir phpMyAdmin (\(model.dockerPmaURL)): usuario root; la contraseña se copia al pulsar"
                                : "Abrir su phpMyAdmin (http://127.0.0.1:\(p.pma)/): pide usuario y contraseña") { model.dockerOpenPma(p) }
@@ -489,9 +489,9 @@ struct DockerView: View {
         items["web"] = AnyView(VisorButton(conf: c, name: "Abrir web", icon: .symbol("globe", Color.blue),
                                            tip: up ? (targets.count > 1 ? "Abrir una de sus versiones de PHP" : "Abrir \(site)/") : stopped) {
             if targets.count > 1 {
-                popMenu(targets.map { t in ("PHP \(t.0)  ·  \(t.1)", { openURL(t.1 + "/") }) })
+                popMenu(targets.map { t in ("PHP \(t.0)  ·  \(t.1)", { openWebURL(t.1 + "/") }) })
             } else {
-                openURL(site + "/")
+                openWebURL(site + "/")
             }
         }.disabled(!up))
         let mine = targets.first { model.tunnel?.target == $0.1 }
@@ -528,6 +528,7 @@ struct DockerView: View {
                                                 icon: github ? .logo("github") : .symbol("globe", Color.blue),
                                                 tip: "Abrir el repositorio: \(url)") { openURL(url) })
         }
+        items["filezilla"] = AnyView(model.filezillaButton(p.folder, folder: folder, conf: c))
         items["log"] = AnyView(VisorButton(conf: c, name: "Log", icon: visorChoice("log", model.look.iconos),
                                            tip: webC.map { _ in "Ver el log de errores" }
                                             ?? "Aún no tiene contenedor de la web: arráncalo") {

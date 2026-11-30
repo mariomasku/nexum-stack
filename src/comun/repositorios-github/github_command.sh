@@ -389,8 +389,16 @@ def extract_zip(path, root):
 
 
 def extract_tar(path, root):
+    # (como el .zip, sin pasar del espacio libre: aqui no se sabe el total antes de leerlo entero
+    # (.tar.gz), asi que se suma lo de cada fichero antes de escribirlo y se para al pasarse)
+    free = shutil.disk_usage(root).free
+    need = 0
     with tarfile.open(path, "r:*") as t:
         for m in t:
+            if m.isreg():
+                need += m.size
+                if need > free:
+                    fail("No cabe: hacen falta mas de %d MB para abrirlo y hay %d MB libres" % (need >> 20, free >> 20))
             out = safe_path(root, m.name)
             if out is None or not (m.isreg() or m.isdir()):
                 counts["skipped"] += 1
@@ -894,9 +902,10 @@ function project_config_local() {
 }
 
 # actualizar-proyecto <carpeta> [--codigo <zip, tar.gz o carpeta>] [--modo fusionar|sobrescribir] [--pull]
-#                     [--bd <fichero>] [--base <base>] [--crear-base] [--copia]
+#                     [--bd <fichero>] [--base <base>] [--crear-base] [--copia] [--como-root]
 # El proyecto con lo de produccion, en este orden: git pull (si se pide), el codigo, la BBDD (con la carga
-# de importar-bd, como root) y volver a cargarlo (su configuracion vuelve a la base y al dominio locales),
+# de importar-bd, con el usuario de la base; con --como-root, como root: solo volcados de confianza) y
+# volver a cargarlo (su configuracion vuelve a la base y al dominio locales),
 # comprobando que ha quedado asi. Si un paso falla, los siguientes no se hacen. --base sin --bd: la BBDD
 # que usa (si no, la asociada a la carpeta o la de su configuracion antes de copiar). Con --copia, lo
 # sustituido o quitado del codigo y la BBDD de antes se guardan en ~/nexum-backups; sin ella, no.
@@ -905,7 +914,7 @@ function project_config_local() {
 function project_update() {
     local folder=${1%/} source="" mode=fusionar pull=0 file="" db="" dir stamp copies="" full ssh_url="" known load_db
     local create=0
-    local backup=()
+    local backup=() as_root=()
     shift
     while [ $# -gt 0 ]; do
         case $1 in
@@ -916,13 +925,14 @@ function project_update() {
             --base) db=$2; shift ;;
             --crear-base) create=1 ;;
             --copia) backup=(--copia) ;;
+            --como-root) as_root=(--como-root) ;;
             *) folder="" ;;
         esac
         shift
     done
     if [ -z "$folder" ] || { [ -z "$source" ] && [ -z "$file" ] && [ $create -eq 0 ]; } \
             || [[ "$mode" != fusionar && "$mode" != sobrescribir ]] || { [ $create -eq 1 ] && [ -z "$db" ]; }; then
-        echo "Uso: nexum actualizar-proyecto <carpeta> [--codigo <zip, tar.gz o carpeta>] [--modo fusionar|sobrescribir] [--pull] [--bd <fichero>] [--base <base>] [--crear-base] [--copia]"
+        echo "Uso: nexum actualizar-proyecto <carpeta> [--codigo <zip, tar.gz o carpeta>] [--modo fusionar|sobrescribir] [--pull] [--bd <fichero>] [--base <base>] [--crear-base] [--copia] [--como-root]"
         return 1
     fi
     valid_project "$folder" || return 1
@@ -1003,7 +1013,7 @@ function project_update() {
         task_step
         echo "== BBDD de produccion"
         [ $create -eq 1 ] && ! db_exists "$db" && echo "$folder no tenía BBDD: se crea $db con el volcado"
-        import_database "$file" "$db" --crear --proyecto "$folder" "${backup[@]}" || return 1
+        import_database "$file" "$db" --crear --proyecto "$folder" "${backup[@]}" "${as_root[@]}" || return 1
     fi
     task_step
     echo "== Volviendo a cargar $folder (su configuracion, a la base y al dominio locales)"
@@ -1027,7 +1037,7 @@ function git_url_ok() {
 
 # montar-proyecto <url de git> <carpeta> <version> <base> [volcado]: proyecto nuevo desde un
 # repositorio (GitHub u otro). Lo clona en htdocs, lo carga en esa version de PHP, crea su BBDD y,
-# si se indica, carga en ella el volcado (con importar-bd, como root). El clon va con tu
+# si se indica, carga en ella el volcado (con importar-bd, con el usuario de la base). El clon va con tu
 # usuario (sin sudo), sin submodulos ni ganchos y solo por https o ssh; sin preguntas: un
 # repositorio privado por https falla (se usa la direccion SSH con tu clave)
 # Clona un repositorio con tu usuario: repo_clone <direccion> <carpeta> <known_hosts de mas>. Sin

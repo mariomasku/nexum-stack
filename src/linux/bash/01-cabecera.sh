@@ -166,21 +166,24 @@
 #   nexum crear-bd <base>
 #       Crea una base vacia (utf8mb4_general_ci)
 #
-#   nexum importar-bd <fichero> <base> [--crear] [--copia] [--proyecto <carpeta>]
+#   nexum importar-bd <fichero> <base> [--crear] [--copia] [--proyecto <carpeta>] [--como-root]
 #       Carga un .sql, .gz o .zip; --crear crea la base si no existe. Si ya existe, antes se
 #       borran todas sus tablas (con --copia, antes se guarda una copia en ~/nexum-backups si tenia
 #       alguna; sin ella, no se podran recuperar); --proyecto la deja como base de esa carpeta: WordPress, rehace su wp-config.php
-#       con la plantilla; PrestaShop, su parameters.php pasa a usarla
+#       con la plantilla; PrestaShop, su parameters.php pasa a usarla. Se carga con el usuario de
+#       la base (lvm_bd_<base>, que solo puede tocarla); --como-root, como root (solo volcados de
+#       confianza: vistas y rutinas de otros usuarios), con el planificador de eventos apagado
+#       mientras carga y un aviso de lo que cambie fuera de la base (cuentas, plugins, eventos...)
 #
 #   nexum exportar-bd <base> <fichero.zip|.sql|.sql.gz> [version]
 #       Descarga una copia de una base (sin version, de la montada)
 #
-#   nexum copiar-bd <base> <origen> <destino> [--como <nombre>] [--carpeta <carpeta|->] [--sustituir [--copia]]
+#   nexum copiar-bd <base> <origen> <destino> [--como <nombre>] [--carpeta <carpeta|->] [--sustituir [--copia]] [--como-root]
 #       Copia una BBDD a otra version (para probar el proyecto con otro PHP); la de origen no se
 #       toca. --como: nombre de la copia en la de destino (sin el, el mismo). --carpeta: carpeta
 #       del proyecto a la que queda vinculada en la de destino (- = ninguna). Si la de destino ya
 #       tiene una con ese nombre, solo con --sustituir (y con --copia, antes guarda una copia suya
-#       en ~/nexum-backups)
+#       en ~/nexum-backups). --como-root: se carga como root (como en importar-bd)
 #
 #   nexum docker-instalar
 #       Docker sin root (Ubuntu o Debian): los paquetes que falten (con sudo), apaga el Docker del
@@ -287,7 +290,7 @@
 #       Proyecto nuevo desde GitHub (u otro repositorio): lo clona en /opt/htdocs/<carpeta>
 #       con tu usuario (solo https o ssh, sin submodulos), lo carga en esa version, crea su
 #       base y, si se indica, carga en ella el volcado (.sql, .gz o .zip) con
-#       importar-bd (como root).
+#       importar-bd (con el usuario de la base).
 #       Con --sin-bd, sin base: se clona y se carga sin BBDD vinculada (un WordPress o una
 #       tienda no abren hasta que tengan la suya: se sube en Bases de datos)
 #
@@ -345,9 +348,9 @@
 #       Proyecto nuevo con su dominio de produccion falseado: carpeta (la usa si existe),
 #       vhost con certificado, base vacia con ese nombre en la version montada (si no existe)
 #
-#   nexum actualizar-proyecto <carpeta> [--codigo <zip, tar.gz o carpeta>] [--modo fusionar|sobrescribir] [--pull] [--bd <fichero>] [--base <base>] [--crear-base] [--copia]
+#   nexum actualizar-proyecto <carpeta> [--codigo <zip, tar.gz o carpeta>] [--modo fusionar|sobrescribir] [--pull] [--bd <fichero>] [--base <base>] [--crear-base] [--copia] [--como-root]
 #       El proyecto con lo de produccion: git pull (si se pide), su codigo, su BBDD (con la carga
-#       de importar-bd, como root) y lo vuelve a cargar. --copia: lo sustituido o quitado del codigo
+#       de importar-bd; con --como-root, como root) y lo vuelve a cargar. --copia: lo sustituido o quitado del codigo
 #       y la BBDD de antes, en ~/nexum-backups. --crear-base: si el proyecto no tiene BBDD, se crea la
 #       de --base (vacia o con el volcado de --bd) y queda como la suya
 #
@@ -454,6 +457,10 @@ set -o pipefail
 export LC_COLLATE=C
 
 SELF=$(readlink -f "$0")
+# El instalado (de root, el del paquete) no admite LVM_PRUEBA: con ella no usaria sudo ni sus rutas de
+# verdad y aceptaria las variables de prueba (LVM_HTDOCS, LVM_VHOSTS...), que puede poner cualquier
+# programa tuyo. Las pruebas corren el del repositorio
+[ "$SELF" == /opt/nexum/nexum.sh ] && unset LVM_PRUEBA
 # Ajustes, registros y lo que guarda el programa: ~/.nexum (hasta la 1.57.13, ~/.lvm-instalador:
 # settings_migrate la renombra al arrancar, lo antes posible y como copies_migrate, salvo con --simular,
 # en las pruebas, LVM_PRUEBA, o al pedir solo la version o las novedades)
@@ -897,6 +904,7 @@ function php2shell_state() {
 # Solo para probar el instalador sin sudo: LVM_PRUEBA=/ruta instala las pilas en /ruta/lampp-X.Y
 # con puertos altos y sin tocar /opt/lampp, /opt/htdocs, /opt/config ni apt
 TEST_DIR=${LVM_PRUEBA:-}
+[ "$SELF" == /opt/nexum/nexum.sh ] && TEST_DIR=""
 # Las variables de prueba solo valen con LVM_PRUEBA: si no, una variable de tu sesion (que puede
 # poner cualquier programa tuyo) cambiaria que ficheros toca el gestor con sudo
 if [ -z "$TEST_DIR" ]; then
@@ -942,7 +950,7 @@ PROGRESS=""
 SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.60.0"
+APP_VERSION="1.60.5"
 
 # Actualizaciones: la ultima publicacion (Release) del repositorio de GitHub. Cada una lleva el
 # nexum_<version>_all.deb y su firma (.sig), hecha con la clave de UPDATE_KEY_FPR; su parte

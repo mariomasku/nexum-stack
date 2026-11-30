@@ -23,6 +23,83 @@ SECRET_URL_RX = re.compile(r"(://[^/\s:@]+:)[^@\s/]+@")
 HIDDEN = "••••••"
 
 
+# Contraseña recordada (SUDO_KEEP): solo en la memoria de la ventana (nadie con tu usuario puede leerla:
+# PR_SET_DUMPABLE = 0), nunca en un fichero. Se usa sola únicamente cuando la pide el sudo de verdad de una tarea
+# (las mismas comprobaciones que al escribirla: sudo_asking y el eco apagado). Se olvida al pasar el plazo sin
+# usarla (cada uso lo renueva), si deja de valer, al bloquear la pantalla, al cerrar la ventana o con «Olvidarla»
+SUDO_LOCK_SIGNALS = ("org.gnome.ScreenSaver", "org.freedesktop.ScreenSaver", "org.cinnamon.ScreenSaver",
+                     "org.mate.ScreenSaver")
+
+
+def sudo_kept(app):
+    """La contraseña recordada, si sigue en plazo (si no, se olvida), o None."""
+    pw = getattr(app, "sudo_secret", None)
+    if pw is None:
+        return None
+    if getattr(app, "sudo_until", 0) and time.time() > app.sudo_until:
+        sudo_forget(app)
+        return None
+    return pw
+
+
+def sudo_keep(app, password):
+    """Recuerda la contraseña lo elegido en Ajustes (o nada), con el plazo desde ahora."""
+    minutes = look_conf()["clave"]
+    if minutes == 0 or SIMULATE:
+        sudo_forget(app)
+        return
+    app.sudo_secret = password
+    app.sudo_until = time.time() + minutes * 60 if minutes > 0 else 0
+    # (se mira cada medio minuto si ha pasado el plazo: así no se queda en memoria más de la cuenta)
+    if not getattr(app, "sudo_timer", None) and minutes > 0:
+        app.sudo_timer = GLib.timeout_add_seconds(30, sudo_tick, app)
+    sudo_watch_lock(app)
+
+
+def sudo_tick(app):
+    if sudo_kept(app) is None or not getattr(app, "sudo_until", 0):
+        app.sudo_timer = None
+        return False
+    return True
+
+
+def sudo_forget(app):
+    app.sudo_secret = None
+    app.sudo_until = 0
+
+
+def sudo_watch_lock(app):
+    """Al bloquear la pantalla (GNOME, KDE, Cinnamon, MATE…), se olvida. Se apunta una vez."""
+    if getattr(app, "sudo_lock_subs", None) is not None:
+        return
+    app.sudo_lock_subs = []
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except GLib.Error:
+        return
+
+    def changed(_conn, _sender, _path, _iface, _signal, params):
+        try:
+            locked = bool(params.unpack()[0])
+        except (TypeError, IndexError, ValueError):
+            locked = False
+        if locked:
+            sudo_forget(app)
+    for iface in SUDO_LOCK_SIGNALS:
+        app.sudo_lock_subs.append(bus.signal_subscribe(None, iface, "ActiveChanged", None, None,
+                                                       Gio.DBusSignalFlags.NONE, changed))
+
+
+def sudo_keep_note():
+    """Lo que dice el diálogo de la contraseña de cuánto se va a recordar."""
+    minutes = look_conf()["clave"]
+    if minutes == 0 or SIMULATE:
+        return ""
+    when = "mientras la ventana esté abierta" if minutes < 0 else \
+        "%s sin usarla" % ("1 hora" if minutes == 60 else "%d minutos" % minutes)
+    return "Nexum la recordará %s para no pedírtela en cada tarea (Ajustes → General)." % when
+
+
 def task_log_redact(text, env=None):
     for k, v in (env or {}).items():
         if v and len(str(v)) >= 3 and SECRET_NAME_RX.search(k):
@@ -394,15 +471,20 @@ class Task:
                         "enviado y se cancela la tarea.\n")
             self.cancel()
             return
-        resp, password = password_dialog(self.dlg, os.environ.get("USER", ""), retry)
-        if resp != Gtk.ResponseType.OK:
-            self.cancel()
-            return
-        # Mientras el cuadro estaba abierto, sudo ha podido dejar de esperar: se vuelve a mirar
-        if self.finished or not self.sudo_asking():
-            self.append("\nAviso: sudo ya no esperaba la contraseña. No se ha enviado.\n")
-            self.cancel()
-            return
+        # La recordada, si la hay y no acaba de fallar (si ha fallado, se olvida y se pide)
+        if retry:
+            sudo_forget(self.app)
+        password = sudo_kept(self.app)
+        if password is None:
+            resp, password = password_dialog(self.dlg, os.environ.get("USER", ""), retry, sudo_keep_note())
+            if resp != Gtk.ResponseType.OK:
+                self.cancel()
+                return
+            # Mientras el cuadro estaba abierto, sudo ha podido dejar de esperar: se vuelve a mirar
+            if self.finished or not self.sudo_asking():
+                self.append("\nAviso: sudo ya no esperaba la contraseña. No se ha enviado.\n")
+                self.cancel()
+                return
         # sudo apaga el eco de la terminal antes de pedirla. Si sigue encendido, quien la pide no
         # es sudo: no se escribe (se veria en el registro o la leeria otro programa)
         try:
@@ -417,7 +499,9 @@ class Task:
         try:
             os.write(self.master, (password + "\n").encode())
         except OSError:
-            pass
+            return
+        # (recordada, o con su plazo renovado; si no valiera, la siguiente petición lo dice y se olvida)
+        sudo_keep(self.app, password)
 
     def on_timer(self):
         if self.finished:
@@ -444,9 +528,15 @@ class Task:
         """Mientras la tarea sigue, su registro con lo que lleva la consola (cada TASK_LOG_LIVE s y
         solo si ha cambiado): en Configuración se ve qué está haciendo sin esperar a que acabe."""
         now = time.time()
-        if not self.log_path or now - getattr(self, "live_saved", 0) < TASK_LOG_LIVE:
+        # (con un registro muy largo, más espaciado: 3 s más por cada medio millón de caracteres, hasta 30 s.
+        # get_char_count no recorre el texto)
+        chars = self.console.buf.get_char_count()
+        every = min(TASK_LOG_LIVE * (1 + chars // 500000), 30)
+        if not self.log_path or now - getattr(self, "live_saved", 0) < every:
             return
         self.live_saved = now
+        if chars == getattr(self, "live_len", 0):
+            return
         text = self.log_text()
         if text and len(text) != getattr(self, "live_len", 0):
             self.live_len = len(text)

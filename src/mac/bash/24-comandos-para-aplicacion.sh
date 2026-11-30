@@ -230,7 +230,7 @@ function tunnel_install() {
     tmp=$(mktemp -d "$TUNNEL_DIR/cloudflared-descarga.XXXXXX") || return 1
     task_step
     echo "Descargando cloudflared-darwin-$arch.tgz (unos 20 MB)..."
-    if ! curl -fsSL "${tls[@]}" --retry 2 --max-time 900 -o "$tmp/cloudflared.tgz" "$url"; then
+    if ! curl -q -fsSL "${tls[@]}" --retry 2 --max-time 900 -o "$tmp/cloudflared.tgz" "$url"; then
         rm -rf "$tmp"
         echo "No se ha podido descargar cloudflared ($url)"
         return 1

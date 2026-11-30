@@ -343,7 +343,7 @@ check "migrar: comprueba cada version (librerias como root y sus programas)" 'bo
 check "desinstalar: quita tambien su enlace de /Applications" 'body remove_version | grep -q "LEGACY_DIR/XAMPP-\$version"'
 check "PHP-FPM: con -c y PHP_INI_SCAN_DIR de su carpeta (pilas nuevas)" 'grep -qF "    fpm_script_template | sed -e \"s|@ROOT@|\$target|g\" -e \"s|@VERSION@|\$version|g\" > \"\$S/bin/pvm-php-fpm\"" "$SRC" && body fpm_script_template | grep -q -- "-c \"\$INI\" --fpm-config"'
 check "FTP: DefaultRoot por la ruta de la version (pilas nuevas)" 'body write_stack_files | grep -q "^DefaultRoot \$ftp_root$" && body install_stack | grep -q "local ftp_root=\$target/htdocs"'
-check "actualizar-gestor: root copia el .zip a su carpeta y comprueba alli la firma" 'body install_update | grep -q "\$SUDO install -m 644 \"\$zip\" \"\$work/nuevo.zip\"" && body install_update | grep -q "UPDATE_VERIFY_PY\" \"\$work/nuevo.zip\" \"\$work/nuevo.zip.sig\"" && body install_update | grep -q "dest=\$TRUSTED_SCRIPT"'
+check "actualizar-gestor: root copia el .zip a su carpeta y comprueba alli la firma" 'body install_update | grep -q "UPDATE_COPY_PY\" \"\$zip\" \"\$work/nuevo.zip\"" && body install_update | grep -q "UPDATE_VERIFY_PY\" \"\$work/nuevo.zip\" \"\$work/nuevo.zip.sig\"" && body install_update | grep -q "dest=\$TRUSTED_SCRIPT"'
 check "actualizar-gestor: ya sin gpgv de Homebrew" '! body install_update | grep -q GPGV && ! body update_signed | grep -q GPGV && ! body github_update | grep -q "G|"'
 
 # --- 1.39.5: sin gnupg, cerrar la ventana sin salir, barra de arriba ---

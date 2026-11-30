@@ -125,6 +125,23 @@ LOS FICHEROS
   seguridad-docker.sh La barrera entre webs llega al Apache de Docker, la
                       imagen de install-php-extensions fijada en el Mac y la
                       copia del Mac al borrar una BBDD (1.57.12).
+  seguridad-1601.sh   Volcados con el usuario de la base y como root solo
+                      con --como-root (también en copiar-bd y
+                      actualizar-proyecto), LVM_PRUEBA sin efecto en el
+                      instalado de root, curl -q, el socket del MariaDB
+                      temporal en 700 (Linux), el .tar de Actualizar
+                      proyecto sin pasar del espacio libre y, en el Mac,
+                      actualizar-gestor sin seguir enlaces y sin eval
+                      (1.60.1).
+  memoria-1602.sh     Memoria para desarrollo (1.60.2): el bloque de Nexum
+                      al final de httpd.conf (prefork con pocos procesos que
+                      se renuevan; event y worker con menos hilos), en
+                      my.cnf key_buffer_size 16M y aria_pagecache 32M (los
+                      más altos, comentados; los más bajos, respetados),
+                      PHP-FPM ondemand, sin cambios la segunda vez, el aviso
+                      de versiones sin proteger y las pilas nuevas ya con
+                      todo. Con XAMPP 8.2.4 y una pila 8.5, httpd -t y
+                      MariaDB con los ficheros de verdad.
   vhosts-sin-carpeta.sh  Vhosts de carpetas que ya no existen (1.57.12): los
                       lista y los quita sin tocar localhost, los de fuera
                       de htdocs ni los de carpetas que existen.

@@ -808,17 +808,36 @@ class AppVersiones:
         p = self.projects or {}
         return p.get("web") or ("http://%s/" % p["link"] if p.get("link") else "")
 
+    def project_pairs_index(self):
+        """Para project_pairs: {carpeta del proyecto: [(versión, BBDD)]} de las BBDD vinculadas, en el orden de
+        siempre (versión a versión y, en cada una, sus BBDD), y el conjunto de (carpeta de la versión, BBDD) que
+        no son de ningún proyecto. Se hace una vez por cada datos y proyectos que llegan (cada uno es un objeto
+        nuevo: se comparan con is y se guardan, para que su id no se pueda repetir); antes, cada proyecto
+        recorría todas las BBDD de todas las versiones."""
+        cache = getattr(self, "_pairs_index", None)
+        if cache is not None and cache[0] is self.data and cache[1] is self.projects:
+            return cache[2], cache[3]
+        linked, free = {}, set()
+        for i in self.installs():
+            for db in self.data["dbs"].get(i["folder"], []):
+                f = self.link_of(db, i["folder"])
+                if f is None:
+                    free.add((i["folder"], db))
+                else:
+                    linked.setdefault(f, []).append((i, db))
+        self._pairs_index = (self.data, self.projects, linked, free)
+        return linked, free
+
     def project_pairs(self, x):
         """(versión, BBDD) de un proyecto: las BBDD vinculadas a su carpeta en cada versión o, si no
         tiene ninguna, la de su configuración en las versiones donde no es de otro proyecto."""
         if not self.data:
             return []
-        pairs = [(i, db) for i in self.installs() for db in self.data["dbs"].get(i["folder"], [])
-                 if self.link_of(db, i["folder"]) == x["name"]]
+        linked, free = self.project_pairs_index()
+        pairs = list(linked.get(x["name"], []))
         if pairs or not x["db"]:
             return pairs
-        return [(i, x["db"]) for i in self.installs() if x["db"] in self.data["dbs"].get(i["folder"], [])
-                and self.link_of(x["db"], i["folder"]) is None]
+        return [(i, x["db"]) for i in self.installs() if (i["folder"], x["db"]) in free]
 
     def project_base(self, x):
         """Base de un proyecto que no está en ninguna versión (para los textos): la recordada para su
@@ -1309,6 +1328,11 @@ class AppVersiones:
             parent.remove(self.proj_box)
         self.ver_box.pack_start(self.proj_box, False, False, 0)
         self.update_project_search()
+        # (la ventana nueva solo saca de aquí los avisos, lo de antes de Cargar proyecto: lo de debajo, que tiraría,
+        # no se hace)
+        if getattr(self, "nv_warn_only", False):
+            self.ver_box.show_all()
+            return
 
         if not d["launcher"] and not SIMULATE:
             box, lb = group()

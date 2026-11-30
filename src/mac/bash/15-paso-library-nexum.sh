@@ -1147,6 +1147,25 @@ with open(dst, "wb") as f:
     f.write(data)
 '
 
+# Root copia el .zip y su firma de tu carpeta a la suya sin seguir enlaces (O_NOFOLLOW; O_NONBLOCK: una
+# tuberia con su nombre no lo deja esperando), solo si es un fichero normal, tuyo (el uid de quien
+# lo pide) y de un tamaño razonable, y lo deja solo para root (600). Uso: <origen> <destino> <uid> <limite>
+UPDATE_COPY_PY='
+import os, stat, sys
+src, dst, uid, limit = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+try:
+    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+except OSError:
+    sys.exit("%s no es un fichero normal (es un enlace, no esta o no se puede abrir)" % src)
+st = os.fstat(fd)
+if not stat.S_ISREG(st.st_mode) or st.st_uid != uid or st.st_size > limit:
+    sys.exit("%s no es un fichero normal tuyo (o es demasiado grande)" % src)
+out = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+with os.fdopen(fd, "rb") as f, os.fdopen(out, "wb") as o:
+    for chunk in iter(lambda: f.read(1 << 20), b""):
+        o.write(chunk)
+'
+
 # actualizar-gestor <nexum-mac-X.zip>: instala la version de un .zip firmado (el que ha
 # descargado Buscar actualizaciones) en el gestor de root (/Library/Nexum/gestor), al que apuntan los
 # comandos y la aplicacion. Root copia el .zip y su firma a una carpeta suya y lo comprueba todo
@@ -1192,7 +1211,10 @@ function install_update() {
     fi
     task_plan "Actualizando Nexum Dev Stack a la $v" "Copiar el paquete" "Comprobar su firma" "Instalar la versión"
     task_step
-    if ! { $SUDO install -m 644 "$zip" "$work/nuevo.zip" && $SUDO install -m 644 "$zip.sig" "$work/nuevo.zip.sig"; }; then
+    # (con UPDATE_COPY_PY: ni enlaces ni ficheros de otro; nuevo.zip y su firma, solo de root)
+    local uid=${SUDO_UID:-$(id -u)}
+    if ! { $SUDO /usr/bin/python3 -I -c "$UPDATE_COPY_PY" "$zip" "$work/nuevo.zip" "$uid" $((64 * 1024 * 1024)) \
+            && $SUDO /usr/bin/python3 -I -c "$UPDATE_COPY_PY" "$zip.sig" "$work/nuevo.zip.sig" "$uid" $((64 * 1024)); }; then
         $SUDO rm -rf "$work"
         echo "No se ha podido copiar $zip"
         return 1
