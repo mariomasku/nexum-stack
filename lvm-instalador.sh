@@ -44049,7 +44049,7 @@ class NvGithub:
                              % ("Ficheros" if head[2] == "ficheros" else "Plugins de WordPress y módulos de PrestaShop",
                                 head[3], head[4]), "nv-chico", "nv-tenue", xalign=0, wrap=True), False, False, 0)
         store = Gtk.ListStore(str, str, str, str, str, str)
-        for full, branch, kind, name, ver, rel, url in rows:
+        for full, _branch, kind, name, ver, rel, url in rows:
             store.append([full.split("/", 1)[-1], names.get(kind, kind), name, ver or "—", rel, url])
         view = Gtk.TreeView(model=store)
         for n, (title, expand) in enumerate((("Proyecto", False), ("Tipo", False), ("Nombre", False), ("Versión", False),

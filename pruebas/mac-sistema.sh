@@ -28,12 +28,13 @@ check "fd_watch: lsof|<pid>:3, y lsof ve por dónde va ($w, $off)" '[[ "$w" == "
 [ -n "$off" ] || echo "$raw" | head -8
 
 # El script del Mac, de verdad
-# (con este bash, el 5 de Homebrew, como el programa: el /bin/bash 3.2 del Mac no lo lee)
-out=$("$BASH" "$M" version < /dev/null 2>&1)
+# (con este bash, el 5 de Homebrew, como el programa: el /bin/bash 3.2 del Mac no lo lee. Con LVM_PRUEBA, el
+# modo de las pruebas: sin sudo y sin estar instalado, que en un Mac de GitHub no lo está)
+out=$(LVM_PRUEBA=$W/pila "$BASH" "$M" version < /dev/null 2>&1)
 want="Nexum Dev Stack $(grep -m1 -oE "^[0-9]+\.[0-9]+\.[0-9]+" "$ROOT/src/comun/version/novedades.txt")"
 check "el script arranca y dice su versión" '[ "$out" = "$want" ]'
 [ "$out" = "$want" ] || echo "$out" | tail -8
-out=$("$BASH" "$M" novedades < /dev/null 2>&1)
+out=$(LVM_PRUEBA=$W/pila "$BASH" "$M" novedades < /dev/null 2>&1)
 check "novedades: en Markdown, empezando por la versión de ahora" 'grep -m1 -q "^## [0-9]" <<< "$out"'
 grep -m1 -q "^## [0-9]" <<< "$out" || echo "$out" | head -8
 
