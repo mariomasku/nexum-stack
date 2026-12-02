@@ -260,6 +260,7 @@ suite "BBDD y phpMyAdmin comunes, con su plataforma (1.61.0)" "$HERE/plataforma.
 suite "órdenes en una tabla, para Linux y Mac (1.62.0)" "$HERE/ordenes.sh"
 suite "campos con nombre de lo que da el script a las ventanas (1.63.0)" "$HERE/registros.sh"
 suite "versión y novedades en un solo sitio (1.64.0)" "$HERE/version.sh"
+suite "actualizaciones desde Descargas y releases/latest (1.65.0)" "$HERE/actualizaciones-descargas.sh"
 suite "BBDD de XAMPP-X en Docker, en vivo (1.40.1)" "$HERE/bd-vivo-mac.sh" "$M"
 report
 echo "Total: $total pruebas, $bad fallos"

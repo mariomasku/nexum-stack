@@ -838,6 +838,9 @@ try:
     rels = json.load(sys.stdin)
 except ValueError:
     sys.exit(1)
+# (también una sola, la de releases/latest)
+if isinstance(rels, dict):
+    rels = [rels]
 if not isinstance(rels, list):
     sys.exit(1)
 best = None
@@ -1058,7 +1061,7 @@ function update_signed() {
 # (solo tuya; el .zip con la fecha de la publicacion) y la ofrece (U|) si la firma es buena. Si no se
 # puede, lo dice (I|...). Devuelve 1 si no hay nada que ofrecer de GitHub
 function github_update() {
-    local json code rel v when zip_url sig_url f
+    local json code rel v when zip_url sig_url f latest other
     local get=(curl -q --proto =https --proto-redir =https -fsSL --max-time 60)
 
     # (sin -f: un 404 es que el repositorio aun no tiene publicaciones, no un fallo de la conexion)
@@ -1066,13 +1069,22 @@ function github_update() {
         -H "Accept: application/vnd.github+json" -w '\n%{http_code}' \
         "https://api.github.com/repos/$UPDATE_REPO/releases?per_page=30" 2> /dev/null)
     code=${json##*$'\n'} json=${json%$'\n'*}
+    # Y la última publicada (releases/latest): la lista la pone al día GitHub por detrás y puede tardar
+    # en traer la nueva (el 2 dic 2026, con GitHub caído, más de una hora sin la 1.64.0). De las dos, la
+    # versión de Mac más nueva
+    latest=$(curl -q --proto =https --proto-redir =https -fsSL --max-time 30 --max-filesize 1048576 \
+        -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$UPDATE_REPO/releases/latest" 2> /dev/null)
+    other=$([ -n "$latest" ] && python3 -I -c "$MAC_RELEASE_PY" "$UPDATE_REPO" <<< "$latest")
     case "$code" in
         200) ;;
-        404) echo "I|Todavía no hay ninguna versión publicada en GitHub"; return 1 ;;
-        *) echo "I|No se ha podido consultar GitHub (¿sin conexión?): solo se ha buscado en Descargas"; return 1 ;;
+        404) [ -z "$other" ] && { echo "I|Todavía no hay ninguna versión publicada en GitHub"; return 1; } ;;
+        *) [ -z "$other" ] && { echo "I|No se ha podido consultar GitHub (¿sin conexión?): solo se ha buscado en Descargas"; return 1; } ;;
     esac
-    rel=$(python3 -I -c "$MAC_RELEASE_PY" "$UPDATE_REPO" <<< "$json") \
-        || { echo "I|En GitHub todavía no hay ninguna versión para Mac con su firma"; return 1; }
+    rel=$([ "$code" == 200 ] && python3 -I -c "$MAC_RELEASE_PY" "$UPDATE_REPO" <<< "$json")
+    if [ -n "$other" ] && { [ -z "$rel" ] || mac_version_gt "${other%%|*}" "${rel%%|*}"; }; then
+        rel=$other
+    fi
+    [ -n "$rel" ] || { echo "I|En GitHub todavía no hay ninguna versión para Mac con su firma"; return 1; }
     IFS='|' read -r v when zip_url sig_url <<< "$rel"
     mac_version_gt "$v" "$APP_VERSION" || return 1
 
@@ -1101,8 +1113,55 @@ function github_update() {
     echo "U|$v|$(date -r "$(stat -f %m "$f")" '+%d/%m/%Y %H:%M')|$(shasum -a 256 "$f" | cut -d' ' -f1)|$f"
 }
 
+# Un .zip de la version de Mac en Descargas (nexum-mac-X.Y.Z.zip, bajado a mano de GitHub), mas nuevo que
+# esta: se copia con su firma a UPDATES_DIR/descargas (solo tuya: lo de Descargas puede cambiar) y, si
+# la firma es buena, se ofrece (U|), como el que baja Buscar actualizaciones. Sin su .sig al lado, la de
+# esa version se baja de su publicacion en GitHub. Sin nada que ofrecer, no dice nada
+function downloads_zip_update() {
+    local f v name best="" best_v=$APP_VERSION dir copy
+    local get=(curl -q --proto =https --proto-redir =https -fsSL --max-time 60 --max-filesize 65536)
+
+    for f in "$HOME"/Downloads/nexum-mac-*.zip "$HOME"/Downloads/lvm-instalador-mac-*.zip; do
+        [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] || continue
+        v=${f##*/} v=${v#nexum-mac-} v=${v#lvm-instalador-mac-} v=${v%.zip}
+        mac_version_gt "$v" "$best_v" && best=$f best_v=$v
+    done
+    [ -n "$best" ] || return 0
+    [ -L "$UPDATES_DIR" ] && return 0
+    dir=$UPDATES_DIR/descargas
+    mkdir -p -m 700 "$dir" && chmod 700 "$UPDATES_DIR" "$dir" && [ ! -L "$dir" ] || return 0
+    name=${best##*/} copy=$dir/${best##*/}
+    rm -f -- "$dir"/nexum-mac-* "$dir"/lvm-instalador-mac-*
+    cp -- "$best" "$copy" || return 0
+    if [ -f "$best.sig" ] && [ ! -L "$best.sig" ] && [ -O "$best.sig" ]; then
+        cp -- "$best.sig" "$copy.sig" || return 0
+    elif ! "${get[@]}" -o "$copy.sig" "https://github.com/$UPDATE_REPO/releases/download/v$best_v/$name.sig" 2> /dev/null; then
+        rm -f -- "$copy" "$copy.sig"
+        echo "I|En Descargas está $name, pero no su firma (.sig), y no se ha podido bajar de GitHub"
+        return 0
+    fi
+    if ! update_signed "$copy"; then
+        rm -f -- "$copy" "$copy.sig"
+        echo "I|$name, en Descargas, no lleva la firma de quien publica el programa: no se ofrece"
+        return 0
+    fi
+    echo "U|$best_v|$(date -r "$(stat -f %m "$best")" '+%d/%m/%Y %H:%M')|$(shasum -a 256 "$copy" | cut -d' ' -f1)|$copy"
+}
+
 function gui_package() {
-    github_update && return 0
+    local gh zip gh_v zip_v
+    # De GitHub o de un .zip de Descargas, el mas nuevo (y lo que haya que decir de cada uno)
+    gh=$(github_update)
+    zip=$(downloads_zip_update)
+    gh_v=$(sed -n 's/^U|\([^|]*\)|.*/\1/p' <<< "$gh") zip_v=$(sed -n 's/^U|\([^|]*\)|.*/\1/p' <<< "$zip")
+    if [ -n "$zip_v" ] && { [ -z "$gh_v" ] || mac_version_gt "$zip_v" "$gh_v"; }; then
+        [ -n "$gh" ] && grep -v '^U|' <<< "$gh"
+        echo "$zip"
+        return 0
+    fi
+    [ -n "$gh" ] && echo "$gh"
+    [ -n "$gh_v" ] && return 0
+    [ -n "$zip" ] && echo "$zip"
     local f v best="" best_v=$APP_VERSION
     for f in "$HOME"/Downloads/nexum-mac-*.dmg "$HOME"/Downloads/lvm-instalador-mac-*.dmg; do
         [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] || continue

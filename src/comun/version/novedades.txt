@@ -7,6 +7,18 @@
 # por «[linux] » o «[mac] » solo sale en ese sistema (la primera entrada, siempre para los dos). Las
 # líneas que empiezan por # son comentarios de este fichero. El texto va tal cual (sin escapar nada)
 
+1.65.0 (2 dic 2026)
+[mac] - Buscar actualizaciones: un nexum-mac-X.Y.Z.zip que bajes tú de
+[mac]   GitHub a Descargas se ofrece para instalar con un clic, sin
+[mac]   empaquetarlo ni hacer el .dmg. Si no tiene su firma (.sig) al lado,
+[mac]   se baja la de esa versión de GitHub, y solo se ofrece si es buena.
+[mac] - Buscar actualizaciones pregunta también a GitHub por la última
+[mac]   versión publicada: la lista de publicaciones puede tardar en traer
+[mac]   la nueva (con la 1.64.0, más de una hora, por una caída de GitHub).
+[linux] - Buscar actualizaciones: un nexum_X.Y.Z_all.deb que bajes tú de
+[linux]   GitHub a Descargas sin su firma (.sig) se ofrece igual: se baja la
+[linux]   de esa versión de GitHub, y solo se ofrece si es buena.
+
 1.64.0 (2 dic 2026)
 - Por dentro: la versión y las novedades de Linux y del Mac se escriben
   en un solo sitio. Al construir el programa salen de ahí el número de

@@ -4,6 +4,10 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.65.0 · 2 dic 2026
+
+- **Buscar actualizaciones:** un `nexum_X.Y.Z_all.deb` que bajes tú de GitHub a Descargas sin su firma (.sig) se ofrece igual: se baja la de esa versión de GitHub, y solo se ofrece si es buena.
+
 ## 1.64.0 · 2 dic 2026
 
 - **Por dentro:** la versión y las novedades de Linux y del Mac se escriben en un solo sitio. Al construir el programa salen de ahí el número de la versión, esta lista, la de la web del proyecto (CHANGELOG) y el número de los README, y se comprueba que todo coincide. Lo que haces no cambia.

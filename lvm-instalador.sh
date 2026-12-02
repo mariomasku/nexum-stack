@@ -1012,7 +1012,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.64.0"
+APP_VERSION="1.65.0"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -17515,6 +17515,11 @@ QUE HACE
 
 VERSIONES
 
+1.65.0 (2 dic 2026)
+- Buscar actualizaciones: un nexum_X.Y.Z_all.deb que bajes tú de
+  GitHub a Descargas sin su firma (.sig) se ofrece igual: se baja la
+  de esa versión de GitHub, y solo se ofrece si es buena.
+
 1.64.0 (2 dic 2026)
 - Por dentro: la versión y las novedades de Linux y del Mac se escriben
   en un solo sitio. Al construir el programa salen de ahí el número de
@@ -20503,8 +20508,26 @@ function github_update() {
     return 0
 }
 
+# Un .deb de Descargas sin su firma (bajado a mano de GitHub): se copia a UPDATES_DIR (solo tuya) con la
+# firma de esa version, bajada de su publicacion en GitHub. Escribe la copia si la firma es buena
+function update_with_github_sig() {
+    local f=$1 v=$2 copy
+    [ -L "$UPDATES_DIR" ] && return 1
+    mkdir -p -m 700 "$UPDATES_DIR" && chmod 700 "$UPDATES_DIR" || return 1
+    copy=$UPDATES_DIR/nexum_${v}_all.deb
+    [ "$(readlink -f "$f")" == "$(readlink -f "$copy")" ] && return 1
+    # (una copia buena de esa versión, ya bajada de GitHub, no se toca)
+    update_signed "$copy" && return 1
+    cp -- "$f" "$copy.part" \
+        && curl -q --proto =https --proto-redir =https -fsSL --max-time 60 --max-filesize 65536 -o "$copy.sig" \
+            "https://github.com/$UPDATE_REPO/releases/download/v$v/nexum_${v}_all.deb.sig" 2> /dev/null \
+        && mv -f -- "$copy.part" "$copy" && update_signed "$copy" && echo "$copy" && return 0
+    rm -f -- "$copy.part" "$copy" "$copy.sig"
+    return 1
+}
+
 function gui_package() {
-    local dir f v best="" best_v=$APP_VERSION real unsigned=""
+    local dir f v best="" best_v=$APP_VERSION real unsigned="" signed
 
     command -v dpkg-deb > /dev/null || return 0
     github_update
@@ -20520,6 +20543,9 @@ function gui_package() {
             [ -n "$v" ] && dpkg --compare-versions "$v" gt "$best_v" || continue
             if update_signed "$f"; then
                 best=$f best_v=$v
+            elif signed=$(update_with_github_sig "$f" "$v"); then
+                # (sin su .sig al lado, con la de su publicación en GitHub)
+                best=$signed best_v=$v
             else
                 unsigned=$f
             fi
@@ -20527,7 +20553,7 @@ function gui_package() {
     done
     # Uno sin firma (hecho en este equipo con empaquetar-deb.sh, por ejemplo) solo en la terminal
     [ -z "$best" ] && [ -n "$unsigned" ] \
-        && echo "I|$(basename "$unsigned") no lleva la firma de quien publica el programa. Si es tuyo, instálalo en la terminal: sudo apt install $unsigned"
+        && echo "I|$(basename "$unsigned") no lleva la firma de quien publica el programa (ni está en GitHub con ella). Si es tuyo, instálalo en la terminal: sudo apt install $unsigned"
     if [ -n "$best" ]; then
         real=$(readlink -f "$best")
         echo "N|$best_v|$(date -r "$real" '+%d/%m/%Y %H:%M')|$(sha256sum "$real" | cut -d' ' -f1)|$real"
