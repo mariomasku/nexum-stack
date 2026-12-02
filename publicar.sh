@@ -55,8 +55,10 @@ git fetch -q origin main
 # La comprobación de GitHub de este commit (.github/workflows/comprobar.yml: la ventana del Mac compilada y
 # probada en un Mac, ShellCheck, ruff y las pruebas de lo común) tiene que haber acabado bien. Si aún no ha
 # acabado, se espera a que acabe
-RUN=$(gh run list -R "$REPO" --workflow comprobar.yml --commit "$(git rev-parse HEAD)" --limit 1 \
-    --json databaseId,status,conclusion -q '.[0] | "\(.databaseId) \(.status) \(.conclusion)"' 2> /dev/null || true)
+# (buscando su commit en las últimas: con --workflow y --commit a la vez, gh no devuelve nada)
+HEAD_SHA=$(git rev-parse HEAD)
+RUN=$(gh run list -R "$REPO" --workflow comprobar.yml --limit 30 --json databaseId,status,conclusion,headSha \
+    -q "[.[] | select(.headSha == \"$HEAD_SHA\")][0] // empty | \"\\(.databaseId) \\(.status) \\(.conclusion)\"" 2> /dev/null || true)
 [ -n "$RUN" ] || fail "GitHub no ha comprobado este commit: mira en Actions si la comprobación ha arrancado"
 read -r RUN_ID RUN_STATUS RUN_RESULT <<< "$RUN"
 if [ "$RUN_STATUS" != completed ]; then
