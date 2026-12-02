@@ -2419,7 +2419,107 @@ PROGRESS=""
 SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.60.20"
+APP_VERSION="1.61.0"
+
+# Lo que cambia entre Linux y Mac, para lo de src/comun
+# Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
+# (src/linux/plataforma.sh y src/mac/plataforma.sh), y lo común solo las usa a ellas. En el Mac, cada
+# versión es $BASE_DIR/XAMPP-<versión> (XAMPP-<versión>), con sus programas y sus datos en xamppfiles
+#
+#   version_label <versión>          el nombre que se enseña: XAMPP-8.2.12
+#   version_dir <versión>            su carpeta: /Library/Nexum/XAMPP-8.2.12
+#   version_name <carpeta>           de la carpeta, la versión
+#   version_dirs                     las carpetas de las versiones instaladas
+#   version_files <carpeta>          donde están bin/, var/mysql y phpmyadmin de esa versión
+#   active_files                     lo mismo de la versión activa (por su enlace)
+#   version_dir_trusted <versión>    root puede tocarla: es suya y no es un enlace
+#   db_cache_key <carpeta>           de qué versión son los datos de MariaDB (la caché de los tamaños)
+#   file_size <fichero>              en bytes
+#   file_owner / file_group <ruta>   el nombre del dueño y del grupo
+#   root_group                       el grupo de root para lo que instala root
+#   vsort                            ordena versiones (8.2.9 antes que 8.2.12), sin repetidas
+#   fd_watch <pid> <fd>              cómo se ve cuánto se ha leído: «modo|ruta» del fichero de progreso
+#   download_verified <url> <fichero> <sha256> <clave>   descarga con su suma y su firma (.asc)
+#   apache_reload_if_active <versión>   si es la activa y Apache está en marcha, lo recarga
+
+function version_label() {
+    echo "XAMPP-$1"
+}
+
+function version_dir() {
+    echo "$BASE_DIR/XAMPP-$1"
+}
+
+function version_name() {
+    echo "${1##*/XAMPP-}"
+}
+
+# (de la más antigua a la más nueva; hasta la 1.36, XAMPP-X.Y)
+function version_dirs() {
+    local dir name
+
+    for dir in "$BASE_DIR"/XAMPP-*; do
+        name=${dir##*/XAMPP-}
+        [ -d "$dir" ] && [ ! -L "$dir" ] && [[ "$name" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] && echo "$name $dir"
+    done | sort -t. -k1,1n -k2,2n -k3,3n | cut -d' ' -f2-
+}
+
+function version_files() {
+    echo "$1/xamppfiles"
+}
+
+function active_files() {
+    echo "$LINK/xamppfiles"
+}
+
+# (sin sudo, en las pruebas, no hay nada de root que proteger)
+function version_dir_trusted() {
+    [ -z "$SUDO" ] || trusted_version_dir "$(version_dir "$1")"
+}
+
+function db_cache_key() {
+    version_name "$1"
+}
+
+function file_size() {
+    stat -f %z "$1"
+}
+
+function file_owner() {
+    stat -f %Su "$1"
+}
+
+function file_group() {
+    stat -f %Sg "$1"
+}
+
+function root_group() {
+    echo admin
+}
+
+# (macOS no tiene sort -V; 1.3.9 < 1.3.9a < 1.3.10)
+function vsort() {
+    python3 -I -c 'import re, sys
+items = {line.strip() for line in sys.stdin if line.strip()}
+key = lambda s: [(0, int(p)) if p.isdigit() else (1, p) for p in re.findall(r"\d+|[a-z]+", s)]
+print("\n".join(sorted(items, key=key)))'
+}
+
+# (macOS no tiene /proc: lsof dice por dónde va)
+function fd_watch() {
+    echo "lsof|$1:$2"
+}
+
+function download_verified() {
+    download "$1" "$2" "$3" "$1.asc" "$4"
+}
+
+function apache_reload_if_active() {
+    if [ "$(active_dir)" == "$(realpath_f "$(version_dir "$1")")" ] && service_running apache; then
+        run xampp_ctl reloadapache > /dev/null
+    fi
+    return 0
+}
 
 # Actualizaciones: las publicaciones (Releases) del repositorio de GitHub. Las que traen la version
 # de Mac llevan nexum-mac-<version>.zip (hasta la 1.57.10, lvm-instalador-mac-<version>.zip; la 1.57.11
@@ -2878,14 +2978,6 @@ function ui_input() {
 # Utilidades (macOS no tiene sort -V, md5sum ni sha256sum)
 # ===========================================================================
 
-# Ordena versiones (1.3.9 < 1.3.9a < 1.3.10) y quita repetidas
-function vsort() {
-    python3 -I -c 'import re, sys
-items = {line.strip() for line in sys.stdin if line.strip()}
-key = lambda s: [(0, int(p)) if p.isdigit() else (1, p) for p in re.findall(r"\d+|[a-z]+", s)]
-print("\n".join(sorted(items, key=key)))'
-}
-
 function sha256_of() {
     shasum -a 256 "$1" | cut -d' ' -f1
 }
@@ -2905,21 +2997,6 @@ function cpu_count() {
 # ===========================================================================
 # Deteccion de lo instalado
 # ===========================================================================
-
-# Carpetas de las versiones instaladas (/Applications/XAMPP-X.Y.Z; hasta la 1.36, XAMPP-X.Y), de la
-# mas antigua a la mas nueva
-function version_dirs() {
-    local dir name
-
-    for dir in "$BASE_DIR"/XAMPP-*; do
-        name=${dir##*/XAMPP-}
-        [ -d "$dir" ] && [ ! -L "$dir" ] && [[ "$name" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] && echo "$name $dir"
-    done | sort -t. -k1,1n -k2,2n -k3,3n | cut -d' ' -f2-
-}
-
-function version_name() {
-    echo "${1##*/XAMPP-}"
-}
 
 function php_version() {
     cat "$1/xamppfiles/etc/pvm-php" 2> /dev/null
@@ -18028,7 +18105,7 @@ function gui_db_check() {
 
     local version=$(version_name "$active") out
     if [ ! -x "$DB_CLIENT" ]; then
-        echo "no|XAMPP-$version no tiene el cliente de MariaDB (bin/mysql)."
+        echo "no|$(version_label "$version") no tiene el cliente de MariaDB (bin/mysql)."
 
         return 0
     fi
@@ -18038,7 +18115,7 @@ function gui_db_check() {
     elif [[ "$out" == *1045* ]] || [[ "$out" == *"Access denied"* ]]; then
         echo "clave|$version"
     else
-        echo "no|El MariaDB de XAMPP-$version no está en marcha. Arráncalo antes."
+        echo "no|El MariaDB de $(version_label "$version") no está en marcha. Arráncalo en Versiones de PHP."
     fi
 }
 
@@ -18052,7 +18129,7 @@ function gui_db_sizes() {
     mkdir -p -m 700 "$LOG_DIR/cache" || return 0
     active=$(active_dir)
     if [ -n "$active" ] && check=$(gui_db_check) && [[ "$check" == ok\|* ]]; then
-        owner=$(version_name "$active")
+        owner=$(db_cache_key "$active")
         out=$("${DB_SAFE[@]}" "$DB_CLIENT" -uroot -N -B -e "SELECT table_schema, SUM(data_length + index_length) FROM information_schema.tables GROUP BY table_schema" < /dev/null 2> /dev/null)
         if [ -n "$out" ] && valid_version_name "$owner"; then
             { [ -f "$cache" ] && awk -F'|' -v v="$owner" '$1 != v' "$cache"
@@ -18294,14 +18371,14 @@ function create_database() {
     [ $rc -ne 0 ] && return $rc
 
     if db_exists "$db"; then
-        echo "Ya hay una base de datos $db en XAMPP-$DB_FOLDER"
+        echo "Ya hay una base de datos $db en $(version_label "$DB_FOLDER")"
 
         return 1
     fi
 
     run "${DB_SAFE[@]}" "$DB_CLIENT" -uroot -e "CREATE DATABASE \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci" < /dev/null || return 1
-    db_note_import "$LINK/xamppfiles/var/mysql" "$db"
-    echo "Base de datos $db creada en XAMPP-$DB_FOLDER"
+    db_note_import "$(active_files)/var/mysql" "$db"
+    echo "Base de datos $db creada en $(version_label "$DB_FOLDER")"
 }
 
 # Tablas y tamaño (bytes) de una base: I|tablas|bytes
@@ -18313,7 +18390,7 @@ function gui_db_info() {
     [ $rc -ne 0 ] && return $rc
 
     if ! db_exists "$db"; then
-        echo "No hay ninguna base de datos $db en XAMPP-$DB_FOLDER"
+        echo "No hay ninguna base de datos $db en $(version_label "$DB_FOLDER")"
 
         return 1
     fi
@@ -18333,15 +18410,15 @@ function drop_database() {
     [ $rc -ne 0 ] && return $rc
 
     if ! db_exists "$db"; then
-        echo "No hay ninguna base de datos $db en XAMPP-$DB_FOLDER"
+        echo "No hay ninguna base de datos $db en $(version_label "$DB_FOLDER")"
 
         return 1
     fi
 
     if [ $backup -eq 1 ]; then
-        # (con export_database, como en Linux: la copia no lleva el administrador de pruebas ni los cambios del
-        # correo de pruebas, que son de este Mac, y la descarga es la misma que «Descargar»)
-        local dest="$COPIES_DIR/bbdd/XAMPP-$DB_FOLDER/$db-$(date +%Y%m%d-%H%M%S).sql.gz"
+        # (con export_database: la copia no lleva el administrador de pruebas ni los cambios del correo de
+        # pruebas, que son de este equipo, y la descarga es la misma que «Descargar»)
+        local dest="$COPIES_DIR/bbdd/$(version_label "$DB_FOLDER")/$db-$(date +%Y%m%d-%H%M%S).sql.gz"
         echo "Guardando copia de $db..."
         copies_dir_of "$dest"
         if ! export_database "$db" "$dest" "$DB_FOLDER"; then
@@ -18352,9 +18429,9 @@ function drop_database() {
         fi
     fi
 
-    echo "Borrando la base de datos $db de XAMPP-$DB_FOLDER..."
+    echo "Borrando la base de datos $db de $(version_label "$DB_FOLDER")..."
     run "${DB_SAFE[@]}" "$DB_CLIENT" -uroot -e "DROP DATABASE \`$db\`" < /dev/null || return 1
-    db_note_import "$LINK/xamppfiles/var/mysql" "$db"
+    db_note_import "$(active_files)/var/mysql" "$db"
     # (si estaba marcada para borrar, ya no)
     db_mark_set "$DB_FOLDER" "$db" ""
     echo "Base de datos $db borrada"
@@ -18420,9 +18497,6 @@ with zipfile.ZipFile(sys.stdout.buffer, "w", zipfile.ZIP_DEFLATED) as z:
         shutil.copyfileobj(sys.stdin.buffer, m, 1 << 20)
 '
 
-# MariaDB temporal de una version que no esta en marcha: sin red, sin comprobar usuarios
-# (--skip-grant-tables: solo se llega por un socket en una carpeta temporal). Deja el socket en
-# DB_TMP_SOCK; db_temp_stop lo para.
 # ¿Responde un MariaDB en ese socket? db_socket_alive <socket>
 function db_socket_alive() {
     python3 -I -c 'import socket, sys
@@ -18434,6 +18508,9 @@ except OSError:
     sys.exit(1)' "$1" 2> /dev/null
 }
 
+# MariaDB temporal de una version que no esta en marcha: sin red, sin comprobar usuarios
+# (--skip-grant-tables: solo se llega por un socket en una carpeta temporal). Deja el socket en
+# DB_TMP_SOCK; db_temp_stop lo para.
 DB_TMP=""
 function db_temp_start() {
     local root=$1/xamppfiles data=$1/xamppfiles/var/mysql user grants=(--skip-grant-tables)
@@ -19353,11 +19430,12 @@ function export_database() {
 # admiten, pero ya no hacen falta.
 # Las copias hechas con mariadb-dump moderno empiezan por "/*M!999999\- enable the sandbox mode */"
 # (o "/*!999999\- ...", sin la M, la de 10.5.25, 10.6.18, 10.11.8 y 11.x de esa tanda),
-# que los clientes de MariaDB anteriores a 10.5.25 no entienden: esa primera linea se quita al
-# vuelo, sin tocar el fichero.
+# que los clientes de MariaDB anteriores a 10.5.25 (el de XAMPP es 10.4) no entienden: esa primera
+# linea se quita al vuelo, sin tocar el fichero.
 # Avance: el fichero se abre como descriptor 3 del script y los programas que lo leen comparten su
-# posicion, que se lee con lsof (fd_offset). Con LVM_PROGRESO (o $PROGRESS, en el panel) se escribe
-# una linea S con modo lsof; en una terminal con pv se muestra la barra de pv.
+# posicion, que se ve en /proc/<pid>/fdinfo/3 en Linux (asi lo hace pv -d) y con lsof en el Mac
+# (fd_watch). Con LVM_PROGRESO (o $PROGRESS, en el panel del Mac) se escribe una linea S con ese modo
+# para la ventana; en una terminal con pv se muestra la barra de pv.
 function import_database() {
     local file=$1 db=$2 create=0 backup=0 told=0 saved="" project="" rc as_root=0
     shift 2
@@ -19422,7 +19500,7 @@ function import_database() {
     if [ -n "$DB_TARGET_FOLDER" ]; then
         DB_FOLDER=$DB_TARGET_FOLDER
         DB_VERSION=$("${DB_SAFE[@]}" "$DB_CLIENT" -uroot -N -e "SELECT VERSION()" < /dev/null 2> /dev/null | cut -d- -f1)
-        [ -n "$DB_VERSION" ] || { echo "No se puede entrar en el MariaDB de XAMPP-$DB_FOLDER"; return 1; }
+        [ -n "$DB_VERSION" ] || { echo "No se puede entrar en el MariaDB de $(version_label "$DB_FOLDER")"; return 1; }
     else
         db_connect
         rc=$?
@@ -19430,17 +19508,17 @@ function import_database() {
     fi
 
     # --binary-mode: el cliente no ejecuta sus propios comandos que traiga el volcado (\! orden,
-    # system, source, tee: con ellos un .sql manipulado ejecutaria programas en este Mac), solo SQL.
-    # --local-infile=0: el volcado no puede leer ficheros del Mac (LOAD DATA LOCAL INFILE)
+    # system, source, tee: con ellos un .sql manipulado ejecutaria programas en este equipo), solo
+    # SQL. --local-infile=0: el volcado no puede leer ficheros del equipo (LOAD DATA LOCAL INFILE)
     local mysql=("${DB_SAFE[@]}" "$DB_CLIENT" -uroot --default-character-set=utf8mb4 --binary-mode --local-infile=0)
-    local size=$(stat -f %z "$file") name=$(basename "$file")
+    local size=$(file_size "$file") name=$(basename "$file")
     # (el nombre va en el fichero de progreso, separado por |)
     name=${name//[|$'\n'$'\r']/_}
     local progress=${LVM_PROGRESO:-$PROGRESS}
 
     echo "Fichero: $file ($(human_size "$size"))"
     [ $kind == zip ] && echo "Dentro del zip: $inner ($(human_size "$inner_size"), se descomprime al vuelo)"
-    echo "Destino: base $db en XAMPP-$DB_FOLDER (MariaDB $DB_VERSION)"
+    echo "Destino: base $db en $(version_label "$DB_FOLDER") (MariaDB $DB_VERSION)"
     [ $sandbox -eq 1 ] && echo "Se quita la linea del modo sandbox (/*M!999999\- o /*!999999\- enable the sandbox mode */), que los MariaDB antiguos no entienden"
     # (antes de crear o vaciar la base: si no se puede cargar, no se toca nada)
     # Con FEDERATED, CONNECT o SPIDER activos, una tabla del volcado podria conectarse a este mismo
@@ -19456,7 +19534,7 @@ function import_database() {
     fi
     if ! db_exists "$db"; then
         if [ $create -eq 0 ]; then
-            echo "La base $db no existe en XAMPP-$DB_FOLDER (con --crear se crea)"
+            echo "La base $db no existe en $(version_label "$DB_FOLDER") (con --crear se crea)"
 
             return 1
         fi
@@ -19471,21 +19549,13 @@ function import_database() {
             return 1
         fi
         if [ "$tables" -gt 0 ] && [ $backup -eq 1 ]; then
-            saved="$COPIES_DIR/bbdd/XAMPP-$DB_FOLDER/$db-antes-de-cargar-$(date +%Y%m%d-%H%M%S).sql.gz"
+            saved="$COPIES_DIR/bbdd/$(version_label "$DB_FOLDER")/$db-antes-de-cargar-$(date +%Y%m%d-%H%M%S).sql.gz"
             echo "$db ya tiene $tables $([ "$tables" == 1 ] && echo tabla || echo tablas): se borran todas antes de cargar."
             echo "Antes se guarda una copia suya en $saved"
-            local dump=${LVM_BD_VOLCADO:-$(dirname "$DB_CLIENT")/mysqldump}
-            if [ "$DRY" -eq 1 ]; then
-                echo "  [simulacion] mysqldump $db | gzip > $saved"
-            else
-                copies_dir_of "$saved"
-                if ! ( set -o pipefail; "${DB_SAFE[@]}" "$dump" -uroot --default-character-set=utf8mb4 --single-transaction \
-                    --routines --triggers --events "$db" < /dev/null | gzip > "$saved" ); then
-                    rm -f "$saved"
-                    echo "No se ha podido guardar la copia de $db, asi que no se ha cambiado nada."
-                    return 1
-                fi
-                echo "Copia guardada: $saved ($(du -h "$saved" | cut -f1))"
+            copies_dir_of "$saved"
+            if ! export_database "$db" "$saved" "$DB_FOLDER"; then
+                echo "No se ha podido guardar la copia de $db, asi que no se ha cambiado nada."
+                return 1
             fi
         fi
         if [ "$tables" -gt 0 ] && [ $backup -eq 0 ] && [ $told -eq 0 ]; then
@@ -19567,11 +19637,14 @@ function import_database() {
     local start=$(date +%s)
 
     exec 3< "$file"
+    # (el pid, fuera de $(…): dentro seria el de esa subshell)
+    local me=$BASHPID watch
+    watch=$(fd_watch "$me" 3)
     if [ -n "$TASK_OWNER" ]; then
-        task_detail "cargando" lsof "$BASHPID:3" "$size" "$start"
+        task_detail "cargando" "${watch%%|*}" "${watch#*|}" "$size" "$start"
     elif [ -n "$progress" ]; then
         { echo "I|1|1|Cargando $name en $db|$start"
-          echo "S|1|0|100|cargando|lsof|$BASHPID:3|$size|$start"; } >> "$progress"
+          echo "S|1|0|100|cargando|$watch|$size|$start"; } >> "$progress"
     fi
     echo "Cargando..."
     if [ -z "$progress" ] && [ -t 2 ] && command -v pv > /dev/null; then
@@ -19629,7 +19702,7 @@ function import_database() {
 
     local tables=$("${mysql[@]}" -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$db'" < /dev/null)
     echo "Cargado en $((secs / 60)) min $((secs % 60)) s. La base $db tiene ahora $tables $([ "$tables" == 1 ] && echo tabla || echo tablas)."
-    db_note_import "${DB_TARGET_DATA:-$LINK/xamppfiles/var/mysql}" "$db" "$(date +%s)"
+    db_note_import "${DB_TARGET_DATA:-$(active_files)/var/mysql}" "$db" "$(date +%s)"
     # Administrador de pruebas para el boton del panel de Cargar proyecto (WordPress o PrestaShop)
     local admin
     admin=$(test_admin "$db" "$project")
@@ -20122,7 +20195,7 @@ function db_error_log() {
 # propio mysql_upgrade, solo las del sistema: las bases de los proyectos no se tocan), despues de
 # guardar (con --copia) una copia de la base mysql en ~/nexum-backups, y vacia su registro de errores si es grande
 function repair_db_system() {
-    local dir name upgrade dump log size backup="" out copy=0
+    local dir files name upgrade dump log size backup="" out copy=0
     [ "$1" == "--copia" ] && copy=1
     dir=$(active_dir)
     if [ -z "$dir" ] || ! lampp_running; then
@@ -20134,19 +20207,22 @@ function repair_db_system() {
         return 1
     fi
     name=$(basename "$dir")
-    if [ -x "$dir/xamppfiles/mysql/bin/mariadb-upgrade" ] && [ -x "$dir/xamppfiles/mysql/bin/mariadb-dump" ]; then
-        upgrade=("$dir/xamppfiles/mysql/bin/mariadb-upgrade") dump=("$dir/xamppfiles/mysql/bin/mariadb-dump")
+    files=$(version_files "$dir")
+    if [ -x "$files/mysql/bin/mariadb-upgrade" ] && [ -x "$files/mysql/bin/mariadb-dump" ]; then
+        upgrade=("$files/mysql/bin/mariadb-upgrade") dump=("$files/mysql/bin/mariadb-dump")
+    elif [ -x "$files/bin/mysql_upgrade" ] && [ -x "$files/bin/mysqldump" ]; then
+        upgrade=("$files/bin/mysql_upgrade") dump=("$files/bin/mysqldump")
     else
-        echo "$name no tiene mariadb-upgrade"
+        echo "$name no tiene mariadb-upgrade ni mysql_upgrade"
         return 1
     fi
-    upgrade+=(--no-defaults -S "$dir/xamppfiles/var/mysql/mysql.sock" -uroot)
-    dump+=(--no-defaults -S "$dir/xamppfiles/var/mysql/mysql.sock" -uroot)
+    upgrade+=(--no-defaults -S "$files/var/mysql/mysql.sock" -uroot)
+    dump+=(--no-defaults -S "$files/var/mysql/mysql.sock" -uroot)
     log=$(db_error_log "$dir")
     # mysql_upgrade escribe en la carpeta de datos (mysql_upgrade_info): se ejecuta con su dueño
     # (mysql, o tu usuario en el Mac), nunca como root. Con sudo -u, MYSQL_PWD no pasaria
     local owner as_owner=()
-    owner=$(stat -f %Su "$dir/xamppfiles/var/mysql" 2> /dev/null)
+    owner=$(file_owner "$files/var/mysql" 2> /dev/null)
     if [ -n "$owner" ] && [ "$owner" != "$(id -un)" ]; then
         [[ "$owner" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$ ]] && [ "$owner" != root ] || {
             echo "La carpeta de datos de $name es de $owner: no se ejecuta mysql_upgrade con ese usuario."
@@ -20207,16 +20283,17 @@ function repair_db_system() {
     fi
     # El registro: si pasa de 100 MB se vacia (solo son errores, ya corregidos; MariaDB sigue
     # escribiendo en el mismo fichero)
-    if [ -n "$log" ] && [ -f "$log" ] && [ ! -L "$log" ] && [[ "$log" == "$dir"/xamppfiles/var/mysql/*.err ]]; then
-        size=$(stat -f %z "$log")
+    if [ -n "$log" ] && [ -f "$log" ] && [ ! -L "$log" ] && [[ "$log" == "$files"/var/mysql/*.err ]]; then
+        size=$(file_size "$log")
         if [ "$size" -gt 104857600 ]; then
             echo "El registro de errores de MariaDB ($log) ocupa $((size / 1048576)) MB: se vacia."
-            # (en el Mac el registro es tuyo: MariaDB corre con tu usuario; sin sudo, que vaciaria lo
-            # que apuntara un enlace puesto ahi)
+            # (con su dueño, no como root: no hace falta, y root seguiria un enlace puesto ahi. En Linux
+            # es mysql; en el Mac, tu usuario, que es quien corre MariaDB)
             if [ "$DRY" -eq 1 ]; then
                 echo "  [simulacion] vaciar $log"
-            elif ! : > "$log"; then
-                echo "No se ha podido vaciar (no es tuyo): vacialo a mano con: sudo sh -c ': > \"$log\"'"
+            elif ! "${as_owner[@]}" sh -c ': > "$1"' sh "$log"; then
+                echo "No se ha podido vaciar: vacialo a mano con: sudo -u ${owner:-$(id -un)} sh -c ': > \"$log\"'"
+                return 1
             fi
         fi
     fi
@@ -46749,6 +46826,20 @@ QUE HACE
 
 VERSIONES
 
+1.61.0 (2 dic 2026)
+- Por dentro: lo de las BBDD y phpMyAdmin que era igual en Linux y en
+  el Mac está ahora una sola vez para los dos, y un arreglo vale para
+  los dos a la vez. Lo que cambia de un sistema a otro (las rutas y el
+  nombre de las versiones, lampp- o XAMPP-) va aparte. Lo que haces no
+  cambia.
+- Mac: la copia de una BBDD que se guarda antes de cargar otra encima
+  se hace como en Linux y como al borrarla, sin el administrador de
+  pruebas ni los cambios del correo de pruebas, que son de este equipo.
+- Linux: los tamaños al cargar una BBDD salen como en el Mac (1,5 MB).
+- Reparar las tablas del sistema de MariaDB: si su registro de errores
+  no se puede vaciar, se dice cómo hacerlo a mano y la tarea acaba con
+  error (antes, en el Mac, acababa bien sin vaciarlo).
+
 1.60.20 (2 dic 2026)
 - Actualizar proyecto: lo que va «en git» y «fuera de git» se mira
   antes de copiar nada, con el .gitignore de tu proyecto. Si el código
@@ -50747,20 +50838,20 @@ function update_pma() {
     local version=$1 root dir php cur want tmp sum new grp d rc=0
     if [ "$version" == "--todas" ]; then
         for d in $(version_dirs); do
-            [ -f "$d/xamppfiles/phpmyadmin/config.inc.php" ] || continue
+            [ -f "$(version_files "$d")/phpmyadmin/config.inc.php" ] || continue
             update_pma "$(version_name "$d")" || rc=1
         done
         return $rc
     fi
-    valid_version_name "$version" && [ -d "$BASE_DIR/XAMPP-$version" ] \
+    valid_version_name "$version" && [ -d "$(version_dir "$version")" ] \
         || { echo "No existe la version $version"; return 1; }
-    root="$BASE_DIR/XAMPP-$version/xamppfiles"
+    root=$(version_files "$(version_dir "$version")")
     dir=$root/phpmyadmin
     if [ ! -f "$dir/config.inc.php" ]; then
         echo "$version no tiene phpMyAdmin con su configuracion ($dir/config.inc.php)"
         return 1
     fi
-    php=$(php_version "$BASE_DIR/XAMPP-$version")
+    php=$(php_version "$(version_dir "$version")")
     cur=$(pma_installed "$dir")
     want=$(pma_for_php "$php")
     [[ "$want" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "No se ha podido saber que phpMyAdmin poner"; return 1; }
@@ -50776,15 +50867,14 @@ function update_pma() {
     fi
     # Antes de cambiar nada como root: la carpeta de la version tiene que ser de root (y en
     # Linux, /opt tambien), no un enlace que lleve a otro sitio
-    if [ -n "$SUDO" ] && { [ -L "$dir" ] || ! trusted_version_dir "$BASE_DIR/XAMPP-$version"; }; then
-        echo "No se cambia phpMyAdmin: XAMPP-$version no es de root (nexum asegurar --todas)"
+    if [ -L "$dir" ] || ! version_dir_trusted "$version"; then
+        echo "No se cambia phpMyAdmin: $(version_label "$version") no es de root (nexum asegurar --todas)"
         return 1
     fi
     task_step
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/lvm-pma.XXXXXX") || return 1
     sum=$(pma_sum "$want")
-    if ! download "https://files.phpmyadmin.net/phpMyAdmin/$want/phpMyAdmin-$want-all-languages.tar.xz" "$tmp/pma.tar.xz" "$sum" \
-            "https://files.phpmyadmin.net/phpMyAdmin/$want/phpMyAdmin-$want-all-languages.tar.xz.asc" PMA \
+    if ! download_verified "https://files.phpmyadmin.net/phpMyAdmin/$want/phpMyAdmin-$want-all-languages.tar.xz" "$tmp/pma.tar.xz" "$sum" PMA \
             || ! tar -xJf "$tmp/pma.tar.xz" -C "$tmp"; then
         rm -rf "$tmp"
         return 1
@@ -50808,7 +50898,7 @@ if m is None or len(m.group(2)) < 32:
         text = text.rstrip() + "\n" + assign + "; /* lvm-instalador */\n"
     open(path, "w", encoding="utf-8", errors="surrogateescape").write(text)
 PY
-    grp=$(stat -f %Sg "$dir/tmp" 2> /dev/null || echo root)
+    grp=$(file_group "$dir/tmp" 2> /dev/null || echo root)
     # phpMyAdmin no trae enlaces: uno en la carpeta (que es tuya hasta que root la copia) seria de
     # otro programa. Se mira otra vez en la copia, ya de root, y tmp la crea root vacia (si fuera un
     # enlace, root cambiaria el dueño y los permisos de lo que apunta)
@@ -50825,7 +50915,7 @@ PY
     fi
     if ! { $SUDO cp -R "$new" "$dir" \
             && [ -z "$($SUDO find "$dir" -type l -print -quit)" ] \
-            && $SUDO chown -R root:admin "$dir" \
+            && $SUDO chown -R "root:$(root_group)" "$dir" \
             && $SUDO chmod -R go-w "$dir" \
             && $SUDO rm -rf "$dir/tmp" \
             && $SUDO install -d -o 0 -g "$grp" -m 775 "$dir/tmp"; }; then
@@ -50835,9 +50925,7 @@ PY
         return 1
     fi
     rm -rf "$tmp"
-    if [ "$(active_dir)" == "$(realpath_f "$BASE_DIR/XAMPP-$version")" ] && service_running apache; then
-        run xampp_ctl reloadapache > /dev/null
-    fi
+    apache_reload_if_active "$version"
     echo "phpMyAdmin $want instalado en $version"
 }
 

@@ -40,7 +40,7 @@ fi
 check "install_stack crea phpmyadmin/tmp y tmp como root (sin chown ni chmod sobre lo copiado)" \
     'grep -q "sudo install -d -o 0 -g \"\$web_group\" -m 775 \"\$target/phpmyadmin/tmp\"" "$SRC" && ! grep -q "sudo chmod 1777 \"\$target/tmp\"" "$SRC"'
 check "install_stack vuelve a mirar los enlaces en la copia de root (y un fallo de python no vale)" 'grep -q "links=\$(\$SUDO /usr/bin/python3 -I -c \"\$BUILD_LINKS_PY\" \"\$target\" \"\$target\") && \[ -z \"\$links\" \]" "$SRC"'
-check "actualizar phpMyAdmin: sin chown ni chmod sobre su tmp copiado" '! grep -q "sudo chown \"root:\$grp\" \"\$dir/tmp\"" "$SRC" && grep -q "sudo install -d -o 0 -g \"\$grp\" -m 775 \"\$dir/tmp\"" "$SRC"'
+check "actualizar phpMyAdmin: sin chown ni chmod sobre su tmp copiado" '! grep -qE "(sudo|\\\$SUDO) chown \"root:\$grp\" \"\$dir/tmp\"" "$SRC" && grep -q "\$SUDO install -d -o 0 -g \"\$grp\" -m 775 \"\$dir/tmp\"" "$SRC"'
 
 # --- PID del MariaDB temporal ---
 extract "$SRC" db_temp_pid || exit 1

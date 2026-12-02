@@ -15,15 +15,7 @@ IMPORT_CONNECTIONS=4
 # terminal de la tarea, con el permiso de sudo recordado: siempre sin esos ficheros
 DB_SAFE=(/usr/bin/env -u MYSQL_HOME -u MARIADB_HOME HOME=/var/empty)
 
-# Tamaño legible: 1,5 GB
-function human_size() {
-    awk -v n="${1:-0}" 'BEGIN {
-        split("B KB MB GB TB", u); i = 1
-        while (n >= 1024 && i < 5) { n /= 1024; i++ }
-        s = (i == 1) ? sprintf("%d %s", n, u[i]) : sprintf("%.1f %s", n, u[i])
-        gsub(/\./, ",", s); print s
-    }'
-}
+#@incluir comun/interfaz/human_size.sh
 
 # Lo que ocupa en el disco cada proyecto de htdocs (du), para la lista de Proyectos:
 # T|carpeta|bytes|cuando se midio. Se guarda y se vuelven a medir los que tienen la medida de hace mas
@@ -64,74 +56,11 @@ function gui_project_sizes() {
     return 0
 }
 
-# ¿Se puede entrar en el MariaDB de la version activa? ok|version|mariadb / clave|version / no|motivo
-function gui_db_check() {
-    local active=$(active_dir)
-    if [ -z "$active" ]; then
-        echo "no|No hay ninguna versión activa."
+#@incluir comun/cargar-bases-datos-version/gui_db_check.sh
 
-        return 0
-    fi
+#@incluir comun/cargar-bases-datos-version/gui_db_sizes.sh
 
-    local version=$(version_name "$active") out
-    if [ ! -x "$DB_CLIENT" ]; then
-        echo "no|XAMPP-$version no tiene el cliente de MariaDB (bin/mysql)."
-
-        return 0
-    fi
-
-    if out=$("${DB_SAFE[@]}" "$DB_CLIENT" -uroot -N -e 'SELECT VERSION()' < /dev/null 2>&1); then
-        echo "ok|$version|${out%%-*}"
-    elif [[ "$out" == *1045* ]] || [[ "$out" == *"Access denied"* ]]; then
-        echo "clave|$version"
-    else
-        echo "no|El MariaDB de XAMPP-$version no está en marcha. Arráncalo antes."
-    fi
-}
-
-# Tamaño de cada BBDD (datos e indices, de information_schema) de la version activa en marcha. Se
-# guarda para enseñar tambien el de las demas versiones (sus carpetas de datos no se pueden leer sin
-# sudo): Z|version de las BBDD|base|bytes|cuando se midio (segundos desde 1970). La cache se
-# rehace en un fichero nuevo que sustituye al anterior (sin sed -i)
-function gui_db_sizes() {
-    local cache=$LOG_DIR/cache/bbdd-tamanos active owner out check now
-    now=$(date +%s)
-    mkdir -p -m 700 "$LOG_DIR/cache" || return 0
-    active=$(active_dir)
-    if [ -n "$active" ] && check=$(gui_db_check) && [[ "$check" == ok\|* ]]; then
-        owner=$(version_name "$active")
-        out=$("${DB_SAFE[@]}" "$DB_CLIENT" -uroot -N -B -e "SELECT table_schema, SUM(data_length + index_length) FROM information_schema.tables GROUP BY table_schema" < /dev/null 2> /dev/null)
-        if [ -n "$out" ] && valid_version_name "$owner"; then
-            { [ -f "$cache" ] && awk -F'|' -v v="$owner" '$1 != v' "$cache"
-              awk -F'\t' -v v="$owner" -v t="$now" '$1 ~ /^[A-Za-z0-9_-]+$/ && $2 ~ /^[0-9]+$/ { print v "|" $1 "|" $2 "|" t }' <<< "$out"
-            } > "$cache.nuevo" && mv -f "$cache.nuevo" "$cache"
-        fi
-    fi
-    [ -f "$cache" ] && grep -E '^[A-Za-z0-9._-]+\|[A-Za-z0-9_-]+\|[0-9]+\|[0-9]+$' "$cache" | sed 's/^/Z|/'
-    return 0
-}
-
-# Conexion con el MariaDB activo: deja en DB_FOLDER la version activa y en DB_VERSION la de MariaDB.
-# Si no se puede, explica por que (sale con 3 si hace falta la contraseña de root)
-function db_connect() {
-    local check=$(gui_db_check)
-    case "$check" in
-        ok\|*)
-            DB_FOLDER=$(cut -d'|' -f2 <<< "$check")
-            DB_VERSION=$(cut -d'|' -f3 <<< "$check")
-            ;;
-        clave\|*)
-            echo "MariaDB pide la contraseña de root: ponla en la variable MYSQL_PWD"
-
-            return 3
-            ;;
-        *)
-            echo "${check#no|}"
-
-            return 1
-            ;;
-    esac
-}
+#@incluir comun/cargar-bases-datos-version/db_connect.sh
 
 #@incluir comun/cargar-bases-datos-version/db_valid_name.sh
 #@incluir comun/cargar-bases-datos-version/db_mark_drop.sh
@@ -141,80 +70,11 @@ function db_list_active() {
         | grep -vxE "$DB_SYSTEM" | sort -f
 }
 
-# crear-bd <base>: base vacia en utf8mb4_general_ci (como las de XAMPP)
-function create_database() {
-    local db=$1 rc
-    db_valid_name "$db" || return 1
-    db_connect
-    rc=$?
-    [ $rc -ne 0 ] && return $rc
+#@incluir comun/cargar-bases-datos-version/create_database.sh
 
-    if db_exists "$db"; then
-        echo "Ya hay una base de datos $db en XAMPP-$DB_FOLDER"
+#@incluir comun/cargar-bases-datos-version/gui_db_info.sh
 
-        return 1
-    fi
-
-    run "${DB_SAFE[@]}" "$DB_CLIENT" -uroot -e "CREATE DATABASE \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci" < /dev/null || return 1
-    db_note_import "$LINK/xamppfiles/var/mysql" "$db"
-    echo "Base de datos $db creada en XAMPP-$DB_FOLDER"
-}
-
-# Tablas y tamaño (bytes) de una base: I|tablas|bytes
-function gui_db_info() {
-    local db=$1 rc
-    db_valid_name "$db" || return 1
-    db_connect
-    rc=$?
-    [ $rc -ne 0 ] && return $rc
-
-    if ! db_exists "$db"; then
-        echo "No hay ninguna base de datos $db en XAMPP-$DB_FOLDER"
-
-        return 1
-    fi
-
-    "${DB_SAFE[@]}" "$DB_CLIENT" -uroot -N -e "SELECT CONCAT('I|', COUNT(*), '|', COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0))
-        FROM information_schema.TABLES WHERE TABLE_SCHEMA='$db'" < /dev/null
-}
-
-# borrar-bd <base> [--copia]: elimina la base y todo su contenido. Con --copia guarda antes un
-# volcado en ~/nexum-backups (se puede volver a cargar con importar-bd); si la copia falla, no se borra
-function drop_database() {
-    local db=$1 backup=0 rc
-    [ "$2" == "--copia" ] && backup=1
-    db_valid_name "$db" || return 1
-    db_connect
-    rc=$?
-    [ $rc -ne 0 ] && return $rc
-
-    if ! db_exists "$db"; then
-        echo "No hay ninguna base de datos $db en XAMPP-$DB_FOLDER"
-
-        return 1
-    fi
-
-    if [ $backup -eq 1 ]; then
-        # (con export_database, como en Linux: la copia no lleva el administrador de pruebas ni los cambios del
-        # correo de pruebas, que son de este Mac, y la descarga es la misma que «Descargar»)
-        local dest="$COPIES_DIR/bbdd/XAMPP-$DB_FOLDER/$db-$(date +%Y%m%d-%H%M%S).sql.gz"
-        echo "Guardando copia de $db..."
-        copies_dir_of "$dest"
-        if ! export_database "$db" "$dest" "$DB_FOLDER"; then
-            rm -f "$dest"
-            echo "No se ha podido guardar la copia, asi que NO se borra nada."
-
-            return 1
-        fi
-    fi
-
-    echo "Borrando la base de datos $db de XAMPP-$DB_FOLDER..."
-    run "${DB_SAFE[@]}" "$DB_CLIENT" -uroot -e "DROP DATABASE \`$db\`" < /dev/null || return 1
-    db_note_import "$LINK/xamppfiles/var/mysql" "$db"
-    # (si estaba marcada para borrar, ya no)
-    db_mark_set "$DB_FOLDER" "$db" ""
-    echo "Base de datos $db borrada"
-}
+#@incluir comun/cargar-bases-datos-version/drop_database.sh
 
 # Posicion de lectura del descriptor <fd> del proceso <pid> ("pid:fd"). macOS no tiene /proc: se
 # consulta con lsof, que da la posicion como 0t<decimal> o, si es grande, como 0x<hexadecimal>
@@ -276,20 +136,11 @@ with zipfile.ZipFile(sys.stdout.buffer, "w", zipfile.ZIP_DEFLATED) as z:
         shutil.copyfileobj(sys.stdin.buffer, m, 1 << 20)
 '
 
+#@incluir comun/cargar-bases-datos-version/db_socket_alive.sh
+
 # MariaDB temporal de una version que no esta en marcha: sin red, sin comprobar usuarios
 # (--skip-grant-tables: solo se llega por un socket en una carpeta temporal). Deja el socket en
 # DB_TMP_SOCK; db_temp_stop lo para.
-# ¿Responde un MariaDB en ese socket? db_socket_alive <socket>
-function db_socket_alive() {
-    python3 -I -c 'import socket, sys
-s = socket.socket(socket.AF_UNIX)
-s.settimeout(2)
-try:
-    s.connect(sys.argv[1])
-except OSError:
-    sys.exit(1)' "$1" 2> /dev/null
-}
-
 DB_TMP=""
 function db_temp_start() {
     local root=$1/xamppfiles data=$1/xamppfiles/var/mysql user grants=(--skip-grant-tables)
@@ -354,21 +205,7 @@ function db_temp_start() {
 }
 
 #@incluir comun/cargar-bases-datos-version/db_temp_kill_launched.sh
-function db_temp_stop() {
-    [ -z "$DB_TMP" ] && return 0
-    if $SUDO test -f "$DB_TMP/mysql.pid"; then
-        echo "Parando el MariaDB temporal..."
-        # El de su .pid si es el servidor (en el Mac corre con tu usuario: el .pid lo podria cambiar
-        # otro programa tuyo); si no, el sudo que lo arranco (que le pasa la señal)
-        local pid
-        pid=$(db_temp_pid "$DB_TMP/mysql.pid" "$DB_TMP_SOCK") && $SUDO kill "$pid" 2> /dev/null \
-            || db_temp_kill_launched "$DB_TMP_PID" "$DB_TMP_SOCK"
-        local i
-        for i in $(seq 300); do $SUDO test -f "$DB_TMP/mysql.pid" || break; sleep 0.2; done
-    fi
-    $SUDO rm -rf "$DB_TMP"
-    DB_TMP="" DB_TMP_PID=""
-}
+#@incluir comun/cargar-bases-datos-version/db_temp_stop.sh
 
 # copiar-bd <base> <version de origen> <version de destino> [--como <nombre>] [--carpeta <carpeta|->]
 # [--sustituir [--copia]] [--como-root] [--desde-fichero <volcado>]: con --desde-fichero, en lugar de descargarla de la
@@ -940,16 +777,7 @@ else:
 '
 
 #@incluir comun/cargar-bases-datos-version/mail_db_rows.sh
-# Copias de una base (exportar-bd, copiar-bd, Docker): sin MAIL_TABLE (va a skip) y con lo que habia
-# antes del correo de pruebas al final (mail_sql, que se añade al volcado). Usa query (el cliente)
-function mail_export_filter() {
-    local db=$1 rows
-    rows=$(mail_db_rows "$db" "${query[@]}") || return 0
-    grep -q "^T"$'\t'"$MAIL_TABLE"$'\t' <<< "$rows" || return 0
-    skip+=(--ignore-table="$db.$MAIL_TABLE")
-    mail_sql=$(python3 -I -c "$MAIL_DB_PY" copia <<< "$rows")
-    return 0
-}
+#@incluir comun/cargar-bases-datos-version/mail_export_filter.sh
 
 # exportar-bd <base> <fichero .zip, .sql o .sql.gz> [version]: descarga una copia de la base
 # (estructura, datos, rutinas, disparadores y eventos) que se puede volver a cargar con importar-bd.
@@ -1060,324 +888,13 @@ function export_database() {
     echo "Copia guardada: $dest ($(du -h "$dest" | cut -f1))"
 }
 
-# importar-bd <fichero .sql, .gz o .zip> <base> [--crear] [--copia] [--como-root]: carga el fichero en el
-# MariaDB de la version activa, con el usuario de esa base (lvm_bd_<base>, que solo puede tocarla); con
-# --como-root, como root (solo para volcados de confianza: vistas y rutinas de otros usuarios).
-# --crear crea la base si no existe. Si ya existe, siempre se vacia
-# antes (se borra y se crea de nuevo con su juego de caracteres): asi no quedan tablas que el volcado
-# ya no trae ni filas de una carga anterior que fallo a medias (los volcados de phpMyAdmin no llevan
-# DROP TABLE y sus INSERT se suman a lo que haya). Si tiene tablas y se pide --copia, antes se guarda
-# una copia suya en ~/nexum-backups (sin --copia, no se guarda y se dice). --sin-copia y --vaciar se
-# admiten, pero ya no hacen falta.
-# Las copias hechas con mariadb-dump moderno empiezan por "/*M!999999\- enable the sandbox mode */"
-# (o "/*!999999\- ...", sin la M, la de 10.5.25, 10.6.18, 10.11.8 y 11.x de esa tanda),
-# que los clientes de MariaDB anteriores a 10.5.25 no entienden: esa primera linea se quita al
-# vuelo, sin tocar el fichero.
-# Avance: el fichero se abre como descriptor 3 del script y los programas que lo leen comparten su
-# posicion, que se lee con lsof (fd_offset). Con LVM_PROGRESO (o $PROGRESS, en el panel) se escribe
-# una linea S con modo lsof; en una terminal con pv se muestra la barra de pv.
-function import_database() {
-    local file=$1 db=$2 create=0 backup=0 told=0 saved="" project="" rc as_root=0
-    shift 2
-    while [ $# -gt 0 ]; do
-        case "$1" in
-            --crear) create=1 ;;
-            --como-root) as_root=1 ;;
-            --vaciar) ;;
-            --copia) backup=1 ;;
-            # (copiar-bd: ya ha guardado la copia, o ya ha dicho que no la hay)
-            --sin-copia) backup=0; told=1 ;;
-            --proyecto) project=${2%/}; shift ;;
-        esac
-        shift
-    done
-
-    if [ -z "$file" ] || [ -z "$db" ]; then
-        echo "Uso: nexum importar-bd <fichero.sql|.gz|.zip> <base de datos> [--crear] [--copia] [--proyecto <carpeta>] [--como-root]"
-
-        return 1
-    fi
-    if [ ! -f "$file" ] || [ ! -r "$file" ]; then
-        echo "No se puede leer el fichero $file"
-
-        return 1
-    fi
-    db_valid_name "$db" || return 1
-    # (como en el resto: sin ., .. ni saltos de linea, que meterian lineas en ~/.nexum/proyectos)
-    if [ -n "$project" ] && ! valid_project "$project"; then
-        return 1
-    fi
-
-    # Tipo de fichero (por su contenido) y si empieza por la linea del modo sandbox. Se mira antes
-    # de crear o vaciar la base, para no vaciarla si el fichero no sirve
-    local kind=sql first="" sandbox=0 inner="" inner_size=0
-    case "$(head -c 4 "$file" | od -An -tx1 | tr -d ' \n')" in
-        1f8b*) kind=gz ;;
-        504b0304) kind=zip ;;
-    esac
-    case "${file,,}" in
-        *.zip) [ $kind == zip ] || { echo "$(basename "$file") no es un .zip valido"; return 1; } ;;
-        *.gz) [ $kind == gz ] || { echo "$(basename "$file") no es un .gz valido"; return 1; } ;;
-    esac
-    case $kind in
-        sql) first=$(head -c 200 "$file" | head -1) ;;
-        gz) first=$(gzip -dc "$file" 2> /dev/null | head -c 200 | head -1) ;;
-        zip)
-            local info
-            info=$(python3 -I -c "$ZIP_SQL_PY" info "$file")
-            if [ $? -ne 0 ]; then
-                echo "${info#ERROR|}"
-
-                return 1
-            fi
-            IFS='|' read -r inner inner_size sandbox <<< "$info"
-            ;;
-    esac
-    first=${first#$'\xef\xbb\xbf'}
-    [[ "$first" == '/*M!999999\-'* || "$first" == '/*!999999\-'* ]] && sandbox=1
-
-    # (copiar-bd a una version que no es la activa: DB_CLIENT ya va a su MariaDB temporal)
-    if [ -n "$DB_TARGET_FOLDER" ]; then
-        DB_FOLDER=$DB_TARGET_FOLDER
-        DB_VERSION=$("${DB_SAFE[@]}" "$DB_CLIENT" -uroot -N -e "SELECT VERSION()" < /dev/null 2> /dev/null | cut -d- -f1)
-        [ -n "$DB_VERSION" ] || { echo "No se puede entrar en el MariaDB de XAMPP-$DB_FOLDER"; return 1; }
-    else
-        db_connect
-        rc=$?
-        [ $rc -ne 0 ] && return $rc
-    fi
-
-    # --binary-mode: el cliente no ejecuta sus propios comandos que traiga el volcado (\! orden,
-    # system, source, tee: con ellos un .sql manipulado ejecutaria programas en este Mac), solo SQL.
-    # --local-infile=0: el volcado no puede leer ficheros del Mac (LOAD DATA LOCAL INFILE)
-    local mysql=("${DB_SAFE[@]}" "$DB_CLIENT" -uroot --default-character-set=utf8mb4 --binary-mode --local-infile=0)
-    local size=$(stat -f %z "$file") name=$(basename "$file")
-    # (el nombre va en el fichero de progreso, separado por |)
-    name=${name//[|$'\n'$'\r']/_}
-    local progress=${LVM_PROGRESO:-$PROGRESS}
-
-    echo "Fichero: $file ($(human_size "$size"))"
-    [ $kind == zip ] && echo "Dentro del zip: $inner ($(human_size "$inner_size"), se descomprime al vuelo)"
-    echo "Destino: base $db en XAMPP-$DB_FOLDER (MariaDB $DB_VERSION)"
-    [ $sandbox -eq 1 ] && echo "Se quita la linea del modo sandbox (/*M!999999\- o /*!999999\- enable the sandbox mode */), que los MariaDB antiguos no entienden"
-    # (antes de crear o vaciar la base: si no se puede cargar, no se toca nada)
-    # Con FEDERATED, CONNECT o SPIDER activos, una tabla del volcado podria conectarse a este mismo
-    # MariaDB como root (sin contraseña) y leer o cambiar cualquier base: con el usuario de la base no
-    # se carga (vienen desactivados; se activan a mano con INSTALL SONAME). Con --como-root da igual
-    local engines
-    [ $as_root -eq 0 ] && engines=$("${mysql[@]}" -N -e "SELECT GROUP_CONCAT(ENGINE) FROM information_schema.ENGINES
-        WHERE ENGINE IN ('FEDERATED', 'CONNECT', 'SPIDER', 'OQGRAPH') AND SUPPORT IN ('YES', 'DEFAULT')" < /dev/null 2> /dev/null)
-    if [ -n "$engines" ] && [ "$engines" != NULL ]; then
-        echo "No se carga: MariaDB tiene activos los motores $engines, con los que una tabla del volcado"
-        echo "podria entrar como root en este MariaDB. Desactivalos (UNINSTALL SONAME) y vuelve a cargarlo."
-        return 1
-    fi
-    if ! db_exists "$db"; then
-        if [ $create -eq 0 ]; then
-            echo "La base $db no existe en XAMPP-$DB_FOLDER (con --crear se crea)"
-
-            return 1
-        fi
-        echo "Creando la base de datos $db..."
-        run "${mysql[@]}" -e "CREATE DATABASE \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci" < /dev/null || return 1
-    else
-        # (ya existe: se vacia siempre, con copia antes si tiene tablas y se ha pedido)
-        local tables
-        tables=$("${mysql[@]}" -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$db'" < /dev/null)
-        if ! [[ "$tables" =~ ^[0-9]+$ ]]; then
-            echo "No se pueden ver las tablas de $db: no se ha cambiado nada."
-            return 1
-        fi
-        if [ "$tables" -gt 0 ] && [ $backup -eq 1 ]; then
-            saved="$COPIES_DIR/bbdd/XAMPP-$DB_FOLDER/$db-antes-de-cargar-$(date +%Y%m%d-%H%M%S).sql.gz"
-            echo "$db ya tiene $tables $([ "$tables" == 1 ] && echo tabla || echo tablas): se borran todas antes de cargar."
-            echo "Antes se guarda una copia suya en $saved"
-            local dump=${LVM_BD_VOLCADO:-$(dirname "$DB_CLIENT")/mysqldump}
-            if [ "$DRY" -eq 1 ]; then
-                echo "  [simulacion] mysqldump $db | gzip > $saved"
-            else
-                copies_dir_of "$saved"
-                if ! ( set -o pipefail; "${DB_SAFE[@]}" "$dump" -uroot --default-character-set=utf8mb4 --single-transaction \
-                    --routines --triggers --events "$db" < /dev/null | gzip > "$saved" ); then
-                    rm -f "$saved"
-                    echo "No se ha podido guardar la copia de $db, asi que no se ha cambiado nada."
-                    return 1
-                fi
-                echo "Copia guardada: $saved ($(du -h "$saved" | cut -f1))"
-            fi
-        fi
-        if [ "$tables" -gt 0 ] && [ $backup -eq 0 ] && [ $told -eq 0 ]; then
-            echo "$db ya tiene $tables $([ "$tables" == 1 ] && echo tabla || echo tablas): se borran todas antes de cargar."
-            echo "Sin copia: lo que tenia no se podra recuperar (con --copia se guarda antes en ~/nexum-backups)"
-        fi
-        echo "Vaciando la base de datos $db..."
-        local charset=$("${mysql[@]}" -N -e "SELECT CONCAT(DEFAULT_CHARACTER_SET_NAME, ' COLLATE ', DEFAULT_COLLATION_NAME)
-            FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$db'" < /dev/null)
-        run "${mysql[@]}" -e "DROP DATABASE \`$db\`; CREATE DATABASE \`$db\` CHARACTER SET $charset" < /dev/null || return 1
-    fi
-
-    if [ "$DRY" -eq 1 ]; then
-        echo "  [simulacion] mysql $db < $file"
-        [ -n "$project" ] && import_project "$db" "$project"
-
-        return 0
-    fi
-
-    # Las copias de WordPress o PrestaShop pueden traer filas grandes: el servidor admite paquetes
-    # de hasta 1 GB (hasta que se reinicie) y el cliente tambien
-    "${mysql[@]}" -e "SET GLOBAL max_allowed_packet = GREATEST(@@GLOBAL.max_allowed_packet, 1073741824)" < /dev/null 2> /dev/null
-
-    # Con quien se carga. Por defecto, con el usuario de esa base (lvm_bd_<base>), que solo puede
-    # tocarla (no root): un .sql de una web comprometida no puede cambiar otras bases, crear usuarios,
-    # instalar plugins ni leer o escribir ficheros desde el servidor (sin el permiso FILE). En el
-    # permiso, el _ va escapado (si no, wp_x valdria tambien para wpYx). Al terminar se bloquea: no
-    # puede entrar, pero las vistas y disparadores del volcado (que son suyos) siguen funcionando.
-    # Con --como-root (solo para volcados de confianza: los que traen vistas y rutinas de otros
-    # usuarios, que con el de la base dan «Access denied»), como root: lo que traiga se ejecuta con
-    # todos los permisos. El sed de abajo no es una barrera (un volcado hecho a mala idea lo esquiva):
-    # por eso, como root, el planificador de eventos se apaga mientras carga y se mira antes y despues
-    # lo de fuera de la base (cuentas, plugins, eventos, registros, bases), y se avisa de lo que cambie.
-    # Si la carga se interrumpe, solo se marca: despues se limpia lo que haya cargado (con su usuario,
-    # que aun puede entrar) y se bloquea igual
-    local imp_stop=0 imp_user="" imp_pass imp_hash before="" sched="" errf denied=0
-    local imp=("${mysql[@]}") definer=(cat)
-    if [ $as_root -eq 1 ]; then
-        echo "Se carga como root (--como-root): solo para volcados de confianza"
-        before=$(db_root_snapshot "${mysql[@]}")
-        sched=$(db_scheduler_off "${mysql[@]}")
-    else
-        imp_user="lvm_bd_$db"
-        local grant_db=${db//_/\\_}
-        imp_pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=\n')
-        db_drop_import_users "${mysql[@]}"
-        # (con su huella, no con la contraseña: la orden se ve en ps; la contraseña va en MYSQL_PWD)
-        imp_hash=$(printf '%s' "$imp_pass" | db_pass_hash) || return 1
-        if ! "${mysql[@]}" -e "CREATE USER IF NOT EXISTS '$imp_user'@'localhost' IDENTIFIED BY PASSWORD '$imp_hash';
-                ALTER USER '$imp_user'@'localhost' IDENTIFIED BY PASSWORD '$imp_hash' ACCOUNT UNLOCK;
-                GRANT ALL PRIVILEGES ON \`$grant_db\`.* TO '$imp_user'@'localhost'" < /dev/null; then
-            echo "No se ha podido preparar el usuario de la base para cargar el volcado"
-            return 1
-        fi
-        imp=(env MYSQL_PWD="$imp_pass" "${DB_SAFE[@]}" "$DB_CLIENT" -u"$imp_user" --default-character-set=utf8mb4
-             --binary-mode --local-infile=0)
-        # (lo SQL SECURITY INVOKER pasa a DEFINER al vuelo: INVOKER_PY)
-        definer=(python3 -I -c "$INVOKER_PY")
-    fi
-    # (los errores del cliente, para decir despues si han sido de permisos)
-    errf=$(mktemp "${TMPDIR:-/tmp}/lvm-carga-XXXXXX") || return 1
-    trap 'imp_stop=1' INT TERM HUP PIPE
-
-    # Lectura: descomprimir (gzip o zip), quitar la linea del modo sandbox (en sus dos formas) y los
-    # DEFINER de vistas, disparadores y rutinas (son usuarios del servidor de origen, que aqui no
-    # existen: quedan del usuario que carga).
-    # Los SET GLOBAL (algunos volcados empiezan con /*!40030 SET GLOBAL max_allowed_packet=... */) pasan
-    # a DO 0: cambiarian el MariaDB para todas las webs (bajarian el paquete de 1 GB de arriba); con el
-    # usuario de la base, ademas, darian «Access denied»
-    local globals='s/^([[:space:]]*(\/\*!M?[0-9]*[[:space:]]*)?)[Ss][Ee][Tt][[:space:]]+([Gg][Ll][Oo][Bb][Aa][Ll][[:space:]]|@@[Gg][Ll][Oo][Bb][Aa][Ll]\.)[^;*]*/\1DO 0 /'
-    local source=(cat) filter=(env LC_ALL=C sed -E -e '/^\/\*M?!999999\\-/d' -e "$globals" -e 's/DEFINER=`[^`]*`@`[^`]*`//g')
-    case $kind in
-        gz) source=(gzip -dc) ;;
-        zip) source=(python3 -I -c "$ZIP_SQL_PY" extraer -) ;;
-    esac
-    # (varias tablas a la vez, cada una por su conexion: SQL_PARALLEL_PY, con IMPORT_CONNECTIONS; un volcado que no
-    # sea de mysqldump o mariadb-dump va por una sola, como siempre)
-    local par=(python3 -I -c "$SQL_PARALLEL_PY" "$IMPORT_CONNECTIONS")
-    local start=$(date +%s)
-
-    exec 3< "$file"
-    if [ -n "$TASK_OWNER" ]; then
-        task_detail "cargando" lsof "$BASHPID:3" "$size" "$start"
-    elif [ -n "$progress" ]; then
-        { echo "I|1|1|Cargando $name en $db|$start"
-          echo "S|1|0|100|cargando|lsof|$BASHPID:3|$size|$start"; } >> "$progress"
-    fi
-    echo "Cargando..."
-    if [ -z "$progress" ] && [ -t 2 ] && command -v pv > /dev/null; then
-        # En una terminal, la barra de pv (el zip necesita poder saltar dentro del fichero: pv va
-        # sobre el .sql ya descomprimido)
-        if [ $kind == zip ]; then
-            ( set -o pipefail; python3 -I -c "$ZIP_SQL_PY" extraer "$file" | pv -s "$inner_size" \
-                | "${filter[@]}" | "${definer[@]}" | "${par[@]}" "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
-        else
-            ( set -o pipefail; pv -s "$size" <&3 | "${source[@]}" | "${filter[@]}" \
-                | "${definer[@]}" | "${par[@]}" "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
-        fi
-    else
-        ( set -o pipefail; "${source[@]}" <&3 | "${filter[@]}" | "${definer[@]}" | "${par[@]}" "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
-    fi
-    rc=$?
-    exec 3<&-
-    cat "$errf" >&2
-    [ $rc -ne 0 ] && [ $as_root -eq 0 ] && db_import_denied "$errf" && denied=1
-    rm -f "$errf"
-    if [ $as_root -eq 1 ]; then
-        db_scheduler_restore "$sched" "${mysql[@]}"
-        db_root_changes "$before" "${mysql[@]}"
-    else
-        # Primero se cortan sus conexiones (un evento del volcado que ya estuviera corriendo), despues
-        # eventos y tablas con DIRECTORY, luego lo INVOKER; se bloquea y root repasa que no quede nada
-        db_kill_user "$imp_user" "${mysql[@]}"
-        db_neutralize_extras "$db" "${imp[@]}"
-        db_neutralize_invoker "$db" "${imp[@]}"
-        db_lock_import_user "$imp_user" "${mysql[@]}"
-        db_root_cleanup "$db" "${mysql[@]}"
-    fi
-    trap - INT TERM HUP PIPE
-    if [ $imp_stop -eq 1 ]; then
-        echo "Carga interrumpida. Lo anterior ya esta en $db."
-        [ -n "$saved" ] && echo "Lo que tenia antes esta en $saved (se vuelve a cargar con importar-bd)."
-        return 130
-    fi
-    [ -n "$progress" ] && [ -z "$TASK_OWNER" ] && echo "R|bd:$db|$rc" >> "$progress"
-
-    local secs=$(( $(date +%s) - start ))
-    if [ $rc -ne 0 ]; then
-        echo "Error al cargar $name. Lo anterior al error ya esta en $db."
-        if [ $denied -eq 1 ]; then
-            echo "El error es de permisos: se carga con el usuario de la base ($imp_user), que solo puede tocar"
-            echo "$db, y el volcado trae vistas o rutinas de otros usuarios (DEFINER), necesita SUPER o toca otras"
-            echo "bases o usuarios. Si el volcado es de confianza, se puede volver a cargar como root: con"
-            echo "--como-root (en la ventana, «Cargar como root»). Solo con volcados de confianza: como root, lo"
-            echo "que traiga se ejecuta con todos los permisos sobre todo el MariaDB."
-        fi
-        [ -n "$saved" ] && echo "Lo que tenia antes esta en $saved (se vuelve a cargar con importar-bd)."
-
-        return 1
-    fi
-
-    local tables=$("${mysql[@]}" -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$db'" < /dev/null)
-    echo "Cargado en $((secs / 60)) min $((secs % 60)) s. La base $db tiene ahora $tables $([ "$tables" == 1 ] && echo tabla || echo tablas)."
-    db_note_import "${DB_TARGET_DATA:-$LINK/xamppfiles/var/mysql}" "$db" "$(date +%s)"
-    # Administrador de pruebas para el boton del panel de Cargar proyecto (WordPress o PrestaShop)
-    local admin
-    admin=$(test_admin "$db" "$project")
-    grep -v '^A|' <<< "$admin" | grep .
-    grep -q '^A|' <<< "$admin" && test_admin_note
-    # Correo de pruebas: lo que mande la web (sus plugins de correo, la configuracion de la tienda) va a
-    # Mailpit (o, apagado, se deshace lo que traiga hecho)
-    mail_db "$db"
-    [ -n "$project" ] && { import_project "$db" "$project" || return 1; }
-    return 0
-}
+#@incluir comun/cargar-bases-datos-version/import_database.sh
 
 #@incluir comun/cargar-bases-datos-version/import_need_root.sh
 #@incluir comun/cargar-bases-datos-version/db_lock_import_user.sh
 #@incluir comun/cargar-bases-datos-version/db_import_checks.sh
 #@incluir comun/cargar-bases-datos-version/sql_parallel.sh
-# Tablas del sistema de MariaDB (mysql.*) de una version anterior a la del servidor: los datos de
-# XAMPP vienen de una MariaDB antigua sin poner al dia, y el servidor escribe un error en su registro
-# cada vez que usa las estadisticas de una tabla (en una 8.2.4 llego a 28 GB). 0 si la version
-# montada, en marcha, las tiene asi (en las de 10.4 en adelante: varbinary(255) y varchar(199))
-function db_system_outdated() {
-    [ -x "$DB_CLIENT" ] && lampp_running || return 1
-    local t
-    t=$("${DB_SAFE[@]}" "$DB_CLIENT" -uroot -N -e "SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME, '=', COLUMN_TYPE) FROM information_schema.COLUMNS
-        WHERE TABLE_SCHEMA = 'mysql' AND ((TABLE_NAME = 'column_stats' AND COLUMN_NAME = 'min_value')
-        OR (TABLE_NAME = 'innodb_table_stats' AND COLUMN_NAME = 'table_name'))" < /dev/null 2> /dev/null) || return 1
-    [ -n "$t" ] || return 1
-    grep -q "^column_stats.min_value=varbinary" <<< "$t" && grep -q "^innodb_table_stats.table_name=varchar(199)" <<< "$t" && return 1
-    return 0
-}
+#@incluir comun/cargar-bases-datos-version/db_system_outdated.sh
 
 # Registro de errores de MariaDB de una version: el .err mas grande de var/mysql (solo su ruta)
 function db_error_log() {
@@ -1387,161 +904,13 @@ function db_error_log() {
     done | sort -rn | head -1 | cut -d' ' -f2-
 }
 
-# reparar-bd-sistema [--copia]: pone al dia las tablas del sistema de MariaDB de la version montada (con su
-# propio mysql_upgrade, solo las del sistema: las bases de los proyectos no se tocan), despues de
-# guardar (con --copia) una copia de la base mysql en ~/nexum-backups, y vacia su registro de errores si es grande
-function repair_db_system() {
-    local dir name upgrade dump log size backup="" out copy=0
-    [ "$1" == "--copia" ] && copy=1
-    dir=$(active_dir)
-    if [ -z "$dir" ] || ! lampp_running; then
-        echo "La version activa tiene que estar en marcha: arrancala y vuelve a intentarlo."
-        return 1
-    fi
-    if ! wait_mariadb; then
-        echo "MariaDB no responde o root tiene contraseña (ponla en MYSQL_PWD y vuelve a intentarlo)."
-        return 1
-    fi
-    name=$(basename "$dir")
-    if [ -x "$dir/xamppfiles/mysql/bin/mariadb-upgrade" ] && [ -x "$dir/xamppfiles/mysql/bin/mariadb-dump" ]; then
-        upgrade=("$dir/xamppfiles/mysql/bin/mariadb-upgrade") dump=("$dir/xamppfiles/mysql/bin/mariadb-dump")
-    else
-        echo "$name no tiene mariadb-upgrade"
-        return 1
-    fi
-    upgrade+=(--no-defaults -S "$dir/xamppfiles/var/mysql/mysql.sock" -uroot)
-    dump+=(--no-defaults -S "$dir/xamppfiles/var/mysql/mysql.sock" -uroot)
-    log=$(db_error_log "$dir")
-    # mysql_upgrade escribe en la carpeta de datos (mysql_upgrade_info): se ejecuta con su dueño
-    # (mysql, o tu usuario en el Mac), nunca como root. Con sudo -u, MYSQL_PWD no pasaria
-    local owner as_owner=()
-    owner=$(stat -f %Su "$dir/xamppfiles/var/mysql" 2> /dev/null)
-    if [ -n "$owner" ] && [ "$owner" != "$(id -un)" ]; then
-        [[ "$owner" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$ ]] && [ "$owner" != root ] || {
-            echo "La carpeta de datos de $name es de $owner: no se ejecuta mysql_upgrade con ese usuario."
-            return 1
-        }
-        as_owner=(sudo -u "$owner")
-        if [ -n "$MYSQL_PWD" ]; then
-            echo "root de MariaDB tiene contraseña y con sudo -u no se le pasa: hazlo a mano en la terminal:"
-            echo "  sudo -u $owner ${upgrade[0]} --no-defaults -S <socket> -uroot -p --upgrade-system-tables --force"
-            return 1
-        fi
-    fi
-    if db_system_outdated; then
-        echo "Las tablas del sistema de MariaDB de $name son de una version anterior: se ponen al dia"
-        echo "(las bases de los proyectos no se tocan)."
-        [ $copy -eq 1 ] && backup="$COPIES_DIR/bbdd/$name/mysql-sistema-$(date +%Y%m%d-%H%M%S).sql.gz"
-        [ $copy -eq 0 ] && echo "Sin copia: las tablas del sistema de ahora no se podran recuperar (con --copia se guardan antes)"
-        if [ "$DRY" -eq 1 ]; then
-            [ -n "$backup" ] && echo "  [simulacion] copia de la base mysql en $backup"
-            echo "  [simulacion] ${upgrade[0]##*/} --upgrade-system-tables --force"
-        else
-            if [ -n "$backup" ]; then
-                copies_dir_of "$backup" || return 1
-                if ! ( set -o pipefail; umask 077; "${dump[@]}" --databases mysql < /dev/null | gzip > "$backup" ); then
-                    rm -f "$backup"
-                    echo "No se ha podido guardar la copia de la base mysql: no se cambia nada."
-                    return 1
-                fi
-                echo "Copia de las tablas del sistema: $backup"
-            fi
-            if ! out=$("${as_owner[@]}" "${upgrade[@]}" --upgrade-system-tables --force < /dev/null 2>&1); then
-                echo "$out" | tail -8 | sed 's/^/  /'
-                echo "No se han podido poner al dia${backup:+ (la copia esta en $backup)}."
-                return 1
-            fi
-            echo "$out" | grep -E '^(Phase|OK)' | sed 's/^/  /'
-            if db_system_outdated; then
-                echo "Siguen sin estar al dia: revisa la salida de arriba."
-                return 1
-            fi
-            echo "Tablas del sistema al dia."
-            # Con las tablas antiguas, MariaDB no leia mysql.proc: rutinas INVOKER de volcados de
-            # antes de la 1.42 (que nunca se neutralizaron) vuelven a funcionar. Se avisa de cuales
-            local inv
-            inv=$("${DB_SAFE[@]}" "$DB_CLIENT" -uroot --raw -N --force -e "SELECT CONCAT(ROUTINE_SCHEMA, '.', ROUTINE_NAME) FROM information_schema.ROUTINES
-                    WHERE SECURITY_TYPE = 'INVOKER' AND ROUTINE_SCHEMA NOT IN ('mysql', 'sys');
-                SELECT CONCAT(TABLE_SCHEMA, '.', TABLE_NAME) FROM information_schema.VIEWS
-                    WHERE SECURITY_TYPE = 'INVOKER' AND TABLE_SCHEMA NOT IN ('mysql', 'sys');
-                SELECT CONCAT(EVENT_SCHEMA, '.', EVENT_NAME, ' (evento)') FROM information_schema.EVENTS" < /dev/null 2> /dev/null)
-            if [ -n "$inv" ]; then
-                echo "Aviso: estas rutinas, vistas o eventos se ejecutan con los permisos de quien las use (root en"
-                echo "phpMyAdmin). Si no las reconoces, vuelve a cargar esa BBDD con el gestor, que las neutraliza:"
-                printf '%s\n' "$inv" | tr -c '[:alnum:]_ .()\n-' '?' | head -30 | sed 's/^/  /'
-            fi
-        fi
-    else
-        echo "Las tablas del sistema de MariaDB de $name ya estan al dia."
-    fi
-    # El registro: si pasa de 100 MB se vacia (solo son errores, ya corregidos; MariaDB sigue
-    # escribiendo en el mismo fichero)
-    if [ -n "$log" ] && [ -f "$log" ] && [ ! -L "$log" ] && [[ "$log" == "$dir"/xamppfiles/var/mysql/*.err ]]; then
-        size=$(stat -f %z "$log")
-        if [ "$size" -gt 104857600 ]; then
-            echo "El registro de errores de MariaDB ($log) ocupa $((size / 1048576)) MB: se vacia."
-            # (en el Mac el registro es tuyo: MariaDB corre con tu usuario; sin sudo, que vaciaria lo
-            # que apuntara un enlace puesto ahi)
-            if [ "$DRY" -eq 1 ]; then
-                echo "  [simulacion] vaciar $log"
-            elif ! : > "$log"; then
-                echo "No se ha podido vaciar (no es tuyo): vacialo a mano con: sudo sh -c ': > \"$log\"'"
-            fi
-        fi
-    fi
-    return 0
-}
+#@incluir comun/cargar-bases-datos-version/repair_db_system.sh
 
-# Espera (hasta 8 s) a que MariaDB de la version montada acepte a root. 1 si no arranca o pide
-# contraseña (y no esta en MYSQL_PWD)
-function wait_mariadb() {
-    local i out
-    [ -x "$DB_CLIENT" ] || return 1
-    for i in 1 2 3 4 5 6 7 8; do
-        out=$("${DB_SAFE[@]}" "$DB_CLIENT" -uroot -N -e "SELECT 1" < /dev/null 2>&1) && return 0
-        [[ "$out" == *"Access denied"* ]] && return 1
-        sleep 1
-    done
-    return 1
-}
+#@incluir comun/cargar-bases-datos-version/wait_mariadb.sh
 
-# Sin usuarios anonimos (sin nombre ni contraseña) ni permisos de cualquiera sobre las bases test y
-# test_* (las versiones nuevas ya se crean asi)
-function secure_mariadb() {
-    [ -x "$DB_CLIENT" ] || return 0
-    local mysql=("${DB_SAFE[@]}" "$DB_CLIENT" -uroot -N) hosts h
-    hosts=$("${mysql[@]}" -e "SELECT Host FROM mysql.user WHERE User=''" < /dev/null 2> /dev/null) || return 0
-    for h in $hosts; do
-        [[ "$h" =~ ^[A-Za-z0-9._%-]+$ ]] || continue
-        echo "MariaDB: se quita el usuario anonimo (''@$h)"
-        [ "$DRY" -eq 1 ] || "${mysql[@]}" -e "DROP USER IF EXISTS ''@'$h'" < /dev/null 2> /dev/null
-    done
-    if [ -n "$("${mysql[@]}" -e "SELECT 1 FROM mysql.db WHERE Db IN ('test', 'test\\_%') LIMIT 1" < /dev/null 2> /dev/null)" ]; then
-        echo "MariaDB: se quitan los permisos de cualquiera sobre las bases test"
-        [ "$DRY" -eq 1 ] || "${mysql[@]}" -e "DELETE FROM mysql.db WHERE Db IN ('test', 'test\\_%'); FLUSH PRIVILEGES" < /dev/null 2> /dev/null
-    fi
-    # Usuarios de las bases que hayan quedado sin bloquear (una carga interrumpida)
-    [ "$DRY" -eq 1 ] || db_drop_import_users "${DB_SAFE[@]}" "$DB_CLIENT" -uroot
-    return 0
-}
+#@incluir comun/cargar-bases-datos-version/secure_mariadb.sh
 
-# Base subida para un proyecto: pasa a ser su base (sustituye a la anterior). Si es un WordPress, su
-# wp-config.php se rehace con la plantilla para que la use; si es una tienda PrestaShop, su
-# parameters.php (o settings.inc.php) pasa a usarla y se vacia su cache
-function import_project() {
-    local db=$1 folder=$2
-    remember_project "$db" "$folder" "${DB_TARGET_FOLDER:-}" --unica
-    echo "La base $db queda asociada al proyecto $folder"
-    if is_prestashop "$folder"; then
-        PS_NEW_PARAMS=0
-        ps_parameters "$folder" "$db" || return 1
-        ps_set_db "$folder" "$db" || return 1
-        ps_first_load "$folder"
-    elif is_wordpress "$folder"; then
-        wp_config "$folder" "$db" || return 1
-    fi
-    return 0
-}
+#@incluir comun/cargar-bases-datos-version/import_project.sh
 
 # ---------------------------------------------------------------- panel de bases de datos
 

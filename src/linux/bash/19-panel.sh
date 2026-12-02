@@ -1131,6 +1131,20 @@ QUE HACE
 
 VERSIONES
 
+1.61.0 (2 dic 2026)
+- Por dentro: lo de las BBDD y phpMyAdmin que era igual en Linux y en
+  el Mac está ahora una sola vez para los dos, y un arreglo vale para
+  los dos a la vez. Lo que cambia de un sistema a otro (las rutas y el
+  nombre de las versiones, lampp- o XAMPP-) va aparte. Lo que haces no
+  cambia.
+- Mac: la copia de una BBDD que se guarda antes de cargar otra encima
+  se hace como en Linux y como al borrarla, sin el administrador de
+  pruebas ni los cambios del correo de pruebas, que son de este equipo.
+- Linux: los tamaños al cargar una BBDD salen como en el Mac (1,5 MB).
+- Reparar las tablas del sistema de MariaDB: si su registro de errores
+  no se puede vaciar, se dice cómo hacerlo a mano y la tarea acaba con
+  error (antes, en el Mac, acababa bien sin vaciarlo).
+
 1.60.20 (2 dic 2026)
 - Actualizar proyecto: lo que va «en git» y «fuera de git» se mira
   antes de copiar nada, con el .gitignore de tu proyecto. Si el código

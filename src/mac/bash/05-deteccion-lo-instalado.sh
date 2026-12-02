@@ -2,21 +2,6 @@
 # Deteccion de lo instalado
 # ===========================================================================
 
-# Carpetas de las versiones instaladas (/Applications/XAMPP-X.Y.Z; hasta la 1.36, XAMPP-X.Y), de la
-# mas antigua a la mas nueva
-function version_dirs() {
-    local dir name
-
-    for dir in "$BASE_DIR"/XAMPP-*; do
-        name=${dir##*/XAMPP-}
-        [ -d "$dir" ] && [ ! -L "$dir" ] && [[ "$name" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] && echo "$name $dir"
-    done | sort -t. -k1,1n -k2,2n -k3,3n | cut -d' ' -f2-
-}
-
-function version_name() {
-    echo "${1##*/XAMPP-}"
-}
-
 function php_version() {
     cat "$1/xamppfiles/etc/pvm-php" 2> /dev/null
 }

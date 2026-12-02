@@ -179,7 +179,7 @@ check "firma de otra clave: no vale" '! gpg_verify "$W/paq.tar.xz" "$W/otra.asc"
 echo "cambiado" >> "$W/paq.tar.xz"
 check "paquete cambiado: no vale" '! gpg_verify "$W/paq.tar.xz" "$W/paq.asc" TEST > /dev/null'
 check "sin el comprobador: no se instala (falla cerrado)" '! SIG_VERIFY_PY="" gpg_verify "$W/paq.tar.xz" "$W/paq.asc" TEST > /dev/null'
-check "PHP, Apache/APR, MariaDB y phpMyAdmin se descargan con su firma" 'grep -q "php-\$version.tar.xz.asc\" PHP" "$SRC" && grep -q "\"\$base/\$1.asc\" APACHE" "$SRC" && grep -q "/signature/\" MARIADB" "$SRC" && [ "$(grep -c "all-languages.tar.xz.asc\" PMA" "$SRC")" == 2 ]'
+check "PHP, Apache/APR, MariaDB y phpMyAdmin se descargan con su firma" 'grep -q "php-\$version.tar.xz.asc\" PHP" "$SRC" && grep -q "\"\$base/\$1.asc\" APACHE" "$SRC" && grep -q "/signature/\" MARIADB" "$SRC" && [ "$(grep -c "all-languages.tar.xz.asc\" PMA" "$SRC")" == 1 ] && grep -q "download_verified \"https://files.phpmyadmin.net/.*\" \"\$sum\" PMA" "$SRC" && sed -n "/^function download_verified() {/,/^}/p" "$SRC" | grep -q "download \"\$1\" \"\$2\" \"\$3\" \"\$1.asc\" \"\$4\""'
 check "xz entre las librerias de Homebrew de la compilacion, y ya no gnupg" '! grep "^STACK_BUILD_DEPS=" "$SRC" | grep -qw gnupg && grep "^STACK_BUILD_DEPS=" "$SRC" | grep -qw xz'
 
 # --- SIG_VERIFY_PY (1.39.5): las firmas sin gnupg, con claves y firmas de prueba hechas aqui con gpg ---

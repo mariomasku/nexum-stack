@@ -12,7 +12,7 @@ for f in "$ROOT"/src/linux/bash/*.sh "$ROOT"/src/mac/bash/*.sh "$ROOT"/src/comun
 check "cada sección de bash (y cada pieza común) es válida por sí sola${bad:+ (mal:$bad)}" '[ -z "$bad" ]'
 "$ROOT/construir.sh" --ventana "$W/ventana.py"
 check "el Python de la ventana (entera y cada fichero suyo) y del túnel, válido" 'for f in "$W/ventana.py" "$ROOT"/src/linux/ventana/*.py "$ROOT"/src/linux/tunel.py "$ROOT"/src/mac/tunel.py; do python3 -I -c "import ast, sys; ast.parse(open(sys.argv[1], encoding=\"utf-8\").read())" "$f" || exit 1; done'
-check "la ventana y el túnel, incluidos una vez en cada sistema" '[ "$(cat "$ROOT"/src/linux/bash/*.sh | grep -c "^#@incluir [^c]")" -eq 2 ] && [ "$(cat "$ROOT"/src/mac/bash/*.sh | grep -c "^#@incluir [^c]")" -eq 2 ]'
+check "la ventana, el túnel y la plataforma, incluidos una vez en cada sistema" '[ "$(cat "$ROOT"/src/linux/bash/*.sh | grep -c "^#@incluir [^c]")" -eq 3 ] && [ "$(cat "$ROOT"/src/mac/bash/*.sh | grep -c "^#@incluir [^c]")" -eq 3 ] && [ "$(cat "$ROOT"/src/linux/bash/*.sh "$ROOT"/src/mac/bash/*.sh | grep -cx "#@incluir plataforma.sh")" -eq 2 ]'
 n=$(find "$ROOT/src/comun" -name "*.sh" | wc -l)
 check "cada pieza común ($n), incluida una vez en Linux y otra en Mac" 'for f in "$ROOT"/src/comun/*/*.sh; do r=${f#"$ROOT"/src/}; [ "$(cat "$ROOT"/src/linux/bash/*.sh | grep -cxF "#@incluir $r")" -eq 1 ] && [ "$(cat "$ROOT"/src/mac/bash/*.sh | grep -cxF "#@incluir $r")" -eq 1 ] || exit 1; done'
 # Una copia del repositorio para estropearla

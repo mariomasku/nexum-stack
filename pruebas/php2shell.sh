@@ -120,7 +120,7 @@ mine=$(gpg --homedir "$G" --batch --with-colons --list-keys otro@example.invalid
 check "firma de una clave que no esta incrustada: no vale (ni con su huella)" '[ -n "$mine" ] && ! verify_sig "$W/php.tar.xz" "$W/php.tar.xz.asc" "$mine $(php_gpg_fprs 8.4)"'
 check "sin firma: no vale" '! verify_sig "$W/php.tar.xz" "$W/no-esta.asc" "$(php_gpg_fprs 8.4)"'
 check "install_stack comprueba las firmas de PHP, Apache, MariaDB y phpMyAdmin" \
-    'grep -q "download_signed \"https://www.php.net/distributions/php-\$version.tar.xz\"" "$SRC" && grep -q "download_signed \"\$base/\$1\" \"\$2\" \"\$sum\" \"\$GPG_FPR_APACHE\"" "$SRC" && grep -q "verify_sig mariadb.tar.gz mariadb.tar.gz.asc \"\$GPG_FPR_MARIADB\"" "$SRC" && [ "$(grep -c "download_signed \"https://files.phpmyadmin.net" "$SRC")" -eq 2 ]'
+    'grep -q "download_signed \"https://www.php.net/distributions/php-\$version.tar.xz\"" "$SRC" && grep -q "download_signed \"\$base/\$1\" \"\$2\" \"\$sum\" \"\$GPG_FPR_APACHE\"" "$SRC" && grep -q "verify_sig mariadb.tar.gz mariadb.tar.gz.asc \"\$GPG_FPR_MARIADB\"" "$SRC" && [ "$(grep -c "download_signed \"https://files.phpmyadmin.net" "$SRC")" -eq 1 ] && grep -q "download_verified \"https://files.phpmyadmin.net/.*\" \"\$sum\" PMA" "$SRC" && sed -n "/^function download_verified() {/,/^}/p" "$SRC" | grep -q "download_signed \"\$1\" \"\$2\" \"\$3\" \"\${!fprs}\""'
 
 # --- Compilacion con nexum-build ---
 check "se compila con sudo -u nexum-build y env -i" 'grep -q "sudo -u \"\$BUILD_USER\" env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin" "$SRC" && [ "$BUILD_USER" == nexum-build ]'

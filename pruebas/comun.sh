@@ -13,8 +13,18 @@ extract() {
         if [ "$f" != copies_in ] && declare -f "$f" | grep -qE "copies_(in|dir_of) " && ! declare -F copies_dir_of > /dev/null; then
             extract "$src" copies_in copies_dir_of || return 1
         fi
+        # (y las de la plataforma, src/linux|mac/plataforma.sh, que usa lo de src/comun: las que la
+        # prueba no haya puesto ya a su manera)
+        local p
+        for p in $PLATFORM_FUNCS; do
+            [ "$p" != "$f" ] && ! declare -F "$p" > /dev/null && declare -f "$f" | grep -qE "(^|[^A-Za-z0-9_])$p( |\)|$)" \
+                && { extract "$src" "$p" || return 1; }
+        done
     done
+    return 0
 }
+PLATFORM_FUNCS="version_label version_dir version_name version_dirs version_files active_files version_dir_trusted
+    db_cache_key file_size file_owner file_group root_group vsort fd_watch download_verified apache_reload_if_active human_size"
 fail=0
 ok()  { echo "  ok    $1"; }
 bad() { echo "  FALLA $1"; fail=1; }

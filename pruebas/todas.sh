@@ -256,6 +256,7 @@ suite "Configuración: título del apartado, Apariencia y seguridad entre webs (
 suite "Configuración, General y el registro de tareas" "$HERE/registro-tareas.sh" "$M"
 suite "otro parche concreto de PHP (1.57.5)" "$HERE/parches-mac.sh" "$M"
 suite "fuentes en src/ y construir.sh (1.57.5)" "$HERE/fuentes.sh"
+suite "BBDD y phpMyAdmin comunes, con su plataforma (1.61.0)" "$HERE/plataforma.sh"
 suite "BBDD de XAMPP-X en Docker, en vivo (1.40.1)" "$HERE/bd-vivo-mac.sh" "$M"
 report
 echo "Total: $total pruebas, $bad fallos"
