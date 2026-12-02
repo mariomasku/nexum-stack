@@ -1010,8 +1010,9 @@ PROGRESS=""
 # Firma del panel principal
 SIGNATURE="By M.Mascuñano"
 
-# Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.63.0"
+# Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
+# primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
+APP_VERSION="1.64.0"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -11360,7 +11361,7 @@ function test_admin_mail_ok() {
 
 function test_admin_pass_ok() {
     local LC_ALL=C
-    [[ "$1" =~ ^[A-Za-z0-9._@%+=:,!#*?-]{4,64}$ ]]
+    [[ "$1" =~ ^[$TEST_ADMIN_PASS_CHARS]{4,64}$ ]]
 }
 
 # Lee el fichero del ajuste (solo si es un fichero normal tuyo, sin seguir enlaces): deja en
@@ -17494,6 +17495,7 @@ function offer_command_install() {
 }
 
 # Acerca de: que hace el instalador y la lista de versiones con sus cambios (la ultima, arriba)
+# (detrás de VERSIONES, las novedades de este sistema: las pone construir.sh, de src/comun/version/novedades.txt)
 ABOUT_TEXT="Herramientas de desarrollo web en local. Para Linux.
 
 QUE HACE
@@ -17512,6 +17514,16 @@ QUE HACE
   llega a nadie.
 
 VERSIONES
+
+1.64.0 (2 dic 2026)
+- Por dentro: la versión y las novedades de Linux y del Mac se escriben
+  en un solo sitio. Al construir el programa salen de ahí el número de
+  la versión, esta lista, la de la web del proyecto (CHANGELOG) y el
+  número de los README, y se comprueba que todo coincide. Lo que haces
+  no cambia.
+- Por dentro: cada cambio se comprueba solo en GitHub, también en un Mac
+  de verdad (su ventana se compila y su parte del programa se prueba con
+  macOS), y una versión no se publica si esa comprobación no sale bien.
 
 1.63.0 (2 dic 2026)
 - Por dentro: las dos ventanas leen lo que les da el programa (los
@@ -19061,7 +19073,7 @@ VERSIONES
 
 1.55.5 (26 oct 2026)
 - Copiar una BBDD a una versión con un MariaDB antiguo (como de la 8.2 a la
-  7.4) ya no falla con «Unknown command '\-'»: la descarga lleva una sola
+  7.4) ya no falla con «Unknown command '\\-'»: la descarga lleva una sola
   línea del modo sandbox y la carga las quita todas.
 
 1.55.4 (26 oct 2026)
@@ -19813,7 +19825,7 @@ VERSIONES
   cuando haga falta. En la terminal: lvm-instalador servicio
   apache|mariadb|ftp arrancar|parar|reiniciar.
 - Subir una base: el volcado solo puede llevar SQL. Un .sql manipulado
-  ya no puede ejecutar programas en el equipo (\! orden, system) ni
+  ya no puede ejecutar programas en el equipo (\\! orden, system) ni
   leer sus ficheros. La línea del modo sandbox se sigue quitando.
 - Los vhosts vuelven a ser del administrador (Apache los lee como root
   al arrancar). Editar vhosts abre una copia; al pulsar Aplicar se
@@ -22001,6 +22013,7 @@ function docker_pg_rebuild() {
 # que usan la BBDD de una version en vivo no cuentan (su BBDD no esta en Docker). Una linea por cada uno:
 # <nombre>|<su ultima copia en ~/nexum-backups, o nada>. Sin respuesta de Docker: nada. Con un argumento,
 # los volumenes de Docker (uno por linea) ya leidos: no se le vuelven a pedir (gui-docker)
+# shellcheck disable=SC2120  # (el argumento es opcional: el gui-docker de Linux lo pasa; el del Mac, no)
 function docker_lost() {
     local vols p v db
     if [ $# -ge 1 ]; then

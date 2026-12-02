@@ -13,6 +13,12 @@ extract() {
         if [ "$f" != copies_in ] && declare -f "$f" | grep -qE "copies_(in|dir_of) " && ! declare -F copies_dir_of > /dev/null; then
             extract "$src" copies_in copies_dir_of || return 1
         fi
+        # (las constantes que usa y la prueba no ha puesto: solo las de «NOMBRE='literal'», que no ejecutan nada)
+        local c line
+        for c in $(declare -f "$f" | grep -oE '\$\{?[A-Z][A-Z0-9_]+' | tr -d '${' | sort -u); do
+            [ -n "${!c+x}" ] && continue
+            line=$(grep -m1 -E "^$c='[^'\\$\`]*'\$" "$src") && eval "$line"
+        done
         # (y las de la plataforma, src/linux|mac/plataforma.sh, que usa lo de src/comun: las que la
         # prueba no haya puesto ya a su manera)
         local p

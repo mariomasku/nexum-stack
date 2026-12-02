@@ -5,6 +5,7 @@
 # que usan la BBDD de una version en vivo no cuentan (su BBDD no esta en Docker). Una linea por cada uno:
 # <nombre>|<su ultima copia en ~/nexum-backups, o nada>. Sin respuesta de Docker: nada. Con un argumento,
 # los volumenes de Docker (uno por linea) ya leidos: no se le vuelven a pedir (gui-docker)
+# shellcheck disable=SC2120  # (el argumento es opcional: el gui-docker de Linux lo pasa; el del Mac, no)
 function docker_lost() {
     local vols p v db
     if [ $# -ge 1 ]; then

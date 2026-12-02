@@ -1,8 +1,9 @@
 #!/bin/bash
 # Publica la version de lvm-instalador.sh (su APP_VERSION) en GitHub, para que «Buscar
 # actualizaciones» la encuentre en todos los equipos:
-#   1. comprueba que el repositorio esta limpio, en main y al dia con GitHub, y que la version es
-#      mas nueva que la ultima publicada
+#   1. comprueba que el repositorio esta limpio, en main y al dia con GitHub, que la comprobación de
+#      GitHub de ese commit (con la ventana del Mac compilada y probada en un Mac) ha salido bien y que
+#      la version es mas nueva que la ultima publicada
 #   2. pasa la bateria de pruebas (pruebas/todas.sh): con algun fallo no se publica
 #   3. crea el paquete en dist/ (empaquetar-deb.sh, nexum_<version>_all.deb) y lo firma con la clave
 #      de UPDATE_KEY_FPR (pide su frase de contraseña)
@@ -51,6 +52,21 @@ gpg --list-secret-keys "$FPR" > /dev/null 2>&1 || fail "no esta en este equipo l
 git fetch -q origin main
 [ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ] \
     || fail "main no esta igual que en GitHub (haz git pull o git push antes)"
+# La comprobación de GitHub de este commit (.github/workflows/comprobar.yml: la ventana del Mac compilada y
+# probada en un Mac, ShellCheck, ruff y las pruebas de lo común) tiene que haber acabado bien. Si aún no ha
+# acabado, se espera a que acabe
+RUN=$(gh run list -R "$REPO" --workflow comprobar.yml --commit "$(git rev-parse HEAD)" --limit 1 \
+    --json databaseId,status,conclusion -q '.[0] | "\(.databaseId) \(.status) \(.conclusion)"' 2> /dev/null || true)
+[ -n "$RUN" ] || fail "GitHub no ha comprobado este commit: mira en Actions si la comprobación ha arrancado"
+read -r RUN_ID RUN_STATUS RUN_RESULT <<< "$RUN"
+if [ "$RUN_STATUS" != completed ]; then
+    echo "   Esperando a la comprobación de GitHub (gh run watch $RUN_ID)..."
+    gh run watch "$RUN_ID" -R "$REPO" > /dev/null 2>&1 || true
+    RUN_RESULT=$(gh run view "$RUN_ID" -R "$REPO" --json conclusion -q .conclusion 2> /dev/null || true)
+fi
+[ "$RUN_RESULT" == success ] \
+    || fail "la comprobación de GitHub de este commit no ha salido bien ($RUN_RESULT): gh run view $RUN_ID -R $REPO --log-failed"
+echo "   Comprobación de GitHub: bien (Mac y Linux)"
 git rev-parse -q --verify "refs/tags/$TAG" > /dev/null && fail "la etiqueta $TAG ya existe"
 gh release view "$TAG" -R "$REPO" > /dev/null 2>&1 && fail "la $VERSION ya esta publicada"
 LATEST=$(gh release view -R "$REPO" --json tagName -q .tagName 2> /dev/null || true)

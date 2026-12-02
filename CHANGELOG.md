@@ -4,6 +4,11 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.64.0 · 2 dic 2026
+
+- **Por dentro:** la versión y las novedades de Linux y del Mac se escriben en un solo sitio. Al construir el programa salen de ahí el número de la versión, esta lista, la de la web del proyecto (CHANGELOG) y el número de los README, y se comprueba que todo coincide. Lo que haces no cambia.
+- **Por dentro:** cada cambio se comprueba solo en GitHub, también en un Mac de verdad (su ventana se compila y su parte del programa se prueba con macOS), y una versión no se publica si esa comprobación no sale bien.
+
 ## 1.63.0 · 2 dic 2026
 
 - **Por dentro:** las dos ventanas leen lo que les da el programa (los proyectos de Docker, las ramas de PHP y el avance de las tareas) por el nombre de cada dato, de una sola lista para Linux y el Mac, y no por su posición. Las ramas de PHP del Mac llevan ahora sus datos en el mismo sitio que en Linux. Lo que haces no cambia.

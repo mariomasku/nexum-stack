@@ -18,7 +18,7 @@ check "el despachador ya no está en el fichero de phpMyAdmin" '! grep -q "^case
 
 # Las órdenes, de verdad (en Linux)
 out=$("$L" version < /dev/null 2>&1)
-check "version: su nombre y su número" '[ "$out" = "Nexum Dev Stack $(grep -oP "^APP_VERSION=\"\K[^\"]+" "$ROOT/src/linux/bash/01-cabecera.sh")" ]' || echo "$out"
+check "version: su nombre y su número" '[ "$out" = "Nexum Dev Stack $(grep -m1 -oE "^[0-9]+\.[0-9]+\.[0-9]+" "$ROOT/src/comun/version/novedades.txt")" ]' || echo "$out"
 out=$("$L" no-existe < /dev/null 2>&1); rc=$?
 check "una orden que no hay: lo dice y acaba con error" '[ $rc -eq 1 ] && grep -q "Accion desconocida: no-existe" <<< "$out"'
 out=$(LVM_TAREA=1 SUDO_ASKPASS=/bin/false "$L" version < /dev/null 2>&1)
@@ -26,7 +26,8 @@ check "tarea de la ventana que no la necesita: sin pedir la contraseña" '[[ "$o
 
 # construir.sh, con una tabla mal hecha: falla y dice por qué
 mkdir -p "$W/r/macos"
-cp -r "$ROOT/src" "$ROOT/construir.sh" "$ROOT/ayuda" "$W/r/"
+cp -r "$ROOT/src" "$ROOT/construir.sh" "$ROOT/ayuda" "$ROOT/README.md" "$ROOT/CHANGELOG.md" "$W/r/"
+cp "$ROOT/macos/README.md" "$ROOT/macos/PRUEBA-VENTANA.md" "$W/r/macos/"
 broken() {  # broken <qué se le hace a la tabla (sed)> <lo que tiene que decir>
     cp "$T" "$W/r/src/comun/ordenes/ordenes.txt"
     sed -i "$1" "$W/r/src/comun/ordenes/ordenes.txt"

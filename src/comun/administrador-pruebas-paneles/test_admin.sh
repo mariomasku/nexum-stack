@@ -26,7 +26,7 @@ function test_admin_mail_ok() {
 
 function test_admin_pass_ok() {
     local LC_ALL=C
-    [[ "$1" =~ ^[A-Za-z0-9._@%+=:,!#*?-]{4,64}$ ]]
+    [[ "$1" =~ ^[$TEST_ADMIN_PASS_CHARS]{4,64}$ ]]
 }
 
 # Lee el fichero del ajuste (solo si es un fichero normal tuyo, sin seguir enlaces): deja en

@@ -41,8 +41,75 @@ TARGETS = [("src/linux", "lvm-instalador.sh"), ("src/mac", "macos/lvm-instalador
 INCLUDE = re.compile(r"#@incluir ((?:comun/[A-Za-z0-9_-]+/)?[A-Za-z0-9_.-]+/?)")
 MANUAL = re.compile(r"#@manual (linux|mac)")
 ORDERS_LINE = "#@ordenes"
+NEWS_FILE = "src/comun/version/novedades.txt"
+NEWS_HEADER = re.compile(r"^(?:\[(linux|mac)\] )?(\d+\.\d+(?:\.\d+)?) \(")
 ORDERS_FILE = "src/comun/ordenes/ordenes.txt"
 common_used = {}  # comun/… -> sistemas que lo incluyen
+
+
+def news():
+    """Las entradas de src/comun/version/novedades.txt, sin sus comentarios."""
+    lines = [l for l in read(os.path.join(root, NEWS_FILE))[:-1].split("\n") if not l.startswith("#")]
+    text = "\n".join(lines).strip("\n")
+    entries = re.split(r"\n\n(?=(?:\[(?:linux|mac)\] )?\d+\.\d+(?:\.\d+)? \()", text)
+    for e in entries:
+        if not NEWS_HEADER.match(e):
+            sys.exit("construir: %s: una entrada no empieza por «X.Y.Z (fecha)»: %s" % (NEWS_FILE, e.split("\n")[0]))
+    m = NEWS_HEADER.match(entries[0])
+    if m.group(1) or not re.fullmatch(r"\d+\.\d+\.\d+", m.group(2)):
+        sys.exit("construir: %s: la primera entrada tiene que ser de los dos sistemas y con su X.Y.Z" % NEWS_FILE)
+    return entries
+
+
+def app_version():
+    return NEWS_HEADER.match(news()[0]).group(2)
+
+
+def news_for(so):
+    """Las novedades de ese sistema, escapadas para ir dentro de las comillas de ABOUT_TEXT."""
+    out = []
+    for e in news():
+        m = re.match(r"^\[(linux|mac)\] ", e)
+        if m and m.group(1) != so:
+            continue
+        lines = []
+        for line in e[len(m.group(0)) if m else 0:].split("\n"):
+            mm = re.match(r"^\[(linux|mac)\] ", line)
+            if mm and mm.group(1) != so:
+                continue
+            lines.append(line[len(mm.group(0)):] if mm else line)
+        out.append("\n".join(lines))
+    text = "\n\n".join(out)
+    for a, b in (("\\", "\\\\"), ('"', '\\"'), ("$", "\\$"), ("`", "\\`")):
+        text = text.replace(a, b)
+    return text
+
+
+def changes_markdown(text):
+    """CHANGELOG.md: su cabecera y lo que da «novedades» con el script de Linux ya construido (solo ABOUT_TEXT,
+    CHANGES_MD_PY y changes_text, en un bash aparte: el script entero tocaría ~/.nexum al arrancar)."""
+    import subprocess
+    about = re.search(r'^ABOUT_TEXT=".*?(?<!\\)"$', text, re.S | re.M)
+    md_py = re.search(r"^CHANGES_MD_PY='.*?^'$", text, re.S | re.M)
+    fn = re.search(r"^function changes_text\(\) \{\n.*?^\}$", text, re.S | re.M)
+    if not (about and md_py and fn):
+        sys.exit("construir: no se encuentran ABOUT_TEXT, CHANGES_MD_PY o changes_text en el script de Linux")
+    res = subprocess.run(["bash", "-s"], input="\n".join((about.group(0), md_py.group(0), fn.group(0), "changes_text")) + "\n",
+                         capture_output=True, text=True, encoding="utf-8", env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                                                                                  "LC_ALL": "C.UTF-8"})
+    if res.returncode != 0 or not res.stdout.strip():
+        sys.exit("construir: no se ha podido sacar CHANGELOG.md: %s" % res.stderr.strip()[-300:])
+    head = read(os.path.join(root, "CHANGELOG.md")).split("\n")[:6]
+    return "\n".join(head) + "\n" + res.stdout
+
+
+def docs(version):
+    """Los ficheros con la versión: (ruta, patrón, cambio, cuántas veces tiene que estar)."""
+    return [("README.md", r"\*\*Versión actual: [0-9.]+\*\*", "**Versión actual: %s**" % version, 1),
+            ("macos/README.md", r"\*\*Versión [0-9.]+\*\* \(la misma que la de Linux\)",
+             "**Versión %s** (la misma que la de Linux)" % version, 1),
+            ("macos/PRUEBA-VENTANA.md", r"(?<=versión )[0-9]+\.[0-9]+\.[0-9]+(?=\))|(?<=Instala la )[0-9]+\.[0-9]+\.[0-9]+"
+             r"|(?<=nexum-mac-)[0-9]+\.[0-9]+\.[0-9]+(?=/)|(?<=# Nexum Dev Stack )[0-9]+\.[0-9]+\.[0-9]+", version, 4)]
 
 
 def orders_table():
@@ -240,6 +307,7 @@ def build(src):
         sys.exit("construir: no hay secciones en %s/bash" % src)
     out = []
     used = set()
+    glue = False
     for path in parts:
         text = open(path, encoding="utf-8", newline="").read()
         if not text.endswith("\n"):
@@ -247,6 +315,20 @@ def build(src):
         for line in text[:-1].split("\n"):
             if line == ORDERS_LINE:
                 out.append(orders(os.path.basename(src)))
+                continue
+            if line == "#@version":
+                out.append('APP_VERSION="%s"' % app_version())
+                continue
+            if line == "#@novedades":
+                glue = True
+                out.append(news_for(os.path.basename(src)))
+                continue
+            if glue:
+                # (las novedades acaban justo antes de la comilla que cierra ABOUT_TEXT, sin salto de línea)
+                if line != '"':
+                    sys.exit("construir: en %s, detrás de #@novedades tiene que ir la comilla que cierra ABOUT_TEXT" % path)
+                out[-1] += '"'
+                glue = False
                 continue
             mm = MANUAL.fullmatch(line)
             if mm:
@@ -311,6 +393,27 @@ for src, dst in TARGETS:
         print("construido: %s" % dst)
     else:
         print("sin cambios: %s" % dst)
+# Los ficheros con la versión y CHANGELOG.md, como los de src/comun/version/novedades.txt
+version = app_version()
+expected = {}
+for name, pattern, repl, count in docs(version):
+    text = read(os.path.join(root, name))
+    new, n = re.subn(pattern, repl, text)
+    if n != count:
+        sys.exit("construir: en %s se esperaba la versión %d veces y está %d" % (name, count, n))
+    expected[name] = new
+expected["CHANGELOG.md"] = changes_markdown(built["lvm-instalador.sh"])
+for name, text in expected.items():
+    path = os.path.join(root, name)
+    old = read(path)
+    if mode == "--comprobar":
+        if old != text:
+            bad.append(name)
+    elif old != text:
+        with open(path + ".nuevo", "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        os.replace(path + ".nuevo", path)
+        print("al día: %s" % name)
 if bad:
     print("construir: %s no %s lo de src/ (edita en src/ y ejecuta ./construir.sh)"
           % (" y ".join(bad), "es" if len(bad) == 1 else "son"), file=sys.stderr)

@@ -22,6 +22,9 @@ cp -r "$ROOT/src" "$ROOT/construir.sh" "$W/r/"
 cp -r "$ROOT/ayuda" "$W/r/"
 cp "$ROOT/lvm-instalador.sh" "$W/r/"
 cp "$ROOT/macos/lvm-instalador.sh" "$W/r/macos/"
+# (y lo que lleva la versión: construir.sh lo pone al día, src/comun/version/novedades.txt)
+cp "$ROOT/README.md" "$ROOT/CHANGELOG.md" "$W/r/"
+cp "$ROOT/macos/README.md" "$ROOT/macos/PRUEBA-VENTANA.md" "$W/r/macos/"
 check "copia: se comprueba igual" '"$W/r/construir.sh" --comprobar > /dev/null'
 printf '# a mano\n' >> "$W/r/lvm-instalador.sh"
 check "un cambio a mano en el script construido: --comprobar falla" '! "$W/r/construir.sh" --comprobar > /dev/null 2>&1'

@@ -1,13 +1,15 @@
 # Comprobaciones en cada envío: que los dos scripts son los de src/ (./construir.sh --comprobar), que la
 # ventana del Mac compila (en un Mac de GitHub, con el mismo swiftc y las mismas opciones que usa
-# build_native_app) y que no hay errores de sintaxis (bash y el Python de las ventanas). No firma, no
-# empaqueta y no publica nada.
+# build_native_app) y que la plataforma del Mac funciona en un Mac de verdad (pruebas/mac-sistema.sh), que
+# no hay errores de sintaxis (bash y el Python de las ventanas), ShellCheck y ruff, y las pruebas de lo
+# común (fuentes, plataforma, órdenes, registros y versión). publicar.sh no publica si no ha salido bien.
+# No firma, no empaqueta y no publica nada.
 name: Comprobar
 
 on:
+  # (todos los envíos a main: publicar.sh pide la comprobación del commit que publica)
   push:
     branches: [main]
-    paths: ["lvm-instalador.sh", "macos/lvm-instalador.sh", "macos/instalador.swift", "macos/empaquetar-dmg.sh", "src/**", "construir.sh", "ruff.toml", ".github/workflows/comprobar.yml"]
   pull_request:
   workflow_dispatch:
 
@@ -56,6 +58,10 @@ jobs:
           fondo/fondo fondo/fondo.png fondo/fondo@2x.png 0.0.0 fondo/logo.png 640 400 fondo/Goldman-Regular.ttf
           sips -g pixelWidth -g pixelHeight fondo/fondo.png fondo/fondo@2x.png
           tiffutil -cathidpicheck fondo/fondo.png fondo/fondo@2x.png -out fondo/fondo.tiff
+      - name: La plataforma del Mac, en un Mac de verdad (stat -f, vsort, lsof, el script y gui-ramas)
+        run: |
+          b=$(brew --prefix)/bin/bash
+          "$b" pruebas/mac-sistema.sh
       - name: Guardar el registro si falla
         if: failure()
         uses: actions/upload-artifact@v5
@@ -80,6 +86,14 @@ jobs:
         run: ./construir.sh --comprobar
       - name: Sintaxis de cada sección de bash
         run: for f in src/linux/bash/*.sh src/mac/bash/*.sh src/comun/*/*.sh; do bash -n "$f" || exit 1; done
+      - name: Pruebas de lo común (fuentes, plataforma, órdenes, registros y versión)
+        run: |
+          bad=0
+          for t in fuentes plataforma ordenes registros version; do
+            echo "== $t"
+            bash "pruebas/$t.sh" || bad=1
+          done
+          exit $bad
       - name: Sintaxis del Python (ventana de Linux, entera y cada fichero suyo, y túnel)
         run: |
           ./construir.sh --ventana ventana.py

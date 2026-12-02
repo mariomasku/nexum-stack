@@ -954,8 +954,9 @@ PROGRESS=""
 # Firma del panel principal
 SIGNATURE="By M.Mascuñano"
 
-# Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.63.0"
+# Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
+# primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
+#@version
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 #@incluir plataforma.sh
