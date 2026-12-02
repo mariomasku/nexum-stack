@@ -33,6 +33,7 @@ struct OutlineBody: View {
     var big = false
     @Environment(\.isEnabled) var enabled
     @Environment(\.colorScheme) var scheme
+    @Environment(\.iconsTinted) var iconsTinted
     @State private var hover = false
 
     var body: some View {
@@ -53,6 +54,7 @@ struct OutlineBody: View {
         return configuration.label
             .font(.system(size: big ? 13 : 12.5, weight: primary ? .semibold : .regular))
             .foregroundColor(text)
+            .environment(\.iconsTinted, primary ? false : iconsTinted)
             .padding(.horizontal, big ? 18 : (compact ? 7 : 12))
             .padding(.vertical, big ? 4 : (compact ? 4 : 6))
             .frame(minHeight: big ? 34 : nil)
@@ -298,6 +300,30 @@ struct KindIcon: View {
     }
 }
 
+/// Con qué está hecho un proyecto (el campo tech de gui-proyectos, que lo saca el script de sus ficheros), para decirlo
+let TECH_NAMES: [String: String] = [
+    "wordpress": "WordPress", "prestashop": "PrestaShop", "laravel": "Laravel", "drupal": "Drupal", "magento": "Magento",
+    "joomla": "Joomla", "symfony": "Symfony", "codeigniter": "CodeIgniter", "cakephp": "CakePHP", "astro": "Astro",
+    "nextdotjs": "Next.js", "nuxtdotjs": "Nuxt", "gatsby": "Gatsby", "remix": "Remix", "angular": "Angular",
+    "svelte": "Svelte", "solid": "Solid", "qwik": "Qwik", "nestjs": "NestJS", "vuedotjs": "Vue", "preact": "Preact",
+    "react": "React", "express": "Express", "vite": "Vite", "node": "Node.js", "php": "PHP", "html5": "HTML",
+]
+
+/// El icono de un proyecto en las listas: el logotipo de con qué está hecho (con su nombre al pasar el ratón) o, si
+/// no se sabe, el de su tipo o la carpeta
+struct TechIcon: View {
+    let project: Project
+    var size: CGFloat = 18
+    @ViewBuilder
+    var body: some View {
+        if let t = projectBrand(project), t != "wordpress" && t != "prestashop" {
+            BrandLogo(name: t, size: size).tip("Hecho con " + (TECH_NAMES[t] ?? t))
+        } else {
+            KindIcon(kind: project.kind, size: size)
+        }
+    }
+}
+
 /// Tarjeta con una cifra (arriba de Bases de datos y de Docker)
 struct StatCard: View {
     let title: String
@@ -335,6 +361,7 @@ struct SearchField: View {
     @Binding var text: String
     let placeholder: String
     var strong = false
+    var height: CGFloat? = nil
     var body: some View {
         HStack(spacing: 6) {
             UIIcon("magnifyingglass").foregroundColor(.secondary)
@@ -348,8 +375,9 @@ struct SearchField: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .padding(.vertical, strong ? 8 : 6)
+        // (una sola vez: con 6 y 8 a la vez salía mucho más alto que lo de al lado)
+        .padding(.vertical, height == nil ? 6 : 0)
+        .frame(height: height)
         .background(ZStack {
             RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.textBackgroundColor))
             // (strong: un poco más claro en el tema oscuro, un poco más marcado en el claro)
@@ -417,6 +445,9 @@ struct SearchPicker: View {
     @Binding var selection: String
     let items: [(String, String)]
     var width: CGFloat = 230
+    /// La altura del buscador y los botones de al lado (28), siempre con el botón de la ventana: el menú de macOS,
+    /// con pocas opciones, es más bajo
+    var tall = false
     @State private var open = false
     @State private var query = ""
     @State private var mark = 0
@@ -424,7 +455,7 @@ struct SearchPicker: View {
     @Environment(\.isEnabled) var enabled
 
     var body: some View {
-        if items.count < COMBO_SEARCH_MIN {
+        if items.count < COMBO_SEARCH_MIN && !tall {
             // (con pocas, el menú de siempre, pero debajo del botón)
             MenuPicker(selection: $selection, items: items, width: width)
                 .frame(width: width, height: 24)
@@ -437,9 +468,9 @@ struct SearchPicker: View {
                         .foregroundColor(.secondary)
                 }
                 .padding(.horizontal, 8)
-                .frame(width: width, height: 22)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color(NSColor.controlColor)))
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.primary.opacity(hover && enabled ? 0.30 : 0.18), lineWidth: 1))
+                .frame(width: width, height: tall ? 28 : 22)
+                .background(RoundedRectangle(cornerRadius: tall ? 7 : 5).fill(Color(NSColor.controlColor)))
+                .overlay(RoundedRectangle(cornerRadius: tall ? 7 : 5).stroke(Color.primary.opacity(hover && enabled ? 0.30 : 0.18), lineWidth: 1))
                 .contentShape(Rectangle())
                 .opacity(enabled ? 1 : 0.5)
             }

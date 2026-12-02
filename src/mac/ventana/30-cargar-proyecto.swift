@@ -4,6 +4,8 @@ struct Project: Equatable {
     let name, db, php: String
     /// ps (tienda PrestaShop), wp (WordPress) o vacío
     var kind: String = ""
+    /// Con qué está hecho (gui-proyectos: astro, laravel, vite, php…): su logotipo. Vacío si no se sabe
+    var tech: String = ""
 }
 
 /// Proyectos de htdocs (gui-proyectos), para el bloque «Cargar proyecto» de Versiones

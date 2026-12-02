@@ -473,7 +473,7 @@ class NvBandeja:
                          tooltip_text=x["name"] if x else "Ningún proyecto cargado: elige uno en Proyectos")
         css(who, "nv-visor-proyecto")
         wb = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
-        brand = project_brand(x["name"], x["kind"]) if x else None
+        brand = project_tech(x) if x else None
         wb.pack_start(logo(brand, 24) if brand else icon("folder-symbolic", 22), False, False, 0)
         wb.pack_start(label(short_project_name(x["name"]).upper() if x else "Sin proyecto",
                             "nv-visor-cargado" if x else "nv-tenue"), False, False, 0)

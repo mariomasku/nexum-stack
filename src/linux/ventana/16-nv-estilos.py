@@ -557,6 +557,36 @@ def kind_icon(kind, size=18):
         else icon("folder-symbolic", size)
 
 
+# Con qué está hecho un proyecto (el campo tech de gui-proyectos, que lo saca el script de sus ficheros), para decirlo
+TECH_NAMES = {"wordpress": "WordPress", "prestashop": "PrestaShop", "laravel": "Laravel", "drupal": "Drupal",
+              "magento": "Magento", "joomla": "Joomla", "symfony": "Symfony", "codeigniter": "CodeIgniter",
+              "cakephp": "CakePHP", "astro": "Astro", "nextdotjs": "Next.js", "nuxtdotjs": "Nuxt", "gatsby": "Gatsby",
+              "remix": "Remix", "angular": "Angular", "svelte": "Svelte", "solid": "Solid", "qwik": "Qwik",
+              "nestjs": "NestJS", "vuedotjs": "Vue", "preact": "Preact", "react": "React", "express": "Express",
+              "vite": "Vite", "node": "Node.js", "php": "PHP", "html5": "HTML"}
+
+
+def project_tech(x):
+    """El logotipo de con qué está hecho el proyecto x (de gui-proyectos), o None si no se sabe."""
+    t = (x or {}).get("tech", "")
+    return t if t in LOGO_PATHS else None
+
+
+def tech_icon(x, size=18):
+    """El icono de un proyecto en las listas: el logotipo de con qué está hecho (con su nombre al pasar el ratón) o,
+    si no se sabe, el de su tipo o la carpeta."""
+    t = project_tech(x)
+    img = logo(t, size) if t else kind_icon(x["kind"], size)
+    if t:
+        img.set_tooltip_text("Hecho con %s" % TECH_NAMES.get(t, t))
+    # (en un hueco del mismo ancho para todos, centrado: el de PHP, apaisado, no empuja el nombre)
+    box = Gtk.Box(halign=Gtk.Align.START)
+    box.set_size_request(int(round(size * 1.3)), -1)
+    img.set_halign(Gtk.Align.CENTER)
+    box.set_center_widget(img)
+    return box
+
+
 class Hamburger(Gtk.DrawingArea):
     """Icono del menu: tres rayas, algo mas anchas que las del tema, del color del texto."""
 

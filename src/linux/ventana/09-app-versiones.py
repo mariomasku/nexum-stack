@@ -32,8 +32,9 @@ class AppVersiones:
             elif f[0] == "W" and len(f) >= 2 and re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/", f[1]):
                 p["web"] = f[1]
             elif f[0] == "P" and len(f) >= 4:
-                p["list"].append({"name": f[1], "db": f[2], "php": f[3],
-                                  "kind": f[4] if len(f) > 4 else ""})
+                # (tech: con qué está hecho, lo que dice el script; su logotipo en la lista y en el visor)
+                p["list"].append({k: rec(f, "gui-proyectos", n) for k, n in
+                                  (("name", "name"), ("db", "db"), ("php", "php"), ("kind", "kind"), ("tech", "tech"))})
             elif f[0] == "R" and len(f) >= 3:
                 p["saved"][f[1]] = "|".join(f[2:])
             elif f[0] == "V" and len(f) >= 4:

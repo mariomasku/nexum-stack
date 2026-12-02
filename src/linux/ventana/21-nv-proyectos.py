@@ -489,7 +489,7 @@ class NvProyectos:
         elif x["name"] == self.selected_project:
             css(row, "nv-elegida")
         box = Gtk.Box(spacing=12, margin_start=12, margin_end=8, margin_top=6, margin_bottom=6)
-        box.pack_start(kind_icon(x["kind"]), False, False, 0)
+        box.pack_start(tech_icon(x), False, False, 0)
         name = label(x["name"], tooltip_text=x["name"])
         name.set_size_request(260, -1)
         self.nv_name_group.add_widget(name)
@@ -674,9 +674,8 @@ class NvProyectos:
             return
         top = Gtk.Box(spacing=20)
         # (el logotipo solo, sin recuadro: con el visor de la derecha más alto, el recuadro se estiraba)
-        # (el logotipo de su tipo: WordPress, PrestaShop, Laravel, Astro, Node…; si no se sabe, la carpeta)
-        brand = project_brand(x["name"], x["kind"])
-        img = logo(brand, 48) if brand else kind_icon(x["kind"], 48)
+        # (el logotipo de con qué está hecho: WordPress, PrestaShop, Laravel, Astro, Vite…; si no se sabe, la carpeta)
+        img = tech_icon(x, 48)
         img.set_valign(Gtk.Align.CENTER)
         top.pack_start(img, False, False, 0)
         info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)

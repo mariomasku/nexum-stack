@@ -7,6 +7,20 @@
 # por «[linux] » o «[mac] » solo sale en ese sistema (la primera entrada, siempre para los dos). Las
 # líneas que empiezan por # son comentarios de este fichero. El texto va tal cual (sin escapar nada)
 
+1.66.0 (2 dic 2026)
+- Proyectos: cada proyecto lleva en la lista el logotipo de con qué está
+  hecho (y su nombre al pasar el ratón): WordPress, PrestaShop, Laravel,
+  Symfony, Astro, Next.js, React, Vue, Vite, Node.js, PHP, HTML… Nuevos:
+  Vite, Remix, Gatsby, Solid, Qwik, Preact, NestJS, Express, CodeIgniter,
+  CakePHP, y PHP y HTML sueltos. Lo mira el programa una sola vez para
+  las dos ventanas (antes, cada una por su cuenta y solo arriba).
+[mac] - Proyectos: la fila de un proyecto con varias versiones y Docker ya
+[mac]   no se sale por los lados (se quedaba sin su icono y descolocada).
+[mac] - Proyectos: el buscador, el desplegable y «Nuevo proyecto…», de la
+[mac]   misma altura; el «+» de los botones azules se ve (era azul sobre
+[mac]   azul con los iconos en color). «BBDD» y «Entorno (versión de PHP)»
+[mac]   del proyecto cargado, en una línea.
+
 1.65.1 (2 dic 2026)
 - El aviso de una versión nueva dice de dónde viene: de GitHub o, si la
   has bajado tú, de Descargas (con el nombre del fichero y su fecha).

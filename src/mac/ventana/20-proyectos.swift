@@ -306,13 +306,13 @@ struct ProjectsView: View {
             .busyGuard(model.busy)
             .tip("Añadir entorno")
             VStack(alignment: .leading, spacing: 4) {
-                Text("Entorno (versión de PHP)").font(.caption).foregroundColor(.secondary)
+                Text("Entorno (versión de PHP)").font(.caption).foregroundColor(.secondary).lineLimit(1).fixedSize()
                 SearchPicker(selection: Binding(get: { current }, set: { model.chooseEnv(x, $0) }),
                              items: envs.isEmpty ? [("", "Sin entornos")] as [(String, String)] : envs.map { ($0.0, $0.1) })
                 .disabled(envs.isEmpty).busyGuard(model.busy)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("BBDD").font(.caption).foregroundColor(.secondary)
+                Text("BBDD").font(.caption).foregroundColor(.secondary).lineLimit(1).fixedSize()
                 Text(db.isEmpty ? "—" : db).font(.system(size: 12.5, design: .monospaced))
                     .lineLimit(1).truncationMode(.middle)
                     .frame(width: 170, alignment: .leading)
@@ -406,12 +406,14 @@ struct ProjectsView: View {
         HStack(spacing: 10) {
             PageTitle(title: "Proyectos", sub: "")
             Spacer(minLength: 8)
-            SearchField(text: $model.projQuery, placeholder: "Buscar proyecto o BBDD", strong: true).frame(width: 340)
+            // (los tres, de 28 de alto: el buscador salía mucho más alto que el desplegable)
+            SearchField(text: $model.projQuery, placeholder: "Buscar proyecto o BBDD", strong: true, height: 28).frame(width: 340)
             SearchPicker(selection: $model.projKind,
-                         items: [("all", "Todos"), ("wp", "WordPress"), ("ps", "PrestaShop"), ("", "Otros")], width: 120)
+                         items: [("all", "Todos"), ("wp", "WordPress"), ("ps", "PrestaShop"), ("", "Otros")], width: 120, tall: true)
             // (en azul, como «Nueva BBDD…»: el asistente de clonar de git, con su versión y su BBDD)
             Button(action: { model.newProject(true) }) { Label { Text("Nuevo proyecto…") } icon: { TintIcon("plus") } }
                 .buttonStyle(OutlineButton(kind: "primary"))
+                .frame(height: 28)
                 .busyGuard(model.busy)
                 .tip("Clonar y montar un repositorio")
         }
@@ -459,7 +461,7 @@ struct ProjectsView: View {
         // (con algún proyecto en Docker, hueco para «Montar en Docker»: las filas no cambian de ancho)
         let anyDocker = !(model.docker?.projects.isEmpty ?? true)
         return HoverRow(selected: isLoaded || model.selProject == x.name, action: { model.selProject = x.name }) { hover in
-            KindIcon(kind: x.kind).col(20)
+            TechIcon(project: x).col(20)
             Text(x.name).lineLimit(1).col(nameW).tip(x.name)
             Text(model.projectSizes[x.name].map { fmtSize($0[0]) } ?? "…")
                 .font(.system(size: 11.5, design: .monospaced)).foregroundColor(.secondary).lineLimit(1).col(80)
@@ -476,9 +478,11 @@ struct ProjectsView: View {
                     Chip(text: "Docker \(dp.php)", docker: true).tip("https://\(dp.domain) · \(dp.db)")
                 }
             }
-            // (cada etiqueta en una línea: nunca «8», «.», «5» una encima de otra)
+            // (cada etiqueta en una línea: nunca «8», «.», «5» una encima de otra; si no caben todas, se recortan: con
+            // col(0) no podía ser más estrecha que ellas y la fila se salía por los lados, sin su icono)
             .fixedSize()
-            .col(0)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .clipped()
             HStack {
                 Spacer(minLength: 0)
                 // Al pasar el ratón: Montar en Docker (si tiene contenedores: con varios pregunta cuál),

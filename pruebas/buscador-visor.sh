@@ -6,7 +6,7 @@
 SRC=$1 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/comun.sh"
 if grep -q "^let ERROR_LOG = " "$SRC"; then
-    check "Mac: SearchPicker con buscador a partir de 8 opciones (con menos, el Picker de siempre)" 'grep -qx "let COMBO_SEARCH_MIN = 8" "$SRC" && grep -qF "if items.count < COMBO_SEARCH_MIN {" "$SRC" && grep -qF "KeySearchField(text: \$query, placeholder: \"Buscar…\"," "$SRC"'
+    check "Mac: SearchPicker con buscador a partir de 8 opciones (con menos, el Picker de siempre)" 'grep -qx "let COMBO_SEARCH_MIN = 8" "$SRC" && grep -qF "if items.count < COMBO_SEARCH_MIN && !tall {" "$SRC" && grep -qF "KeySearchField(text: \$query, placeholder: \"Buscar…\"," "$SRC"'
     check "Mac: filtra por lo que lleva el texto, sin distinguir mayúsculas" 'grep -qF "items.filter { \$0.1.lowercased().contains(q) }" "$SRC"'
     check "Mac: flechas, Intro y Esc en el buscador" 'grep -qF "case #selector(NSResponder.moveDown(_:)): parent.onMove(1)" "$SRC" && grep -qF "case #selector(NSResponder.insertNewline(_:)): parent.onEnter()" "$SRC" && grep -qF "case #selector(NSResponder.cancelOperation(_:)):" "$SRC"'
     check "Mac: todos los desplegables (también el tamaño de Apariencia; no los de opciones ni los segmentos) son SearchPicker" '[ "$(grep -c "^ *SearchPicker(selection:" "$SRC")" -ge 16 ] && [ "$(grep -c "^ *Picker(\"\", selection:" "$SRC")" -eq 3 ]'

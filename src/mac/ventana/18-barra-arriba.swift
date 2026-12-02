@@ -593,59 +593,12 @@ func shortProjectName(_ name: String) -> String {
 }
 
 /// El logotipo del tipo de proyecto (visor de arriba y Proyectos), por sus ficheros, como project_brand de Linux:
-/// WordPress y PrestaShop (su tipo); con composer.json, Laravel, Drupal, Magento, Joomla o Symfony; con package.json,
-/// Astro, Next.js, Nuxt, Angular, Svelte, Vue o React, y si no, Node. nil si no se sabe (se pone la carpeta). Solo lee
-/// ficheros: no ejecuta nada
+/// El logotipo de con qué está hecho un proyecto (lo dice el script en gui-proyectos, de sus ficheros: WordPress,
+/// PrestaShop, Laravel, Astro, Vite, PHP…). nil si no se sabe (se pone la carpeta)
 func projectBrand(_ x: Project) -> String? {
     if x.kind == "wp" { return "wordpress" }
     if x.kind == "ps" { return "prestashop" }
-    // (la ventana se redibuja a menudo: lo leído vale medio minuto)
-    if let c = projectBrandCache[x.name], Date().timeIntervalSince(c.0) < 30 { return c.1 }
-    let found = projectBrandRead(x)
-    projectBrandCache[x.name] = (Date(), found)
-    return found
-}
-
-private var projectBrandCache: [String: (Date, String?)] = [:]
-
-func projectBrandRead(_ x: Project) -> String? {
-    let path = HTDOCS + "/" + x.name
-    let fm = FileManager.default
-    func isFile(_ rel: String) -> Bool {
-        var dir: ObjCBool = false
-        return fm.fileExists(atPath: path + "/" + rel, isDirectory: &dir) && !dir.boolValue
-    }
-    func isDir(_ rel: String) -> Bool {
-        var dir: ObjCBool = false
-        return fm.fileExists(atPath: path + "/" + rel, isDirectory: &dir) && dir.boolValue
-    }
-    /// (las claves de esas secciones de un JSON pequeño del proyecto; vacío si no se puede leer)
-    func keys(_ rel: String, _ sections: [String]) -> Set<String> {
-        guard let h = FileHandle(forReadingAtPath: path + "/" + rel) else { return [] }
-        let data = h.readData(ofLength: 400_000)
-        h.closeFile()
-        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
-        var out = Set<String>()
-        for s in sections {
-            if let m = o[s] as? [String: Any] { out.formUnion(m.keys) }
-        }
-        return out
-    }
-    let req = keys("composer.json", ["require", "require-dev"])
-    if isFile("artisan") || req.contains("laravel/framework") { return "laravel" }
-    if req.contains("drupal/core") || req.contains("drupal/core-recommended") || isFile("core/lib/Drupal.php") { return "drupal" }
-    if req.contains(where: { $0.hasPrefix("magento/") }) || isFile("app/etc/env.php") { return "magento" }
-    if isFile("libraries/src/Version.php") && isDir("administrator") { return "joomla" }
-    if req.contains("symfony/framework-bundle") || (isFile("bin/console") && isFile("symfony.lock")) { return "symfony" }
-    if isFile("package.json") {
-        let deps = keys("package.json", ["dependencies", "devDependencies"])
-        let order: [(String, String)] = [("astro", "astro"), ("next", "nextdotjs"), ("nuxt", "nuxtdotjs"),
-                                         ("@angular/core", "angular"), ("@sveltejs/kit", "svelte"), ("svelte", "svelte"),
-                                         ("vue", "vuedotjs"), ("react", "react")]
-        for (dep, name) in order where deps.contains(dep) { return name }
-        return "node"
-    }
-    return nil
+    return !x.tech.isEmpty && LOGO_PATHS[x.tech] != nil ? x.tech : nil
 }
 
 extension AppModel {

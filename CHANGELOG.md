@@ -4,6 +4,10 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.66.0 · 2 dic 2026
+
+- **Proyectos:** cada proyecto lleva en la lista el logotipo de con qué está hecho (y su nombre al pasar el ratón): WordPress, PrestaShop, Laravel, Symfony, Astro, Next.js, React, Vue, Vite, Node.js, PHP, HTML… Nuevos: Vite, Remix, Gatsby, Solid, Qwik, Preact, NestJS, Express, CodeIgniter, CakePHP, y PHP y HTML sueltos. Lo mira el programa una sola vez para las dos ventanas (antes, cada una por su cuenta y solo arriba).
+
 ## 1.65.1 · 2 dic 2026
 
 - El aviso de una versión nueva dice de dónde viene: de GitHub o, si la has bajado tú, de Descargas (con el nombre del fichero y su fecha). Antes, en el Mac, decía «en GitHub» aunque viniera de Descargas.

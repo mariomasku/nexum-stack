@@ -66,7 +66,10 @@ extension AppModel {
             case "W" where f.count >= 2 && f[1].range(of: "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/$", options: .regularExpression) != nil:
                 p.web = f[1]
             case "P" where f.count >= 4:
-                p.list.append(Project(name: f[1], db: f[2], php: f[3], kind: field(f, 4)))
+                // (cada campo por su nombre: src/comun/ordenes/registros.txt)
+                p.list.append(Project(name: field(f, Rec.GuiProyectos.P.name), db: field(f, Rec.GuiProyectos.P.db),
+                                      php: field(f, Rec.GuiProyectos.P.php), kind: field(f, Rec.GuiProyectos.P.kind),
+                                      tech: field(f, Rec.GuiProyectos.P.tech)))
             case "R" where f.count >= 3:
                 p.saved[f[1]] = f[2...].joined(separator: "|")
             case "V" where f.count >= 4:

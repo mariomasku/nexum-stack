@@ -206,45 +206,6 @@ def _json_file(path):
     return data if isinstance(data, dict) else {}
 
 
-def project_brand(folder, kind=None):
-    """El logotipo del tipo de proyecto (visor de arriba), por sus ficheros: WordPress y PrestaShop (project_kind);
-    con composer.json, Laravel, Symfony, Drupal, Joomla o Magento; con package.json, Astro, Next.js, Nuxt, Angular,
-    Svelte, Vue o React, y si no, Node. None si no se sabe (se pone la carpeta). Solo lee ficheros: no ejecuta nada."""
-    kind = project_kind(folder) if kind is None else kind
-    if kind in ("wp", "ps"):
-        return {"wp": "wordpress", "ps": "prestashop"}[kind]
-    path = os.path.join(HTDOCS, folder)
-    composer = _json_file(os.path.join(path, "composer.json"))
-    req = {}
-    for k in ("require", "require-dev"):
-        if isinstance(composer.get(k), dict):
-            req.update(composer[k])
-    if os.path.isfile(os.path.join(path, "artisan")) or "laravel/framework" in req:
-        return "laravel"
-    if "drupal/core" in req or "drupal/core-recommended" in req or os.path.isfile(os.path.join(path, "core", "lib", "Drupal.php")):
-        return "drupal"
-    if any(k.startswith("magento/") for k in req) or os.path.isfile(os.path.join(path, "app", "etc", "env.php")):
-        return "magento"
-    if os.path.isfile(os.path.join(path, "libraries", "src", "Version.php")) and os.path.isdir(os.path.join(path, "administrator")):
-        return "joomla"
-    if "symfony/framework-bundle" in req or (os.path.isfile(os.path.join(path, "bin", "console"))
-                                             and os.path.isfile(os.path.join(path, "symfony.lock"))):
-        return "symfony"
-    pkg = os.path.join(path, "package.json")
-    if os.path.isfile(pkg):
-        deps = {}
-        data = _json_file(pkg)
-        for k in ("dependencies", "devDependencies"):
-            if isinstance(data.get(k), dict):
-                deps.update(data[k])
-        for dep, name in (("astro", "astro"), ("next", "nextdotjs"), ("nuxt", "nuxtdotjs"), ("@angular/core", "angular"),
-                          ("@sveltejs/kit", "svelte"), ("svelte", "svelte"), ("vue", "vuedotjs"), ("react", "react")):
-            if dep in deps:
-                return name
-        return "node"
-    return None
-
-
 # Lo que se hace con la configuración del proyecto al subirle una base nueva
 PROJECT_CONFIG_TEXT = {
     "wp": "su wp-config.php se rehace con la plantilla de este equipo para usar esta BBDD",

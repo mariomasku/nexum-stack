@@ -2420,7 +2420,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.65.1"
+APP_VERSION="1.66.0"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -3935,8 +3935,9 @@ function project_web_url() {
 }
 
 # Para la ventana: E|enlace|carpeta a la que apunta, W|direccion con la que se abre el proyecto
-# cargado (project_web_url), P|carpeta|base de datos|.php-version|tipo por cada proyecto (base leida
-# de wp-config.php, PrestaShop o .env; tipo ps o wp) y R|base|carpeta recordadas
+# cargado (project_web_url), P|carpeta|base de datos|.php-version|tipo|tecnologia por cada proyecto (base
+# leida de wp-config.php, PrestaShop o .env; tipo ps o wp; tecnologia, la de su logotipo: tech) y
+# R|base|carpeta recordadas (los campos, por su nombre: src/comun/ordenes/registros.txt)
 function gui_projects() {
     local link=$(project_link) cur url
 
@@ -3952,8 +3953,68 @@ function gui_projects() {
     fi
     [ -d "$HTDOCS_DIR" ] || return 1
     python3 -I - "$HTDOCS_DIR" <<'EOF'
-import os, re, sys
+import json, os, re, sys
 root = sys.argv[1]
+
+
+def tech(path, kind):
+    """Con qué está hecho (su logotipo en las ventanas): WordPress y PrestaShop (su tipo); con composer.json, Laravel,
+    Drupal, Magento, Joomla, Symfony, CodeIgniter o CakePHP; con package.json, el marco que traiga (Astro, Next.js,
+    Nuxt, Gatsby, Remix, Angular, Svelte, Solid, Qwik, NestJS, Vue, Preact, React, Express o Vite) o Node; si no,
+    PHP o HTML por sus ficheros. Vacío si no se sabe. Solo lee ficheros: no ejecuta nada"""
+    if kind in ("wp", "ps"):
+        return {"wp": "wordpress", "ps": "prestashop"}[kind]
+    isf = lambda rel: os.path.isfile(os.path.join(path, rel))
+    isd = lambda rel: os.path.isdir(os.path.join(path, rel))
+    def keys(rel, sections):
+        try:
+            if not isf(rel) or os.path.getsize(os.path.join(path, rel)) > 2000000:
+                return set()
+            with open(os.path.join(path, rel), encoding="utf-8", errors="replace") as f:
+                data = json.loads(f.read(400000))
+        except (OSError, ValueError):
+            return set()
+        out = set()
+        for s in sections:
+            if isinstance(data, dict) and isinstance(data.get(s), dict):
+                out |= set(data[s])
+        return out
+    req = keys("composer.json", ("require", "require-dev"))
+    if isf("artisan") or "laravel/framework" in req:
+        return "laravel"
+    if "drupal/core" in req or "drupal/core-recommended" in req or isf("core/lib/Drupal.php"):
+        return "drupal"
+    if any(k.startswith("magento/") for k in req) or isf("app/etc/env.php"):
+        return "magento"
+    if isf("libraries/src/Version.php") and isd("administrator"):
+        return "joomla"
+    if "symfony/framework-bundle" in req or (isf("bin/console") and isf("symfony.lock")):
+        return "symfony"
+    if "codeigniter4/framework" in req or isf("system/CodeIgniter.php") or isf("system/core/CodeIgniter.php"):
+        return "codeigniter"
+    if "cakephp/cakephp" in req or isf("bin/cake.php"):
+        return "cakephp"
+    if isf("package.json"):
+        deps = keys("package.json", ("dependencies", "devDependencies"))
+        for dep, name in (("astro", "astro"), ("next", "nextdotjs"), ("nuxt", "nuxtdotjs"), ("gatsby", "gatsby"),
+                          ("@remix-run/react", "remix"), ("@remix-run/node", "remix"), ("@angular/core", "angular"),
+                          ("@sveltejs/kit", "svelte"), ("svelte", "svelte"), ("solid-js", "solid"),
+                          ("@builder.io/qwik", "qwik"), ("@nestjs/core", "nestjs"), ("vue", "vuedotjs"),
+                          ("preact", "preact"), ("react", "react"), ("express", "express"), ("vite", "vite")):
+            if dep in deps:
+                return name
+        return "node"
+    try:
+        names = os.listdir(path)
+    except OSError:
+        return ""
+    if isf("composer.json") or any(n.endswith(".php") for n in names):
+        return "php"
+    if any(n.endswith((".html", ".htm")) for n in names):
+        return "html5"
+    return ""
+
+
 rules = [
     ("wp-config.php", r"""^[ \t]*define\(\s*['"]DB_NAME['"]\s*,\s*['"]([^'"]+)"""),
     ("app/config/parameters.php", r"""['"]database_name['"]\s*=>\s*['"]([^'"]+)"""),
@@ -3997,7 +4058,7 @@ for name in sorted(os.listdir(root), key=str.lower):
     elif os.path.isfile(os.path.join(path, "wp-config.php")) or \
             os.path.isdir(os.path.join(path, "wp-includes")):
         kind = "wp"
-    print("P|%s|%s|%s|%s" % (name, db, ver, kind))
+    print("P|%s|%s|%s|%s|%s" % (name, db, ver, kind, tech(path, kind)))
 EOF
     [ -f "$PROJECTS_FILE" ] && grep -E '^[A-Za-z0-9_][A-Za-z0-9_-]*=[^|]+$' "$PROJECTS_FILE" | sed 's/^\([^=]*\)=/R|\1|/'
     # V|base|version|carpeta: los vinculos de una version (sin carpeta: desvinculada en esa version)
@@ -23137,6 +23198,13 @@ enum Rec {
         enum O { static let name = 1, driver = 2 }
         enum Z { static let name = 1, copy = 2 }
     }
+    enum GuiProyectos {
+        enum E { static let link = 1, current = 2, create = 3 }
+        enum W { static let url = 1 }
+        enum P { static let name = 1, db = 2, php = 3, kind = 4, tech = 5 }
+        enum R { static let db = 1, folder = 2 }
+        enum V { static let db = 1, version = 2, folder = 3 }
+    }
     enum GuiRamas {
         enum B { static let branch = 1, latest = 2, supported = 3, mariadb = 4, perl = 5, state = 6, folder = 7, phpState = 8, activeEnd = 9, securityEnd = 10, date = 11, security = 12 }
     }
@@ -26743,7 +26811,10 @@ extension AppModel {
             case "W" where f.count >= 2 && f[1].range(of: "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/$", options: .regularExpression) != nil:
                 p.web = f[1]
             case "P" where f.count >= 4:
-                p.list.append(Project(name: f[1], db: f[2], php: f[3], kind: field(f, 4)))
+                // (cada campo por su nombre: src/comun/ordenes/registros.txt)
+                p.list.append(Project(name: field(f, Rec.GuiProyectos.P.name), db: field(f, Rec.GuiProyectos.P.db),
+                                      php: field(f, Rec.GuiProyectos.P.php), kind: field(f, Rec.GuiProyectos.P.kind),
+                                      tech: field(f, Rec.GuiProyectos.P.tech)))
             case "R" where f.count >= 3:
                 p.saved[f[1]] = f[2...].joined(separator: "|")
             case "V" where f.count >= 4:
@@ -30681,6 +30752,7 @@ struct OutlineBody: View {
     var big = false
     @Environment(\.isEnabled) var enabled
     @Environment(\.colorScheme) var scheme
+    @Environment(\.iconsTinted) var iconsTinted
     @State private var hover = false
 
     var body: some View {
@@ -30701,6 +30773,7 @@ struct OutlineBody: View {
         return configuration.label
             .font(.system(size: big ? 13 : 12.5, weight: primary ? .semibold : .regular))
             .foregroundColor(text)
+            .environment(\.iconsTinted, primary ? false : iconsTinted)
             .padding(.horizontal, big ? 18 : (compact ? 7 : 12))
             .padding(.vertical, big ? 4 : (compact ? 4 : 6))
             .frame(minHeight: big ? 34 : nil)
@@ -30946,6 +31019,30 @@ struct KindIcon: View {
     }
 }
 
+/// Con qué está hecho un proyecto (el campo tech de gui-proyectos, que lo saca el script de sus ficheros), para decirlo
+let TECH_NAMES: [String: String] = [
+    "wordpress": "WordPress", "prestashop": "PrestaShop", "laravel": "Laravel", "drupal": "Drupal", "magento": "Magento",
+    "joomla": "Joomla", "symfony": "Symfony", "codeigniter": "CodeIgniter", "cakephp": "CakePHP", "astro": "Astro",
+    "nextdotjs": "Next.js", "nuxtdotjs": "Nuxt", "gatsby": "Gatsby", "remix": "Remix", "angular": "Angular",
+    "svelte": "Svelte", "solid": "Solid", "qwik": "Qwik", "nestjs": "NestJS", "vuedotjs": "Vue", "preact": "Preact",
+    "react": "React", "express": "Express", "vite": "Vite", "node": "Node.js", "php": "PHP", "html5": "HTML",
+]
+
+/// El icono de un proyecto en las listas: el logotipo de con qué está hecho (con su nombre al pasar el ratón) o, si
+/// no se sabe, el de su tipo o la carpeta
+struct TechIcon: View {
+    let project: Project
+    var size: CGFloat = 18
+    @ViewBuilder
+    var body: some View {
+        if let t = projectBrand(project), t != "wordpress" && t != "prestashop" {
+            BrandLogo(name: t, size: size).tip("Hecho con " + (TECH_NAMES[t] ?? t))
+        } else {
+            KindIcon(kind: project.kind, size: size)
+        }
+    }
+}
+
 /// Tarjeta con una cifra (arriba de Bases de datos y de Docker)
 struct StatCard: View {
     let title: String
@@ -30983,6 +31080,7 @@ struct SearchField: View {
     @Binding var text: String
     let placeholder: String
     var strong = false
+    var height: CGFloat? = nil
     var body: some View {
         HStack(spacing: 6) {
             UIIcon("magnifyingglass").foregroundColor(.secondary)
@@ -30996,8 +31094,9 @@ struct SearchField: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .padding(.vertical, strong ? 8 : 6)
+        // (una sola vez: con 6 y 8 a la vez salía mucho más alto que lo de al lado)
+        .padding(.vertical, height == nil ? 6 : 0)
+        .frame(height: height)
         .background(ZStack {
             RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.textBackgroundColor))
             // (strong: un poco más claro en el tema oscuro, un poco más marcado en el claro)
@@ -31065,6 +31164,9 @@ struct SearchPicker: View {
     @Binding var selection: String
     let items: [(String, String)]
     var width: CGFloat = 230
+    /// La altura del buscador y los botones de al lado (28), siempre con el botón de la ventana: el menú de macOS,
+    /// con pocas opciones, es más bajo
+    var tall = false
     @State private var open = false
     @State private var query = ""
     @State private var mark = 0
@@ -31072,7 +31174,7 @@ struct SearchPicker: View {
     @Environment(\.isEnabled) var enabled
 
     var body: some View {
-        if items.count < COMBO_SEARCH_MIN {
+        if items.count < COMBO_SEARCH_MIN && !tall {
             // (con pocas, el menú de siempre, pero debajo del botón)
             MenuPicker(selection: $selection, items: items, width: width)
                 .frame(width: width, height: 24)
@@ -31085,9 +31187,9 @@ struct SearchPicker: View {
                         .foregroundColor(.secondary)
                 }
                 .padding(.horizontal, 8)
-                .frame(width: width, height: 22)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color(NSColor.controlColor)))
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.primary.opacity(hover && enabled ? 0.30 : 0.18), lineWidth: 1))
+                .frame(width: width, height: tall ? 28 : 22)
+                .background(RoundedRectangle(cornerRadius: tall ? 7 : 5).fill(Color(NSColor.controlColor)))
+                .overlay(RoundedRectangle(cornerRadius: tall ? 7 : 5).stroke(Color.primary.opacity(hover && enabled ? 0.30 : 0.18), lineWidth: 1))
                 .contentShape(Rectangle())
                 .opacity(enabled ? 1 : 0.5)
             }
@@ -32948,59 +33050,12 @@ func shortProjectName(_ name: String) -> String {
 }
 
 /// El logotipo del tipo de proyecto (visor de arriba y Proyectos), por sus ficheros, como project_brand de Linux:
-/// WordPress y PrestaShop (su tipo); con composer.json, Laravel, Drupal, Magento, Joomla o Symfony; con package.json,
-/// Astro, Next.js, Nuxt, Angular, Svelte, Vue o React, y si no, Node. nil si no se sabe (se pone la carpeta). Solo lee
-/// ficheros: no ejecuta nada
+/// El logotipo de con qué está hecho un proyecto (lo dice el script en gui-proyectos, de sus ficheros: WordPress,
+/// PrestaShop, Laravel, Astro, Vite, PHP…). nil si no se sabe (se pone la carpeta)
 func projectBrand(_ x: Project) -> String? {
     if x.kind == "wp" { return "wordpress" }
     if x.kind == "ps" { return "prestashop" }
-    // (la ventana se redibuja a menudo: lo leído vale medio minuto)
-    if let c = projectBrandCache[x.name], Date().timeIntervalSince(c.0) < 30 { return c.1 }
-    let found = projectBrandRead(x)
-    projectBrandCache[x.name] = (Date(), found)
-    return found
-}
-
-private var projectBrandCache: [String: (Date, String?)] = [:]
-
-func projectBrandRead(_ x: Project) -> String? {
-    let path = HTDOCS + "/" + x.name
-    let fm = FileManager.default
-    func isFile(_ rel: String) -> Bool {
-        var dir: ObjCBool = false
-        return fm.fileExists(atPath: path + "/" + rel, isDirectory: &dir) && !dir.boolValue
-    }
-    func isDir(_ rel: String) -> Bool {
-        var dir: ObjCBool = false
-        return fm.fileExists(atPath: path + "/" + rel, isDirectory: &dir) && dir.boolValue
-    }
-    /// (las claves de esas secciones de un JSON pequeño del proyecto; vacío si no se puede leer)
-    func keys(_ rel: String, _ sections: [String]) -> Set<String> {
-        guard let h = FileHandle(forReadingAtPath: path + "/" + rel) else { return [] }
-        let data = h.readData(ofLength: 400_000)
-        h.closeFile()
-        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
-        var out = Set<String>()
-        for s in sections {
-            if let m = o[s] as? [String: Any] { out.formUnion(m.keys) }
-        }
-        return out
-    }
-    let req = keys("composer.json", ["require", "require-dev"])
-    if isFile("artisan") || req.contains("laravel/framework") { return "laravel" }
-    if req.contains("drupal/core") || req.contains("drupal/core-recommended") || isFile("core/lib/Drupal.php") { return "drupal" }
-    if req.contains(where: { $0.hasPrefix("magento/") }) || isFile("app/etc/env.php") { return "magento" }
-    if isFile("libraries/src/Version.php") && isDir("administrator") { return "joomla" }
-    if req.contains("symfony/framework-bundle") || (isFile("bin/console") && isFile("symfony.lock")) { return "symfony" }
-    if isFile("package.json") {
-        let deps = keys("package.json", ["dependencies", "devDependencies"])
-        let order: [(String, String)] = [("astro", "astro"), ("next", "nextdotjs"), ("nuxt", "nuxtdotjs"),
-                                         ("@angular/core", "angular"), ("@sveltejs/kit", "svelte"), ("svelte", "svelte"),
-                                         ("vue", "vuedotjs"), ("react", "react")]
-        for (dep, name) in order where deps.contains(dep) { return name }
-        return "node"
-    }
-    return nil
+    return !x.tech.isEmpty && LOGO_PATHS[x.tech] != nil ? x.tech : nil
 }
 
 extension AppModel {
@@ -34016,13 +34071,13 @@ struct ProjectsView: View {
             .busyGuard(model.busy)
             .tip("Añadir entorno")
             VStack(alignment: .leading, spacing: 4) {
-                Text("Entorno (versión de PHP)").font(.caption).foregroundColor(.secondary)
+                Text("Entorno (versión de PHP)").font(.caption).foregroundColor(.secondary).lineLimit(1).fixedSize()
                 SearchPicker(selection: Binding(get: { current }, set: { model.chooseEnv(x, $0) }),
                              items: envs.isEmpty ? [("", "Sin entornos")] as [(String, String)] : envs.map { ($0.0, $0.1) })
                 .disabled(envs.isEmpty).busyGuard(model.busy)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("BBDD").font(.caption).foregroundColor(.secondary)
+                Text("BBDD").font(.caption).foregroundColor(.secondary).lineLimit(1).fixedSize()
                 Text(db.isEmpty ? "—" : db).font(.system(size: 12.5, design: .monospaced))
                     .lineLimit(1).truncationMode(.middle)
                     .frame(width: 170, alignment: .leading)
@@ -34116,12 +34171,14 @@ struct ProjectsView: View {
         HStack(spacing: 10) {
             PageTitle(title: "Proyectos", sub: "")
             Spacer(minLength: 8)
-            SearchField(text: $model.projQuery, placeholder: "Buscar proyecto o BBDD", strong: true).frame(width: 340)
+            // (los tres, de 28 de alto: el buscador salía mucho más alto que el desplegable)
+            SearchField(text: $model.projQuery, placeholder: "Buscar proyecto o BBDD", strong: true, height: 28).frame(width: 340)
             SearchPicker(selection: $model.projKind,
-                         items: [("all", "Todos"), ("wp", "WordPress"), ("ps", "PrestaShop"), ("", "Otros")], width: 120)
+                         items: [("all", "Todos"), ("wp", "WordPress"), ("ps", "PrestaShop"), ("", "Otros")], width: 120, tall: true)
             // (en azul, como «Nueva BBDD…»: el asistente de clonar de git, con su versión y su BBDD)
             Button(action: { model.newProject(true) }) { Label { Text("Nuevo proyecto…") } icon: { TintIcon("plus") } }
                 .buttonStyle(OutlineButton(kind: "primary"))
+                .frame(height: 28)
                 .busyGuard(model.busy)
                 .tip("Clonar y montar un repositorio")
         }
@@ -34169,7 +34226,7 @@ struct ProjectsView: View {
         // (con algún proyecto en Docker, hueco para «Montar en Docker»: las filas no cambian de ancho)
         let anyDocker = !(model.docker?.projects.isEmpty ?? true)
         return HoverRow(selected: isLoaded || model.selProject == x.name, action: { model.selProject = x.name }) { hover in
-            KindIcon(kind: x.kind).col(20)
+            TechIcon(project: x).col(20)
             Text(x.name).lineLimit(1).col(nameW).tip(x.name)
             Text(model.projectSizes[x.name].map { fmtSize($0[0]) } ?? "…")
                 .font(.system(size: 11.5, design: .monospaced)).foregroundColor(.secondary).lineLimit(1).col(80)
@@ -34186,9 +34243,11 @@ struct ProjectsView: View {
                     Chip(text: "Docker \(dp.php)", docker: true).tip("https://\(dp.domain) · \(dp.db)")
                 }
             }
-            // (cada etiqueta en una línea: nunca «8», «.», «5» una encima de otra)
+            // (cada etiqueta en una línea: nunca «8», «.», «5» una encima de otra; si no caben todas, se recortan: con
+            // col(0) no podía ser más estrecha que ellas y la fila se salía por los lados, sin su icono)
             .fixedSize()
-            .col(0)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .clipped()
             HStack {
                 Spacer(minLength: 0)
                 // Al pasar el ratón: Montar en Docker (si tiene contenedores: con varios pregunta cuál),
@@ -38903,6 +38962,8 @@ struct Project: Equatable {
     let name, db, php: String
     /// ps (tienda PrestaShop), wp (WordPress) o vacío
     var kind: String = ""
+    /// Con qué está hecho (gui-proyectos: astro, laravel, vite, php…): su logotipo. Vacío si no se sabe
+    var tech: String = ""
 }
 
 /// Proyectos de htdocs (gui-proyectos), para el bloque «Cargar proyecto» de Versiones
@@ -42194,6 +42255,13 @@ let FRAMEWORK_COLORS: [String: Color] = [
     "react": dynamicHex(0x149ECA, 0x61DAFB), "svelte": dynamicHex(0xFF3E00, 0xFF6A3D),
     "angular": dynamicHex(0x0F0F11, 0xE6EDF3), "drupal": dynamicHex(0x0678BE, 0x3A9AD9),
     "joomla": dynamicHex(0x5091CD, 0x6FA8DC), "magento": dynamicHex(0xEE672F, 0xF28A5C),
+    // (1.66.0: Vite, Remix, Gatsby, Solid, Qwik, Preact, NestJS, Express, HTML5, CodeIgniter y CakePHP)
+    "vite": dynamicHex(0x646CFF, 0x646CFF), "remix": dynamicHex(0x000000, 0xE6EDF3),
+    "gatsby": dynamicHex(0x663399, 0x845BAD), "solid": dynamicHex(0x2C4F7C, 0x567296),
+    "qwik": dynamicHex(0xAC7EF4, 0xAC7EF4), "preact": dynamicHex(0x673AB8, 0x8561C6),
+    "nestjs": dynamicHex(0xE0234E, 0xE64F71), "express": dynamicHex(0x000000, 0xE6EDF3),
+    "html5": dynamicHex(0xE34F26, 0xE87251), "codeigniter": dynamicHex(0xEF4223, 0xF2674F),
+    "cakephp": dynamicHex(0xD33C43, 0xDB6368),
 ]
 
 /// Sus trazos (Simple Icons, CC0), en la cuadrícula de 24 (se juntan con LOGO_PATHS)
@@ -42210,6 +42278,17 @@ let FRAMEWORK_PATHS: [String: String] = [
     "drupal": "M 15.78 5.113 C 14.09 3.425 12.48 1.815 11.998 0 C 11.518 1.815 9.908 3.425 8.22 5.113 C 5.686 7.643 2.815 10.513 2.815 14.815 C 2.815 19.888 6.927 24 11.999 24 C 17.071 24 21.183 19.888 21.183 14.815 C 21.183 10.512 18.312 7.644 15.778 5.113 M 6.72 16.954 C 6.157 16.935 4.08 13.354 7.935 9.538 L 10.485 12.326 C 10.529 12.37 10.553 12.43 10.55 12.492 C 10.547 12.554 10.517 12.612 10.469 12.651 C 9.859 13.276 7.265 15.878 6.942 16.777 C 6.876 16.963 6.778 16.957 6.72 16.954 M 12 21.677 C 11.162 21.677 10.359 21.344 9.767 20.752 C 9.174 20.159 8.842 19.356 8.842 18.518 C 8.853 17.752 9.132 17.014 9.629 16.431 C 10.199 15.735 11.999 13.776 11.999 13.776 C 11.999 13.776 13.773 15.764 14.366 16.425 C 14.882 16.999 15.165 17.746 15.158 18.518 C 15.158 19.356 14.826 20.159 14.233 20.752 C 13.641 21.344 12.838 21.677 12 21.677 M 18.046 16.554 C 17.978 16.704 17.823 16.952 17.615 16.959 C 17.244 16.973 17.204 16.782 16.929 16.376 C 16.325 15.484 11.065 9.986 10.081 8.921 C 9.215 7.986 9.959 7.326 10.304 6.981 C 10.736 6.547 12 5.285 12 5.285 C 12 5.285 15.766 8.859 17.336 11.301 C 18.906 13.744 18.365 15.857 18.046 16.554",
     "joomla": "M 16.719 14.759 L 14.22 17.26 L 11.85 19.63 L 11.388 20.096 C 10.02 21.461 8.091 21.926 6.341 21.493 C 6.014 22.917 4.737 23.983 3.211 23.983 C 1.438 23.983 0 22.547 0 20.772 C 0 19.254 1.055 17.983 2.469 17.649 C 2.023 15.889 2.485 13.944 3.865 12.569 L 4.044 12.389 L 6.414 14.759 L 6.23 14.94 C 5.461 15.719 5.461 16.964 6.23 17.729 C 7.001 18.509 8.252 18.509 9.017 17.729 L 9.482 17.264 L 11.849 14.893 L 14.351 12.387 L 16.719 14.759 Z M 17.643 21.411 C 15.821 21.974 13.758 21.531 12.315 20.093 L 12.135 19.908 L 14.5 17.539 L 14.68 17.723 C 15.451 18.491 16.698 18.491 17.467 17.723 C 18.232 16.958 18.236 15.713 17.463 14.942 L 16.997 14.477 L 14.632 12.107 L 12.13 9.604 L 14.5 7.235 L 16.999 9.74 L 19.366 12.11 L 19.83 12.574 C 21.195 13.934 21.676 15.852 21.241 17.595 C 22.801 17.819 24 19.155 24 20.775 C 24 22.559 22.561 23.985 20.791 23.985 C 19.246 23.985 17.94 22.889 17.656 21.42 L 17.643 21.411 Z M 6.975 9.461 L 9.483 6.956 L 11.853 4.587 L 12.315 4.126 C 13.74 2.7 15.772 2.251 17.58 2.79 C 17.792 1.229 19.135 0.015 20.759 0.015 C 22.531 0.015 23.97 1.452 23.97 3.224 C 23.97 4.855 22.754 6.202 21.18 6.41 C 21.699 8.209 21.248 10.226 19.83 11.644 L 19.648 11.828 L 17.279 9.459 L 17.463 9.275 C 18.232 8.505 18.232 7.259 17.463 6.492 C 16.697 5.726 15.452 5.724 14.682 6.495 L 14.22 6.956 L 11.85 9.325 L 9.345 11.827 L 6.975 9.461 Z M 4.322 12.108 L 3.861 11.646 C 2.43 10.215 1.986 8.17 2.529 6.358 C 1.1 6.029 0.03 4.754 0.03 3.224 C 0.03 1.454 1.47 0.015 3.24 0.015 C 4.836 0.015 6.16 1.181 6.41 2.706 C 8.14 2.301 10.036 2.771 11.389 4.121 L 11.573 4.306 L 9.203 6.676 L 9.02 6.495 C 8.25 5.73 7.004 5.73 6.235 6.495 C 5.464 7.276 5.465 8.52 6.23 9.285 L 6.695 9.751 L 9.065 12.12 L 11.57 14.625 L 9.203 16.995 L 6.693 14.49 L 4.322 12.12 L 4.322 12.108 Z",
     "magento": "M 12 24 L 7.545 21.428 L 7.545 9.428 L 10.515 7.713 L 10.515 19.714 L 12 20.616 L 13.485 19.714 L 13.485 7.713 L 16.456 9.428 L 16.456 21.428 L 12 24 Z M 22.391 6 L 22.391 18 L 19.422 19.714 L 19.422 7.713 L 12 3.43 L 4.574 7.713 L 4.574 19.714 L 1.609 18 L 1.609 6 L 12 0 L 22.391 6 Z",
+    "vite": "M 8.286 10.578 L 8.798 1.921 C 8.806 1.782 8.908 1.666 9.045 1.639 L 17.377 0.006 C 17.482 -0.015 17.589 0.021 17.662 0.099 C 17.734 0.178 17.76 0.289 17.73 0.391 L 16.172 5.794 C 16.143 5.896 16.168 6.006 16.24 6.085 C 16.312 6.164 16.42 6.199 16.524 6.179 L 18.912 5.719 C 19.027 5.697 19.144 5.741 19.215 5.834 C 19.285 5.928 19.297 6.053 19.244 6.157 L 12.454 19.707 L 12.331 19.897 C 12.277 19.984 12.182 20.038 12.079 20.037 C 11.902 20.037 11.729 19.885 11.774 19.668 L 12.869 14.367 C 12.891 14.261 12.856 14.152 12.776 14.079 C 12.696 14.006 12.584 13.981 12.481 14.012 L 11.048 14.447 C 10.945 14.478 10.833 14.453 10.753 14.381 C 10.673 14.308 10.637 14.199 10.659 14.093 L 11.349 10.718 C 11.37 10.616 11.338 10.509 11.263 10.436 C 11.188 10.364 11.081 10.334 10.979 10.358 L 8.659 10.894 C 8.565 10.916 8.467 10.892 8.393 10.83 C 8.319 10.767 8.279 10.674 8.285 10.578 Z M 23.262 2.652 L 17.284 3.74 L 16.74 5.627 L 18.817 5.227 C 19.147 5.161 19.482 5.309 19.657 5.596 C 19.804 5.833 19.817 6.13 19.691 6.379 L 12.9 19.93 L 12.887 19.955 L 12.872 19.978 L 12.75 20.168 C 12.603 20.398 12.35 20.537 12.078 20.538 C 11.832 20.537 11.6 20.426 11.444 20.236 C 11.292 20.048 11.234 19.802 11.284 19.566 L 12.313 14.585 L 11.193 14.925 C 10.88 15.019 10.54 14.916 10.333 14.663 C 10.18 14.476 10.119 14.23 10.168 13.993 L 10.798 10.913 L 8.771 11.381 C 8.492 11.445 8.2 11.356 8.003 11.148 C 7.852 10.986 7.773 10.769 7.786 10.548 L 8.175 3.978 L 0.735 2.648 C 0.501 2.606 0.264 2.703 0.126 2.897 C -0.011 3.091 -0.023 3.348 0.095 3.554 L 11.58 23.691 C 11.689 23.883 11.893 24.001 12.114 24 C 12.335 23.999 12.538 23.88 12.646 23.687 L 23.906 3.552 C 24.021 3.345 24.007 3.091 23.869 2.898 C 23.731 2.706 23.495 2.61 23.262 2.652 Z",
+    "remix": "M 21.511 18.508 C 21.727 21.281 21.727 22.581 21.727 24 L 15.31 24 C 15.31 23.691 15.316 23.408 15.321 23.122 C 15.339 22.23 15.357 21.301 15.212 19.424 C 15.022 16.677 13.838 16.066 11.662 16.066 L 1.574 16.066 L 1.574 11.066 L 11.97 11.066 C 14.718 11.066 16.092 10.231 16.092 8.017 C 16.092 6.071 14.718 4.892 11.97 4.892 L 1.573 4.892 L 1.573 0 L 13.114 0 C 19.335 0 22.427 2.938 22.427 7.632 C 22.427 11.143 20.251 13.432 17.313 13.814 C 19.793 14.311 21.243 15.723 21.511 18.508 Z M 1.573 24 L 1.573 20.273 L 8.357 20.273 C 9.49 20.273 9.736 21.113 9.736 21.615 L 9.736 24 Z",
+    "gatsby": "M 12 0 C 5.4 0 0 5.4 0 12 C 0 18.6 5.4 24 12 24 C 18.6 24 24 18.6 24 12 C 24 5.4 18.6 0 12 0 Z M 12 2.571 C 15.171 2.571 17.915 4.114 19.629 6.429 L 18.343 7.544 C 16.886 5.572 14.571 4.286 12 4.286 C 8.657 4.286 5.829 6.429 4.714 9.429 L 14.571 19.286 C 17.057 18.429 18.944 16.286 19.544 13.714 L 15.429 13.714 L 15.429 12 L 21.429 12 C 21.429 16.457 18.257 20.228 14.057 21.17 L 2.83 9.944 C 3.772 5.743 7.543 2.57 12 2.57 Z M 2.571 12.171 L 11.915 21.429 C 9.515 21.343 7.114 20.486 5.314 18.686 C 3.514 16.886 2.571 14.485 2.571 12.171 Z",
+    "solid": "M 11.558 0.788 C 10.959 0.796 10.362 0.864 9.776 0.99 L 9.323 1.14 C 8.417 1.443 7.667 1.895 7.223 2.488 L 6.922 2.94 L 4.887 6.468 C 5.313 6.081 5.861 5.77 6.53 5.574 L 6.531 5.574 L 7.144 5.42 L 7.145 5.42 C 7.729 5.291 8.324 5.222 8.922 5.214 C 11.838 5.161 14.955 6.362 17.345 7.574 C 19.662 8.749 21.233 9.894 21.332 9.964 L 24 5.518 C 23.918 5.458 22.34 4.308 20.009 3.132 C 17.616 1.926 14.488 0.736 11.559 0.789 Z M 8.924 5.366 C 8.337 5.374 7.752 5.442 7.179 5.569 L 6.573 5.72 C 5.295 6.096 4.478 6.88 4.143 7.828 C 3.809 8.776 3.955 9.893 4.63 10.944 C 4.96 11.374 5.377 11.757 5.846 12.091 L 12.328 10 L 12.329 10 C 14.382 9.392 16.601 9.766 18.342 11.013 L 21.186 10.05 C 21.016 9.926 19.523 8.85 17.276 7.71 C 14.897 6.504 11.797 5.314 8.924 5.366 Z M 14.359 9.863 C 13.687 9.859 13.019 9.954 12.375 10.146 L 2.94 13.189 L 0 18.334 L 9.276 15.342 C 11.986 14.533 14.916 15.448 16.684 17.656 L 16.684 17.657 C 17.379 18.56 17.574 19.563 17.344 20.465 L 19.916 15.835 C 20.511 14.794 20.366 13.61 19.614 12.406 C 18.335 10.81 16.404 9.876 14.359 9.863 Z M 11.328 15.204 C 10.649 15.197 9.973 15.293 9.322 15.487 L 0.008 18.492 C 0.183 18.623 2.028 19.99 4.695 21.26 C 7.492 22.592 11.065 23.727 14.163 22.972 L 14.617 22.82 L 14.619 22.82 C 15.897 22.444 16.753 21.658 17.106 20.73 C 17.459 19.8 17.313 18.726 16.565 17.752 C 15.291 16.159 13.368 15.224 11.328 15.204 Z",
+    "qwik": "M 7.547 0 C 6.491 0 5.514 0.564 4.986 1.479 L 0.533 9.191 C 0.005 10.106 0.005 11.234 0.533 12.148 L 4.986 19.861 C 5.515 20.776 6.491 21.339 7.547 21.338 L 12 21.338 L 20.594 23.986 C 20.835 24.061 21.045 23.808 20.93 23.584 L 19.014 19.861 L 23.467 12.148 C 23.995 11.234 23.995 10.106 23.467 9.191 L 19.014 1.479 C 18.486 0.564 17.509 0 16.453 0 Z M 7.547 0.766 L 17.732 10.67 L 15.836 12.569 L 16.414 20.102 L 6.268 10.67 L 8.639 8.297 Z",
+    "preact": "M 12 10.406 C 11.12 10.406 10.406 11.12 10.406 12 C 10.406 12.88 11.12 13.594 12 13.594 C 12.88 13.594 13.594 12.88 13.594 12 C 13.594 11.12 12.88 10.406 12 10.406 Z M 17.499 6.076 C 17.715 6.071 17.93 6.089 18.142 6.13 C 18.31 6.162 18.472 6.22 18.622 6.302 C 18.732 6.363 18.83 6.443 18.912 6.537 C 18.992 6.63 19.055 6.737 19.097 6.852 C 19.149 6.997 19.177 7.15 19.181 7.304 C 19.188 7.499 19.166 7.702 19.123 7.907 C 19.069 8.168 18.983 8.428 18.879 8.685 C 18.742 9.019 18.575 9.345 18.389 9.663 C 18.144 10.08 17.869 10.481 17.572 10.87 C 17.427 11.061 17.272 11.246 17.117 11.431 C 16.897 11.193 16.674 10.959 16.444 10.731 C 15.796 10.093 15.111 9.493 14.394 8.934 L 14.164 9.23 L 14.394 8.934 L 14.376 8.92 L 13.915 9.512 L 13.933 9.526 C 14.627 10.067 15.29 10.648 15.917 11.266 C 16.158 11.503 16.392 11.746 16.62 11.996 C 16.521 12.104 16.426 12.216 16.324 12.322 C 16.225 12.426 16.124 12.529 16.023 12.63 L 16.553 13.16 C 16.659 13.055 16.763 12.948 16.866 12.84 C 16.951 12.752 17.03 12.658 17.114 12.568 C 17.179 12.646 17.249 12.72 17.312 12.799 C 17.639 13.202 17.943 13.623 18.221 14.061 C 18.432 14.397 18.625 14.742 18.785 15.097 C 18.905 15.357 19.003 15.627 19.078 15.903 C 19.135 16.111 19.169 16.325 19.18 16.54 C 19.188 16.718 19.173 16.891 19.13 17.048 C 19.096 17.171 19.043 17.287 18.973 17.386 L 18.972 17.386 C 18.904 17.484 18.815 17.572 18.712 17.642 C 18.591 17.725 18.448 17.788 18.294 17.833 C 18.106 17.887 17.904 17.914 17.694 17.923 C 17.428 17.933 17.156 17.913 16.88 17.873 C 16.523 17.822 16.167 17.739 15.813 17.635 C 15.349 17.498 14.893 17.328 14.444 17.135 L 14.443 17.135 C 13.859 16.882 13.29 16.592 12.733 16.275 L 12.708 16.26 C 13.286 15.883 13.852 15.49 14.394 15.066 L 14.184 14.796 L 14.395 15.066 L 14.413 15.051 L 13.95 14.461 L 13.933 14.475 C 13.238 15.017 12.515 15.522 11.765 15.98 C 11.175 16.342 10.565 16.67 9.938 16.963 C 9.465 17.182 8.984 17.378 8.494 17.539 C 8.12 17.663 7.739 17.762 7.352 17.835 C 7.066 17.887 6.781 17.921 6.499 17.925 C 6.277 17.928 6.061 17.912 5.856 17.87 C 5.681 17.834 5.518 17.778 5.376 17.698 C 5.265 17.635 5.166 17.556 5.086 17.464 C 5.007 17.373 4.944 17.265 4.901 17.149 C 4.85 17.012 4.823 16.857 4.817 16.696 C 4.812 16.493 4.832 16.291 4.875 16.093 C 4.93 15.832 5.015 15.573 5.12 15.316 C 5.26 14.979 5.424 14.652 5.61 14.338 C 5.98 13.712 6.405 13.121 6.881 12.571 C 7.113 12.822 7.35 13.068 7.593 13.308 C 8.232 13.934 8.907 14.523 9.613 15.073 L 10.074 14.482 C 9.391 13.95 8.738 13.379 8.119 12.773 C 7.865 12.523 7.618 12.267 7.378 12.004 C 7.477 11.896 7.573 11.785 7.673 11.679 C 7.776 11.572 7.879 11.466 7.983 11.362 L 7.453 10.832 C 7.345 10.94 7.238 11.05 7.132 11.16 C 7.047 11.249 6.967 11.343 6.884 11.433 C 6.829 11.367 6.77 11.305 6.715 11.238 C 6.386 10.832 6.077 10.411 5.799 9.975 C 5.585 9.637 5.391 9.292 5.228 8.935 C 5.102 8.66 4.995 8.38 4.92 8.097 C 4.863 7.882 4.826 7.669 4.818 7.46 C 4.809 7.289 4.826 7.118 4.868 6.953 C 4.902 6.829 4.955 6.714 5.025 6.614 L 5.026 6.614 C 5.094 6.516 5.184 6.428 5.286 6.358 C 5.415 6.273 5.556 6.209 5.705 6.168 C 5.892 6.113 6.094 6.086 6.304 6.078 C 6.576 6.07 6.849 6.086 7.118 6.126 C 7.479 6.181 7.835 6.261 8.185 6.366 C 8.651 6.505 9.108 6.672 9.554 6.866 C 10.149 7.124 10.728 7.416 11.29 7.74 C 10.708 8.116 10.143 8.517 9.596 8.942 L 10.058 9.532 C 10.741 8.998 11.451 8.501 12.188 8.048 C 12.782 7.685 13.391 7.351 14.018 7.058 C 14.492 6.836 14.974 6.638 15.466 6.475 C 15.841 6.348 16.224 6.247 16.612 6.172 C 16.91 6.116 17.207 6.08 17.499 6.076 Z M 17.489 5.326 L 17.488 5.326 C 17.142 5.331 16.804 5.373 16.474 5.434 C 16.052 5.516 15.636 5.625 15.229 5.763 C 14.708 5.939 14.197 6.144 13.7 6.379 C 13.117 6.651 12.554 6.961 12.004 7.289 C 11.883 7.216 11.761 7.144 11.637 7.074 C 11.06 6.745 10.466 6.442 9.852 6.177 C 9.38 5.974 8.897 5.792 8.397 5.646 C 8.017 5.534 7.625 5.442 7.225 5.384 C 6.916 5.34 6.599 5.316 6.275 5.329 C 6.021 5.339 5.759 5.372 5.499 5.446 C 5.281 5.51 5.063 5.602 4.863 5.74 C 4.51 5.981 4.255 6.341 4.146 6.754 C 4.078 7.001 4.059 7.251 4.069 7.491 C 4.082 7.761 4.125 8.028 4.196 8.289 C 4.286 8.618 4.403 8.939 4.547 9.248 C 4.728 9.638 4.935 10.014 5.167 10.376 C 5.463 10.839 5.786 11.285 6.134 11.711 C 6.214 11.809 6.3 11.901 6.382 11.997 C 6.193 12.219 6.007 12.443 5.83 12.676 C 5.519 13.084 5.226 13.51 4.963 13.958 C 4.758 14.303 4.579 14.662 4.425 15.033 C 4.304 15.327 4.209 15.63 4.142 15.941 C 4.089 16.19 4.059 16.453 4.069 16.723 C 4.075 16.958 4.119 17.19 4.199 17.411 L 4.199 17.412 C 4.347 17.813 4.635 18.146 5.009 18.352 C 5.227 18.472 5.462 18.557 5.706 18.605 C 5.971 18.658 6.241 18.681 6.511 18.675 C 6.839 18.668 7.166 18.634 7.488 18.573 L 7.489 18.572 C 7.909 18.494 8.323 18.387 8.729 18.252 C 9.252 18.079 9.76 17.872 10.255 17.642 C 10.854 17.364 11.433 17.049 11.997 16.712 C 12.118 16.784 12.24 16.856 12.363 16.926 C 12.941 17.258 13.537 17.558 14.148 17.824 C 14.622 18.03 15.108 18.207 15.603 18.354 C 15.983 18.466 16.375 18.558 16.775 18.616 C 17.089 18.663 17.407 18.682 17.725 18.672 C 17.979 18.662 18.241 18.628 18.501 18.554 C 18.719 18.491 18.937 18.398 19.137 18.26 C 19.49 18.019 19.745 17.659 19.854 17.246 C 19.922 16.998 19.941 16.749 19.931 16.51 C 19.92 16.233 19.871 15.966 19.804 15.711 C 19.719 15.389 19.602 15.082 19.469 14.788 C 19.291 14.395 19.082 14.021 18.857 13.661 C 18.563 13.195 18.239 12.753 17.898 12.328 C 17.808 12.217 17.71 12.112 17.618 12.004 C 17.807 11.782 17.992 11.557 18.17 11.325 C 18.481 10.916 18.774 10.49 19.037 10.042 C 19.242 9.697 19.421 9.338 19.575 8.967 C 19.696 8.674 19.791 8.37 19.858 8.06 C 19.911 7.81 19.941 7.547 19.931 7.277 C 19.924 7.051 19.886 6.817 19.801 6.589 L 19.801 6.588 C 19.653 6.187 19.365 5.854 18.991 5.648 C 18.767 5.522 18.529 5.444 18.294 5.396 C 18.029 5.343 17.759 5.32 17.489 5.326 Z M 12 0 L 22.392 6 L 22.392 18 L 12 24 L 1.607 18 L 1.607 6 Z",
+    "nestjs": "M 14.131 0.047 C 13.958 0.047 13.797 0.084 13.648 0.134 C 13.964 0.344 14.138 0.624 14.224 0.94 C 14.231 0.983 14.243 1.014 14.249 1.057 C 14.256 1.094 14.261 1.131 14.262 1.169 C 14.286 1.714 14.119 1.783 14.002 2.105 C 13.822 2.52 13.872 2.966 14.088 3.325 C 14.108 3.373 14.133 3.419 14.162 3.462 C 13.927 1.894 15.235 1.659 15.476 1.169 C 15.495 0.741 15.142 0.456 14.863 0.258 C 14.644 0.12 14.39 0.047 14.131 0.048 Z M 16.102 0.4 C 16.078 0.543 16.096 0.506 16.09 0.58 C 16.084 0.63 16.084 0.692 16.078 0.741 C 16.065 0.791 16.053 0.841 16.034 0.89 C 16.022 0.94 16.004 0.99 15.984 1.039 L 15.917 1.181 C 15.897 1.206 15.886 1.231 15.867 1.256 L 15.83 1.311 C 15.8 1.353 15.769 1.395 15.737 1.435 C 15.7 1.473 15.669 1.516 15.625 1.547 L 15.625 1.553 C 15.588 1.584 15.551 1.621 15.507 1.653 C 15.377 1.752 15.229 1.826 15.092 1.919 C 15.049 1.949 15.005 1.975 14.968 2.012 C 14.926 2.042 14.886 2.075 14.85 2.111 C 14.807 2.148 14.776 2.185 14.739 2.229 C 14.708 2.266 14.671 2.309 14.646 2.353 C 14.615 2.395 14.586 2.438 14.559 2.483 C 14.534 2.533 14.516 2.576 14.491 2.625 C 14.472 2.675 14.454 2.718 14.441 2.768 C 14.425 2.819 14.41 2.871 14.398 2.923 C 14.392 2.948 14.392 2.979 14.386 3.003 C 14.379 3.028 14.379 3.053 14.373 3.078 C 14.373 3.128 14.367 3.183 14.367 3.233 C 14.367 3.27 14.367 3.307 14.373 3.344 C 14.373 3.394 14.379 3.444 14.392 3.499 C 14.398 3.549 14.41 3.599 14.422 3.649 C 14.442 3.698 14.454 3.747 14.472 3.797 C 14.485 3.827 14.503 3.859 14.516 3.884 L 13.09 3.332 C 12.849 3.264 12.613 3.202 12.371 3.146 L 11.981 3.053 C 11.609 2.979 11.231 2.923 10.853 2.886 C 10.84 2.886 10.834 2.88 10.822 2.88 C 10.183 2.816 9.54 2.808 8.9 2.855 C 8.522 2.88 8.144 2.929 7.766 2.991 C 7.485 3.039 7.206 3.097 6.929 3.165 L 6.65 3.239 C 6.558 3.276 6.47 3.319 6.384 3.357 L 6.179 3.45 C 6.167 3.456 6.155 3.456 6.149 3.462 C 6.086 3.493 6.031 3.518 5.975 3.549 C 5.894 3.585 5.816 3.624 5.739 3.667 C 5.696 3.685 5.653 3.71 5.615 3.729 C 5.597 3.74 5.579 3.75 5.56 3.759 C 5.504 3.791 5.448 3.822 5.398 3.853 C 5.347 3.881 5.298 3.912 5.25 3.946 C 5.206 3.976 5.163 4.001 5.126 4.032 C 5.12 4.039 5.113 4.039 5.107 4.045 C 5.07 4.07 5.027 4.101 4.989 4.132 L 4.977 4.144 L 4.884 4.218 C 4.872 4.225 4.859 4.237 4.847 4.243 C 4.816 4.268 4.785 4.299 4.754 4.323 C 4.748 4.336 4.735 4.343 4.729 4.348 C 4.692 4.386 4.655 4.417 4.618 4.454 C 4.611 4.454 4.611 4.46 4.605 4.466 C 4.566 4.5 4.529 4.535 4.494 4.572 C 4.487 4.578 4.487 4.584 4.481 4.584 C 4.448 4.616 4.417 4.649 4.388 4.684 C 4.376 4.696 4.358 4.708 4.345 4.72 C 4.312 4.759 4.276 4.797 4.239 4.832 C 4.233 4.844 4.221 4.851 4.215 4.862 C 4.165 4.912 4.122 4.962 4.072 5.012 L 4.054 5.03 C 3.954 5.136 3.849 5.241 3.737 5.334 C 3.626 5.434 3.508 5.526 3.39 5.607 C 3.153 5.776 2.897 5.918 2.628 6.028 C 2.498 6.084 2.361 6.134 2.225 6.177 C 1.965 6.233 1.698 6.338 1.469 6.357 C 1.419 6.357 1.364 6.369 1.314 6.375 L 1.159 6.412 L 1.01 6.468 C 0.96 6.487 0.911 6.512 0.862 6.536 C 0.818 6.567 0.769 6.592 0.725 6.623 C 0.681 6.655 0.639 6.69 0.601 6.729 C 0.558 6.759 0.514 6.803 0.477 6.84 C 0.44 6.883 0.403 6.92 0.372 6.964 C 0.341 7.014 0.304 7.057 0.279 7.107 C 0.246 7.152 0.217 7.2 0.192 7.249 C 0.167 7.305 0.142 7.355 0.124 7.41 C 0.105 7.46 0.087 7.516 0.068 7.571 C 0.056 7.621 0.043 7.671 0.038 7.721 C 0.038 7.726 0.031 7.733 0.031 7.739 C 0.019 7.795 0.019 7.869 0.012 7.906 C 0.006 7.95 0 7.986 0 8.03 C -0.001 8.138 0.024 8.244 0.074 8.34 L 0.074 8.346 C 0.093 8.383 0.118 8.421 0.143 8.458 C 0.167 8.495 0.193 8.532 0.223 8.569 C 0.254 8.6 0.291 8.638 0.329 8.669 C 0.365 8.705 0.404 8.738 0.446 8.768 C 0.595 8.898 0.632 8.941 0.824 9.04 C 0.855 9.059 0.886 9.071 0.924 9.09 C 0.93 9.09 0.936 9.096 0.942 9.096 C 0.942 9.109 0.942 9.115 0.948 9.127 C 0.962 9.229 0.989 9.329 1.028 9.425 C 1.048 9.462 1.06 9.499 1.078 9.536 C 1.085 9.549 1.091 9.561 1.098 9.567 C 1.122 9.617 1.147 9.66 1.171 9.704 L 1.264 9.834 C 1.295 9.871 1.333 9.914 1.37 9.952 C 1.407 9.989 1.444 10.02 1.488 10.057 C 1.488 10.057 1.494 10.063 1.5 10.063 C 1.537 10.094 1.574 10.125 1.612 10.15 C 1.655 10.18 1.701 10.207 1.748 10.23 C 1.791 10.255 1.841 10.28 1.89 10.299 C 1.93 10.317 1.971 10.331 2.014 10.342 C 2.021 10.348 2.027 10.348 2.039 10.354 C 2.064 10.361 2.095 10.367 2.119 10.373 C 2.101 10.708 2.095 11.023 2.145 11.135 C 2.2 11.259 2.473 10.881 2.745 10.447 C 2.709 10.875 2.684 11.377 2.745 11.526 C 2.814 11.681 3.185 11.197 3.508 10.664 C 7.903 9.648 11.913 12.684 12.334 16.974 C 12.254 16.304 11.429 15.933 11.051 16.026 C 10.865 16.484 10.549 17.073 10.041 17.439 C 10.084 17.029 10.066 16.609 9.979 16.199 C 9.84 16.77 9.578 17.303 9.21 17.761 C 8.622 17.804 8.033 17.519 7.723 17.091 C 7.698 17.073 7.692 17.036 7.673 17.011 C 7.655 16.968 7.636 16.924 7.623 16.881 C 7.605 16.839 7.593 16.796 7.586 16.751 C 7.58 16.707 7.58 16.664 7.58 16.614 L 7.58 16.521 C 7.587 16.477 7.598 16.434 7.611 16.391 C 7.624 16.348 7.636 16.305 7.655 16.261 C 7.679 16.218 7.698 16.174 7.729 16.131 C 7.834 15.833 7.834 15.591 7.642 15.449 C 7.605 15.425 7.565 15.404 7.524 15.387 C 7.5 15.381 7.469 15.369 7.444 15.362 L 7.394 15.344 C 7.352 15.33 7.308 15.32 7.264 15.313 C 7.222 15.301 7.178 15.294 7.134 15.294 C 7.089 15.287 7.044 15.283 6.998 15.282 C 6.967 15.282 6.936 15.288 6.905 15.288 C 6.859 15.288 6.813 15.294 6.768 15.307 C 6.725 15.313 6.682 15.319 6.638 15.331 C 6.594 15.343 6.55 15.358 6.508 15.375 C 6.465 15.393 6.428 15.412 6.384 15.431 C 6.347 15.449 6.31 15.474 6.266 15.493 C 4.822 16.435 5.684 18.641 6.669 19.28 C 6.297 19.348 5.919 19.428 5.814 19.509 L 5.801 19.521 C 6.068 19.682 6.347 19.819 6.638 19.937 C 7.035 20.067 7.456 20.184 7.642 20.234 L 7.642 20.24 C 8.156 20.345 8.681 20.383 9.204 20.352 C 11.95 20.16 14.2 18.071 14.609 15.319 L 14.646 15.48 C 14.665 15.592 14.689 15.71 14.702 15.827 L 14.702 15.833 C 14.714 15.889 14.72 15.945 14.727 15.995 L 14.727 16.019 C 14.733 16.075 14.739 16.131 14.739 16.181 C 14.745 16.249 14.751 16.317 14.751 16.385 L 14.751 16.485 C 14.751 16.515 14.758 16.552 14.758 16.583 C 14.758 16.621 14.751 16.658 14.751 16.695 L 14.751 16.782 C 14.751 16.825 14.745 16.862 14.745 16.906 C 14.745 16.931 14.745 16.956 14.739 16.986 C 14.739 17.03 14.733 17.073 14.733 17.123 C 14.727 17.141 14.727 17.16 14.727 17.178 L 14.707 17.321 C 14.707 17.34 14.707 17.358 14.702 17.377 C 14.695 17.439 14.683 17.495 14.677 17.557 L 14.677 17.569 L 14.64 17.743 L 14.64 17.761 L 14.603 17.928 C 14.603 17.935 14.596 17.948 14.596 17.953 C 14.585 18.01 14.57 18.066 14.553 18.121 L 14.553 18.139 C 14.534 18.201 14.516 18.257 14.503 18.313 C 14.497 18.319 14.497 18.325 14.497 18.325 L 14.441 18.511 C 14.417 18.573 14.398 18.629 14.373 18.691 C 14.348 18.753 14.33 18.815 14.305 18.871 C 14.28 18.933 14.255 18.988 14.231 19.051 L 14.224 19.051 C 14.2 19.106 14.174 19.168 14.144 19.224 C 14.139 19.239 14.132 19.253 14.125 19.267 C 14.119 19.273 14.119 19.28 14.113 19.286 C 13.703 20.107 13.106 20.82 12.371 21.368 C 12.321 21.399 12.272 21.437 12.222 21.474 C 12.21 21.486 12.192 21.492 12.179 21.504 C 12.135 21.537 12.089 21.568 12.043 21.598 L 12.061 21.635 L 12.068 21.635 L 12.328 21.598 L 12.334 21.598 C 12.495 21.573 12.656 21.542 12.817 21.511 C 12.861 21.505 12.91 21.492 12.954 21.48 L 13.041 21.461 C 13.084 21.455 13.127 21.443 13.171 21.437 C 13.208 21.424 13.245 21.417 13.282 21.406 C 13.902 21.256 14.503 21.052 15.08 20.811 C 14.084 22.168 12.759 23.249 11.23 23.953 C 11.944 23.903 12.656 23.786 13.344 23.587 C 15.834 22.855 17.937 21.174 19.201 18.907 C 18.946 20.342 18.377 21.703 17.534 22.893 C 18.135 22.497 18.69 22.035 19.189 21.517 C 20.576 20.069 21.487 18.23 21.799 16.249 C 22.009 17.229 22.071 18.239 21.979 19.236 C 26.453 12.995 22.35 6.524 20.633 4.82 C 20.627 4.807 20.621 4.801 20.621 4.789 C 20.615 4.795 20.615 4.795 20.615 4.801 C 20.615 4.795 20.615 4.795 20.608 4.789 C 20.608 4.863 20.602 4.937 20.596 5.012 C 20.579 5.151 20.558 5.289 20.534 5.427 C 20.504 5.563 20.466 5.7 20.429 5.837 C 20.385 5.967 20.336 6.103 20.279 6.233 C 20.222 6.361 20.161 6.487 20.094 6.611 C 19.956 6.854 19.796 7.084 19.617 7.299 C 19.524 7.41 19.425 7.509 19.325 7.609 C 19.267 7.662 19.207 7.714 19.145 7.764 L 19.003 7.888 C 18.892 7.975 18.776 8.056 18.656 8.129 C 18.538 8.205 18.415 8.276 18.29 8.34 C 18.16 8.402 18.03 8.458 17.9 8.514 C 17.635 8.615 17.361 8.689 17.082 8.737 C 16.939 8.762 16.797 8.774 16.66 8.787 C 16.561 8.794 16.462 8.798 16.363 8.799 C 16.222 8.797 16.081 8.789 15.941 8.774 C 15.799 8.763 15.659 8.742 15.52 8.712 C 15.379 8.686 15.241 8.651 15.105 8.607 L 15.098 8.607 C 15.235 8.594 15.371 8.582 15.508 8.557 C 15.787 8.509 16.061 8.434 16.326 8.334 C 16.462 8.284 16.592 8.222 16.716 8.16 C 16.846 8.098 16.964 8.03 17.088 7.956 C 17.206 7.876 17.323 7.795 17.435 7.708 C 17.547 7.621 17.652 7.528 17.751 7.429 C 17.856 7.336 17.949 7.231 18.042 7.125 C 18.135 7.014 18.222 6.902 18.302 6.791 C 18.315 6.772 18.328 6.747 18.34 6.729 C 18.402 6.629 18.464 6.53 18.52 6.431 C 18.657 6.184 18.769 5.925 18.854 5.656 C 18.898 5.526 18.929 5.39 18.96 5.253 C 18.985 5.111 19.01 4.975 19.022 4.838 C 19.034 4.696 19.047 4.553 19.047 4.417 C 19.047 4.317 19.04 4.218 19.034 4.119 C 19.022 3.98 19.005 3.842 18.984 3.704 C 18.96 3.564 18.929 3.426 18.892 3.289 C 18.848 3.159 18.805 3.022 18.755 2.892 C 18.705 2.762 18.644 2.632 18.582 2.508 C 18.513 2.384 18.445 2.26 18.371 2.142 C 18.292 2.026 18.209 1.913 18.123 1.802 C 18.03 1.696 17.937 1.59 17.838 1.485 C 17.786 1.432 17.732 1.38 17.677 1.33 C 17.397 1.113 17.107 0.909 16.815 0.723 C 16.775 0.7 16.734 0.679 16.691 0.661 C 16.507 0.548 16.309 0.461 16.102 0.401 Z",
+    "express": "M 24 18.588 C 23.277 18.861 22.464 18.552 22.105 17.868 L 18.655 13.097 L 18.155 12.43 L 14.152 17.874 C 13.815 18.529 13.043 18.833 12.35 18.582 L 17.508 11.662 L 12.71 5.411 C 13.421 5.155 14.214 5.433 14.61 6.077 L 18.186 10.907 L 21.782 6.097 C 22.122 5.453 22.891 5.166 23.57 5.429 L 21.708 7.9 L 19.186 11.183 C 19.044 11.309 18.963 11.49 18.963 11.68 C 18.963 11.87 19.044 12.051 19.186 12.177 L 23.99 18.589 Z M 0.002 11.576 L 0.422 9.501 C 1.576 5.398 6.28 3.691 9.516 6.231 C 11.411 7.72 11.884 9.828 11.791 12.204 L 1.116 12.204 C 0.943 16.447 4.005 19.009 7.92 17.7 C 9.209 17.236 10.179 16.156 10.502 14.824 C 10.709 14.158 11.05 14.044 11.676 14.236 C 11.465 15.882 10.511 17.34 9.087 18.193 C 6.706 19.495 3.758 19.119 1.781 17.26 C 0.828 16.187 0.252 14.832 0.141 13.402 C 0.141 13.167 0.061 12.947 0.007 12.736 C 0.002 12.35 0 11.963 0 11.577 Z M 1.129 11.29 L 10.783 11.29 C 10.723 8.214 8.782 6.032 6.193 6.012 C 3.311 5.972 1.249 8.106 1.122 11.276 Z",
+    "html5": "M 1.5 0 L 22.5 0 L 20.59 21.563 L 11.977 24 L 3.413 21.562 L 1.5 0 Z M 8.531 9.75 L 8.299 7.032 L 18.358 7.035 L 18.588 4.413 L 5.412 4.41 L 6.11 12.42 L 15.236 12.42 L 14.91 15.846 L 12 16.65 L 9.045 15.84 L 8.857 13.73 L 6.248 13.73 L 6.578 17.901 L 12 19.351 L 17.379 17.908 L 18.123 9.751 L 8.531 9.751 Z",
+    "codeigniter": "M 11.466 0 C 12.346 1.423 11.186 3.306 10.259 4.358 C 9.36 5.378 8.267 6.231 7.274 7.158 C 6.208 8.154 5.183 9.202 4.307 10.371 C 2.554 12.71 1.48 15.651 2.269 18.57 C 3.057 21.486 5.583 23.342 8.436 23.999 C 6.996 23.377 5.65 21.796 5.646 20.179 C 5.643 18.414 6.761 16.917 8.151 15.933 C 7.984 16.565 7.893 17.143 8.306 17.707 C 8.697 18.234 9.36 18.485 10.002 18.349 C 11.489 18.023 11.558 16.389 10.676 15.435 C 9.804 14.492 8.961 13.426 9.292 12.058 C 9.459 11.373 9.88 10.73 10.413 10.271 C 10.003 11.349 11.168 12.411 11.936 12.941 C 13.268 13.859 14.729 14.553 15.953 15.629 C 17.241 16.761 18.193 18.29 18 20.064 C 17.792 21.987 16.264 23.324 14.55 24 C 18.172 23.2 21.915 20.39 21.99 16.373 C 22.083 13.341 20.087 10.656 16.832 8.989 C 17.022 9.469 16.906 9.686 16.774 9.913 C 16.224 10.857 14.692 11.065 13.939 10.097 C 12.734 8.549 13.964 6.881 14.136 5.242 C 14.351 3.187 13.063 1.193 11.466 0 Z",
+    "cakephp": "M 0 13.875 L 0 17.62 C 0 19.687 5.37 21.363 12 21.363 L 12 17.62 C 5.37 17.62 0 15.94 0 13.877 L 0 13.875 Z M 21.384 16.208 L 12 13.875 L 12 17.62 L 21.384 19.953 C 23.02 19.313 24 18.503 24 17.62 L 24 13.875 C 24 14.757 23.02 15.567 21.384 16.208 Z M 12 10.133 L 12 13.875 C 5.373 13.875 0 12.198 0 10.131 L 0 6.38 C 0 4.316 5.37 2.637 12 2.637 C 18.625 2.637 24 4.317 24 6.381 L 24 10.131 C 24 11.014 23.02 11.821 21.384 12.465 L 12 10.13 L 12 10.133 Z",
 ]
 
 // MARK: iconos en color (Apariencia, «Iconos en color»)
@@ -46930,6 +47009,20 @@ QUE HACE
   contraseñas) va a Mailpit y no llega a nadie.
 
 VERSIONES
+
+1.66.0 (2 dic 2026)
+- Proyectos: cada proyecto lleva en la lista el logotipo de con qué está
+  hecho (y su nombre al pasar el ratón): WordPress, PrestaShop, Laravel,
+  Symfony, Astro, Next.js, React, Vue, Vite, Node.js, PHP, HTML… Nuevos:
+  Vite, Remix, Gatsby, Solid, Qwik, Preact, NestJS, Express, CodeIgniter,
+  CakePHP, y PHP y HTML sueltos. Lo mira el programa una sola vez para
+  las dos ventanas (antes, cada una por su cuenta y solo arriba).
+- Proyectos: la fila de un proyecto con varias versiones y Docker ya
+  no se sale por los lados (se quedaba sin su icono y descolocada).
+- Proyectos: el buscador, el desplegable y «Nuevo proyecto…», de la
+  misma altura; el «+» de los botones azules se ve (era azul sobre
+  azul con los iconos en color). «BBDD» y «Entorno (versión de PHP)»
+  del proyecto cargado, en una línea.
 
 1.65.1 (2 dic 2026)
 - El aviso de una versión nueva dice de dónde viene: de GitHub o, si la

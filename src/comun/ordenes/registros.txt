@@ -18,6 +18,15 @@ gui-docker  I  repo tag id size created
 gui-docker  O  name driver
 gui-docker  Z  name copy
 
+# gui-proyectos: E el enlace del vhost (link), su carpeta (current) y N si hay que crearlo; W la dirección del
+# cargado; P cada proyecto: su BBDD, .php-version, su tipo (ps o wp) y con qué está hecho (tech: el logotipo);
+# R una BBDD y su carpeta recordadas; V lo mismo en una versión
+gui-proyectos  E  link current create
+gui-proyectos  W  url
+gui-proyectos  P  name db php kind tech
+gui-proyectos  R  db folder
+gui-proyectos  V  db version folder
+
 # gui-ramas: cada rama de PHP. folder solo en Linux (en el Mac, vacío). date «-» si php.net no la da
 gui-ramas  B  branch latest supported mariadb perl state folder php_state active_end security_end date security
 

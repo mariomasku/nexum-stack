@@ -89,7 +89,7 @@ jobs:
       - name: Pruebas de lo común (fuentes, plataforma, órdenes, registros, versión y actualizaciones)
         run: |
           bad=0
-          for t in fuentes plataforma ordenes registros version actualizaciones-descargas; do
+          for t in fuentes plataforma ordenes registros version actualizaciones-descargas tecnologia; do
             echo "== $t"
             bash "pruebas/$t.sh" || bad=1
           done
