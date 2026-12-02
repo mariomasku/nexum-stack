@@ -1012,7 +1012,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.65.0"
+APP_VERSION="1.65.1"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -17515,6 +17515,11 @@ QUE HACE
 
 VERSIONES
 
+1.65.1 (2 dic 2026)
+- El aviso de una versión nueva dice de dónde viene: de GitHub o, si la
+  has bajado tú, de Descargas (con el nombre del fichero y su fecha).
+  Antes, en el Mac, decía «en GitHub» aunque viniera de Descargas.
+
 1.65.0 (2 dic 2026)
 - Buscar actualizaciones: un nexum_X.Y.Z_all.deb que bajes tú de
   GitHub a Descargas sin su firma (.sig) se ofrece igual: se baja la
@@ -20508,17 +20513,17 @@ function github_update() {
     return 0
 }
 
-# Un .deb de Descargas sin su firma (bajado a mano de GitHub): se copia a UPDATES_DIR (solo tuya) con la
-# firma de esa version, bajada de su publicacion en GitHub. Escribe la copia si la firma es buena
+# Un .deb de Descargas sin su firma (bajado a mano de GitHub): se copia a UPDATES_DIR/descargas (solo
+# tuya; con su fecha, y aparte de lo que baja Buscar actualizaciones: la ventana dice de dónde viene) con
+# la firma de esa version, bajada de su publicacion en GitHub. Escribe la copia si la firma es buena
 function update_with_github_sig() {
-    local f=$1 v=$2 copy
-    [ -L "$UPDATES_DIR" ] && return 1
-    mkdir -p -m 700 "$UPDATES_DIR" && chmod 700 "$UPDATES_DIR" || return 1
-    copy=$UPDATES_DIR/nexum_${v}_all.deb
+    local f=$1 v=$2 dir=$UPDATES_DIR/descargas copy
+    [ -L "$UPDATES_DIR" ] || [ -L "$dir" ] && return 1
+    mkdir -p -m 700 "$dir" && chmod 700 "$UPDATES_DIR" "$dir" || return 1
+    copy=$dir/nexum_${v}_all.deb
     [ "$(readlink -f "$f")" == "$(readlink -f "$copy")" ] && return 1
-    # (una copia buena de esa versión, ya bajada de GitHub, no se toca)
-    update_signed "$copy" && return 1
-    cp -- "$f" "$copy.part" \
+    rm -f -- "$dir"/nexum_*
+    cp -p -- "$f" "$copy.part" \
         && curl -q --proto =https --proto-redir =https -fsSL --max-time 60 --max-filesize 65536 -o "$copy.sig" \
             "https://github.com/$UPDATE_REPO/releases/download/v$v/nexum_${v}_all.deb.sig" 2> /dev/null \
         && mv -f -- "$copy.part" "$copy" && update_signed "$copy" && echo "$copy" && return 0
@@ -32568,6 +32573,9 @@ class AppPrograma:
         current = (self.data or {}).get("version", "")
         if os.path.dirname(path) == os.path.join(LOG_DIR, "actualizaciones"):
             where = "GitHub, publicada el %s" % when
+        elif os.path.dirname(path) == os.path.join(LOG_DIR, "actualizaciones", "descargas"):
+            # (un .deb que bajaste tú a Descargas, con la firma de su publicación)
+            where = "Descargas: %s, del %s" % (os.path.basename(path), when)
         else:
             where = "%s (%s, del %s)" % (os.path.dirname(path), os.path.basename(path), when)
         if not confirm(self.win, "Hay una versión nueva de Nexum Dev Stack",

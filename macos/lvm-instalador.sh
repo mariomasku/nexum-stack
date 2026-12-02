@@ -2420,7 +2420,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.65.0"
+APP_VERSION="1.65.1"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -26691,8 +26691,12 @@ extension AppModel {
             if let u = lines.first(where: { $0[0] == "U" && $0.count >= 5 }) {
                 let path = u[4...].joined(separator: "|")
                 if auto && self.updateDeclined.contains(u[1]) { return }
+                // (de GitHub o un .zip que bajaste tú a Descargas: downloads_zip_update lo copia a actualizaciones/descargas)
+                let source = path.contains("/actualizaciones/descargas/")
+                    ? "en Descargas está la \(u[1]) (\((path as NSString).lastPathComponent), del \(u[2]))"
+                    : "en GitHub está la \(u[1]) (\(u[2]))"
                 guard confirm("Hay una versión nueva de Nexum Dev Stack",
-                              "Tienes la \(current); en GitHub está la \(u[1]) (\(u[2])), firmada por quien hace el programa. Huella SHA-256:\n\(u[3])\n\nSe cambia el gestor y la ventana se vuelve a abrir. Tus versiones de PHP, proyectos y BBDD no se tocan.",
+                              "Tienes la \(current); \(source), firmada por quien hace el programa. Huella SHA-256:\n\(u[3])\n\nSe cambia el gestor y la ventana se vuelve a abrir. Tus versiones de PHP, proyectos y BBDD no se tocan.",
                               "Actualizar a la \(u[1])") else { self.updateDeclined.insert(u[1]); return }
                 self.runTask("Actualizando Nexum Dev Stack a la \(u[1])", ["actualizar-gestor", path], progress: true,
                              doneText: "Instalada la \(u[1])", autoClose: true) { ok, _, _ in
@@ -46926,6 +46930,11 @@ QUE HACE
   contraseñas) va a Mailpit y no llega a nadie.
 
 VERSIONES
+
+1.65.1 (2 dic 2026)
+- El aviso de una versión nueva dice de dónde viene: de GitHub o, si la
+  has bajado tú, de Descargas (con el nombre del fichero y su fecha).
+  Antes, en el Mac, decía «en GitHub» aunque viniera de Descargas.
 
 1.65.0 (2 dic 2026)
 - Buscar actualizaciones: un nexum-mac-X.Y.Z.zip que bajes tú de

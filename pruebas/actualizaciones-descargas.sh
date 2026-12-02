@@ -65,12 +65,20 @@ lin_env() {
     curl() { local a out=""; for a in "$@"; do [ "$prev" == -o ] && out=$a; prev=$a; done; [ "${NO_SIG:-0}" == 1 ] && return 22; echo "${@: -1}" > "$out"; }
     update_signed() { [ -f "$1" ] && [ -f "$1.sig" ] && ! grep -q malo "$1"; }
 }
-out=$(lin_env; echo bueno > "$HOME/Descargas/nexum_1.64.0_all.deb"; update_with_github_sig "$HOME/Descargas/nexum_1.64.0_all.deb" 1.64.0; echo "--"; cat "$UPDATES_DIR/nexum_1.64.0_all.deb.sig")
-check "Linux: un .deb sin su .sig: su copia en actualizaciones, con la firma de su publicación" '[[ "$(head -1 <<< "$out")" == "$W"/l.*/.nexum/actualizaciones/nexum_1.64.0_all.deb ]] && grep -qx "https://github.com/r/n/releases/download/v1.64.0/nexum_1.64.0_all.deb.sig" <<< "$out"' || echo "$out"
-out=$(lin_env; echo malo > "$HOME/Descargas/nexum_1.64.0_all.deb"; update_with_github_sig "$HOME/Descargas/nexum_1.64.0_all.deb" 1.64.0; echo "rc=$?"; ls "$UPDATES_DIR")
+out=$(lin_env; echo bueno > "$HOME/Descargas/nexum_1.64.0_all.deb"; update_with_github_sig "$HOME/Descargas/nexum_1.64.0_all.deb" 1.64.0; echo "--"; cat "$UPDATES_DIR/descargas/nexum_1.64.0_all.deb.sig")
+check "Linux: un .deb sin su .sig: su copia en actualizaciones/descargas, con la firma de su publicación" '[[ "$(head -1 <<< "$out")" == "$W"/l.*/.nexum/actualizaciones/descargas/nexum_1.64.0_all.deb ]] && grep -qx "https://github.com/r/n/releases/download/v1.64.0/nexum_1.64.0_all.deb.sig" <<< "$out"' || echo "$out"
+out=$(lin_env; echo malo > "$HOME/Descargas/nexum_1.64.0_all.deb"; update_with_github_sig "$HOME/Descargas/nexum_1.64.0_all.deb" 1.64.0; echo "rc=$?"; ls "$UPDATES_DIR/descargas")
 check "Linux: si la firma no es la de ese .deb (uno hecho aquí con el mismo número), no se ofrece ni se queda" '[ "$(head -1 <<< "$out")" = rc=1 ] && [ -z "$(tail -n +2 <<< "$out")" ]' || echo "$out"
 out=$(lin_env; mkdir -p "$UPDATES_DIR"; echo bueno > "$UPDATES_DIR/nexum_1.64.0_all.deb"; echo f > "$UPDATES_DIR/nexum_1.64.0_all.deb.sig"
       echo malo > "$HOME/Descargas/nexum_1.64.0_all.deb"; update_with_github_sig "$HOME/Descargas/nexum_1.64.0_all.deb" 1.64.0; cat "$UPDATES_DIR/nexum_1.64.0_all.deb")
 check "Linux: la copia buena que ya había bajado de GitHub no se toca" '[ "$out" = bueno ]' || echo "$out"
+
+# Las ventanas dicen de dónde viene: de GitHub o de Descargas (la copia de actualizaciones/descargas)
+check "ventana de Linux: «Descargas» para lo de actualizaciones/descargas, «GitHub» para lo que baja ella" \
+    'grep -qF "os.path.join(LOG_DIR, \"actualizaciones\", \"descargas\")" "$ROOT/src/linux/ventana/05-app-programa.py" && grep -qF "where = \"Descargas: %s, del %s\"" "$ROOT/src/linux/ventana/05-app-programa.py" && grep -qF "where = \"GitHub, publicada el %s\"" "$ROOT/src/linux/ventana/05-app-programa.py"'
+check "ventana del Mac: «en Descargas está» para lo de actualizaciones/descargas, «en GitHub está» para lo demás" \
+    'grep -qF "path.contains(\"/actualizaciones/descargas/\")" "$ROOT/src/mac/ventana/08-modelo-actualizaciones-cargar.swift" && grep -qF "\"en Descargas está la " "$ROOT/src/mac/ventana/08-modelo-actualizaciones-cargar.swift" && ! grep -qF "\"Tienes la \\(current); en GitHub está" "$ROOT/src/mac/ventana/08-modelo-actualizaciones-cargar.swift"'
+check "las dos copias de Descargas van a actualizaciones/descargas (la carpeta que reconocen las ventanas)" \
+    'grep -q "dir=\$UPDATES_DIR/descargas" "$ROOT/src/mac/bash/15-paso-library-nexum.sh" && grep -q "dir=\$UPDATES_DIR/descargas" "$ROOT/src/linux/bash/20-ventana.sh"'
 
 exit $fail

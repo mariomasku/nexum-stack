@@ -132,17 +132,17 @@ function github_update() {
     return 0
 }
 
-# Un .deb de Descargas sin su firma (bajado a mano de GitHub): se copia a UPDATES_DIR (solo tuya) con la
-# firma de esa version, bajada de su publicacion en GitHub. Escribe la copia si la firma es buena
+# Un .deb de Descargas sin su firma (bajado a mano de GitHub): se copia a UPDATES_DIR/descargas (solo
+# tuya; con su fecha, y aparte de lo que baja Buscar actualizaciones: la ventana dice de dónde viene) con
+# la firma de esa version, bajada de su publicacion en GitHub. Escribe la copia si la firma es buena
 function update_with_github_sig() {
-    local f=$1 v=$2 copy
-    [ -L "$UPDATES_DIR" ] && return 1
-    mkdir -p -m 700 "$UPDATES_DIR" && chmod 700 "$UPDATES_DIR" || return 1
-    copy=$UPDATES_DIR/nexum_${v}_all.deb
+    local f=$1 v=$2 dir=$UPDATES_DIR/descargas copy
+    [ -L "$UPDATES_DIR" ] || [ -L "$dir" ] && return 1
+    mkdir -p -m 700 "$dir" && chmod 700 "$UPDATES_DIR" "$dir" || return 1
+    copy=$dir/nexum_${v}_all.deb
     [ "$(readlink -f "$f")" == "$(readlink -f "$copy")" ] && return 1
-    # (una copia buena de esa versión, ya bajada de GitHub, no se toca)
-    update_signed "$copy" && return 1
-    cp -- "$f" "$copy.part" \
+    rm -f -- "$dir"/nexum_*
+    cp -p -- "$f" "$copy.part" \
         && curl -q --proto =https --proto-redir =https -fsSL --max-time 60 --max-filesize 65536 -o "$copy.sig" \
             "https://github.com/$UPDATE_REPO/releases/download/v$v/nexum_${v}_all.deb.sig" 2> /dev/null \
         && mv -f -- "$copy.part" "$copy" && update_signed "$copy" && echo "$copy" && return 0

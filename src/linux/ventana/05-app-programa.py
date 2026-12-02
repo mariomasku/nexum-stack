@@ -37,6 +37,9 @@ class AppPrograma:
         current = (self.data or {}).get("version", "")
         if os.path.dirname(path) == os.path.join(LOG_DIR, "actualizaciones"):
             where = "GitHub, publicada el %s" % when
+        elif os.path.dirname(path) == os.path.join(LOG_DIR, "actualizaciones", "descargas"):
+            # (un .deb que bajaste tú a Descargas, con la firma de su publicación)
+            where = "Descargas: %s, del %s" % (os.path.basename(path), when)
         else:
             where = "%s (%s, del %s)" % (os.path.dirname(path), os.path.basename(path), when)
         if not confirm(self.win, "Hay una versión nueva de Nexum Dev Stack",

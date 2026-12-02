@@ -7,6 +7,11 @@
 # por «[linux] » o «[mac] » solo sale en ese sistema (la primera entrada, siempre para los dos). Las
 # líneas que empiezan por # son comentarios de este fichero. El texto va tal cual (sin escapar nada)
 
+1.65.1 (2 dic 2026)
+- El aviso de una versión nueva dice de dónde viene: de GitHub o, si la
+  has bajado tú, de Descargas (con el nombre del fichero y su fecha).
+  Antes, en el Mac, decía «en GitHub» aunque viniera de Descargas.
+
 1.65.0 (2 dic 2026)
 [mac] - Buscar actualizaciones: un nexum-mac-X.Y.Z.zip que bajes tú de
 [mac]   GitHub a Descargas se ofrece para instalar con un clic, sin

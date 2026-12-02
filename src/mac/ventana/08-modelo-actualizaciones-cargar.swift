@@ -14,8 +14,12 @@ extension AppModel {
             if let u = lines.first(where: { $0[0] == "U" && $0.count >= 5 }) {
                 let path = u[4...].joined(separator: "|")
                 if auto && self.updateDeclined.contains(u[1]) { return }
+                // (de GitHub o un .zip que bajaste tú a Descargas: downloads_zip_update lo copia a actualizaciones/descargas)
+                let source = path.contains("/actualizaciones/descargas/")
+                    ? "en Descargas está la \(u[1]) (\((path as NSString).lastPathComponent), del \(u[2]))"
+                    : "en GitHub está la \(u[1]) (\(u[2]))"
                 guard confirm("Hay una versión nueva de Nexum Dev Stack",
-                              "Tienes la \(current); en GitHub está la \(u[1]) (\(u[2])), firmada por quien hace el programa. Huella SHA-256:\n\(u[3])\n\nSe cambia el gestor y la ventana se vuelve a abrir. Tus versiones de PHP, proyectos y BBDD no se tocan.",
+                              "Tienes la \(current); \(source), firmada por quien hace el programa. Huella SHA-256:\n\(u[3])\n\nSe cambia el gestor y la ventana se vuelve a abrir. Tus versiones de PHP, proyectos y BBDD no se tocan.",
                               "Actualizar a la \(u[1])") else { self.updateDeclined.insert(u[1]); return }
                 self.runTask("Actualizando Nexum Dev Stack a la \(u[1])", ["actualizar-gestor", path], progress: true,
                              doneText: "Instalada la \(u[1])", autoClose: true) { ok, _, _ in

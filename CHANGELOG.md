@@ -4,6 +4,10 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.65.1 · 2 dic 2026
+
+- El aviso de una versión nueva dice de dónde viene: de GitHub o, si la has bajado tú, de Descargas (con el nombre del fichero y su fecha). Antes, en el Mac, decía «en GitHub» aunque viniera de Descargas.
+
 ## 1.65.0 · 2 dic 2026
 
 - **Buscar actualizaciones:** un `nexum_X.Y.Z_all.deb` que bajes tú de GitHub a Descargas sin su firma (.sig) se ofrece igual: se baja la de esa versión de GitHub, y solo se ofrece si es buena.
