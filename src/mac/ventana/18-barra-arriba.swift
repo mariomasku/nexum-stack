@@ -65,9 +65,8 @@ struct TopBar: View {
         if model.look.visor == "clasico" {
             classicBar()
         } else {
-            // Visor arriba (Apariencia): el proyecto cargado y sus botones, con Correo y Terminal iguales que ellos,
-            // centrados en la ventana (si no caben, se desplazan); el nombre a la izquierda y la tarea, los avisos
-            // y el menú ☰, pegados a la derecha del todo
+            // Visor arriba (Apariencia): el proyecto cargado y sus botones, centrados en la ventana (si no caben, se
+            // desplazan); el nombre a la izquierda y la tarea, los avisos y el menú ☰, pegados a la derecha del todo
             ZStack {
                 HStack(spacing: 12) {
                     brand().background(widthReader { leftWidth = $0 })
@@ -112,8 +111,8 @@ struct TopBar: View {
         }
     }
 
-    /// La barra de siempre (visor clásico): el nombre, el recuadro de la versión con los avisos y ☰, y Correo y
-    /// Terminal a la derecha
+    /// La barra de siempre (visor clásico): el nombre y el recuadro de la versión con los avisos y ☰ (Correo y
+    /// Terminal, abajo del menú lateral)
     func classicBar() -> some View {
         HStack(spacing: 12) {
             brand()
@@ -128,13 +127,6 @@ struct TopBar: View {
                 warnings()
                 menuButton()
                 Spacer(minLength: 12)
-                mailButton()
-                // (la terminal de abajo de la ventana: se enseña y se esconde; en lugar de Localhost)
-                Button(action: { model.termOpen.toggle() }) {
-                    Label { Text("Terminal") } icon: { TintIcon("terminal") }
-                }
-                .buttonStyle(OutlineButton(kind: model.termOpen ? "primary" : ""))
-                .tip("Mostrar u ocultar la terminal")
             }
         }
         .padding(.horizontal, 16)
@@ -173,25 +165,6 @@ struct TopBar: View {
             .background(SoftSunken(radius: 12))
             .fixedSize(horizontal: true, vertical: false)
             .layoutPriority(1)
-    }
-
-    /// Correo de pruebas: la bandeja de Mailpit, con los correos sin leer (se pregunta solo con la
-    /// ventana a la vista). Con el correo de pruebas apagado no sale
-    @ViewBuilder
-    func mailButton() -> some View {
-        if let m = model.data?.mail, m.on {
-            Button(action: { model.openMail() }) {
-                HStack(spacing: 6) {
-                    BrandLogo(name: "mailpit", size: 15)
-                    Text("Correo")
-                    if let n = model.mailUnread, n > 0 {
-                        MailBadge(n: n)
-                    }
-                }
-            }
-            .buttonStyle(OutlineButton())
-            .tip(model.mailTip(m))
-        }
     }
 
     /// Los avisos (lo que antes iba arriba de Versiones) en un solo botón con cuántos hay
@@ -504,37 +477,36 @@ struct MailBadge: View {
 }
 
 /// Visor arriba (Apariencia), en la barra de arriba: el proyecto cargado (su logotipo y su nombre, sin recuadro: al
-/// pulsarlo, Proyectos; a dónde apunta web.local ya lo dice la barra de abajo), sus botones (los de Personalizar
-/// los botones, en su orden) en cuadrados pequeños con el nombre debajo, Unlink y ⋮, y Correo y Terminal iguales
-/// que ellos. Todo el ancho que deje la barra; si no caben, se desplazan en horizontal sin ensanchar la ventana
+/// pulsarlo, Proyectos; a dónde apunta web.local ya lo dice la barra de abajo), sus botones (los de este visor en
+/// Personalizar los botones, en su orden) en cuadrados pequeños con el nombre debajo, Unlink y ⋮ (sin recuadro).
+/// Todo el ancho que deje la barra; si no caben, se desplazan en horizontal sin ensanchar la ventana
 struct TopVisorBar: View {
     @EnvironmentObject var model: AppModel
     @State private var whoHover = false
+    @State private var moreHover = false
 
     var body: some View {
         let x = model.data != nil ? model.loadedEntry() : nil
-        var c = model.visorConf
+        var c = model.visorConf.of("arriba")
         c.compact = true
         // (la barra, del alto de los botones: con ellos más grandes, más alta)
         let side: CGFloat = c.side
-        // (los botones del cargado, Unlink, Correo y Terminal, como en Personalizar los botones: cuáles se ven y en
-        // qué orden; ⋮, el último de todos. Sin proyecto cargado, solo Correo y Terminal)
+        // (los botones del cargado y Unlink, como en Personalizar los botones: cuáles se ven en este visor y en qué
+        // orden; ⋮, el último de todos. Sin proyecto cargado, ninguno)
         let items: [String: AnyView] = (x != nil && model.projects != nil) ? model.loadedItems(x!, model.projects!, c) : [:]
-        let keys = c.order.filter { !c.hidden.contains($0) && (items[$0] != nil || $0 == "correo" || $0 == "terminal") }
+        let keys = c.order.filter { !c.hidden.contains($0) && items[$0] != nil }
         // (centrados en el hueco que les deja la barra; si no caben, se desplazan)
         return GeometryReader { geo in
           ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
                 who(x)
-                separator()
-                ForEach(keys, id: \.self) { k in
-                    topItem(k, items)
-                }
                 if let x = x {
-                    VisorButton(conf: c, name: "Más", icon: .symbol("ellipsis", Color.primary), tip: "") {
-                        popMenu(model.moreItems(x))
+                    // (unos 100 puntos entre el nombre y los botones, con la raya en medio)
+                    separator().padding(.horizontal, 44)
+                    ForEach(keys, id: \.self) { k in
+                        items[k]!
                     }
-                    .busyGuard(model.busy)
+                    moreButton(x, side)
                 }
             }
             .padding(.horizontal, 2)
@@ -557,8 +529,8 @@ struct TopVisorBar: View {
                 } else {
                     UIIcon("folder", size: 19).foregroundColor(.secondary).frame(width: 24, height: 24)
                 }
-                // (su nombre entero, sin cortar y sin el prefijo de su tipo: el logotipo ya lo dice)
-                Text(x.map { shortProjectName($0.name) } ?? "Sin proyecto")
+                // (su nombre entero, sin cortar, sin el prefijo de su tipo (el logotipo ya lo dice) y en mayúsculas)
+                Text(x.map { shortProjectName($0.name).uppercased() } ?? "Sin proyecto")
                     .font(.system(size: 13, weight: x == nil ? .regular : .bold))
                     .foregroundColor(x == nil ? Color.secondary : Color.primary)
                     .lineLimit(1)
@@ -574,69 +546,37 @@ struct TopVisorBar: View {
         .tip(x?.name ?? "Ningún proyecto cargado: elige uno en Proyectos")
     }
 
-    /// Un botón del visor de arriba por su clave: Correo, Terminal o uno de los del proyecto cargado
-    @ViewBuilder
-    func topItem(_ k: String, _ items: [String: AnyView]) -> some View {
-        if k == "correo" {
-            mailSquare()
-        } else if k == "terminal" {
-            termSquare()
-        } else if let v = items[k] {
-            v
+    /// ⋮, sin recuadro: tres puntos blancos rellenos, del alto de los botones (un fondo suave al pasar el ratón)
+    func moreButton(_ x: Project, _ side: CGFloat) -> some View {
+        Button(action: { popMenu(model.moreItems(x, visor: "arriba")) }) {
+            TopMoreDots(side: side, hover: moreHover)
         }
+        .buttonStyle(PlainButtonStyle())
+        .onHover { moreHover = $0 }
+        .hoverPointer()
+        .busyGuard(model.busy)
     }
 
     func separator() -> some View {
         Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 30).padding(.horizontal, 4)
     }
+}
 
-    /// Correo, cuadrado como los botones, con su número de sin leer al lado del icono. Con el correo de pruebas
-    /// apagado no sale
-    /// (con «Solo el icono» en Personalizar los botones, sin el nombre y con el icono algo mayor, como los demás)
-    @ViewBuilder
-    func mailSquare() -> some View {
-        let named = model.visorConf.style != "icono"
-        // (del lado de los demás, con el icono a la par: «Tamaño arriba» en Personalizar los botones)
-        let side: CGFloat = CGFloat(model.visorConf.top)
-        let icon: CGFloat = topVisorSizes(side).icon
-        if let m = model.data?.mail, m.on {
-            Button(action: { model.openMail() }) {
-                VStack(spacing: 3) {
-                    HStack(spacing: 3) {
-                        BrandLogo(name: "mailpit", size: named ? icon : icon + 4)
-                        if let n = model.mailUnread, n > 0 {
-                            MailBadge(n: n)
-                        }
-                    }
-                    if named {
-                        Text("Correo").font(.system(size: TOP_VISOR_NAME)).lineLimit(1)
-                    }
-                }
-            }
-            .buttonStyle(SquareButton(side: side))
-            .tip(model.mailTip(m))
-        }
-    }
+/// ⋮ del visor de arriba (y de su vista previa en «Botones del proyecto»): tres puntos blancos rellenos, sin recuadro,
+/// del alto de los botones; con hover, un fondo suave
+struct TopMoreDots: View {
+    let side: CGFloat
+    var hover = false
 
-    /// Terminal, cuadrado como los botones; marcado mientras la terminal de abajo está abierta (con «Solo el
-    /// icono», sin el nombre)
-    func termSquare() -> some View {
-        let named = model.visorConf.style != "icono"
-        // (del lado de los demás, con el icono a la par)
-        let box: CGFloat = CGFloat(model.visorConf.top)
-        let icon: CGFloat = topVisorSizes(box).icon
-        let side: CGFloat = named ? icon : icon + 4
-        return Button(action: { model.termOpen.toggle() }) {
-            VStack(spacing: 3) {
-                TintIcon("terminal", size: side * 0.8)
-                    .frame(width: side, height: side)
-                if named {
-                    Text("Terminal").font(.system(size: TOP_VISOR_NAME)).lineLimit(1)
-                }
+    var body: some View {
+        HStack(spacing: 3.5) {
+            ForEach(0..<3, id: \.self) { _ in
+                Circle().fill(Color.white).frame(width: 4.5, height: 4.5)
             }
         }
-        .buttonStyle(SquareButton(side: box, kind: model.termOpen ? "marcado" : ""))
-        .tip("Mostrar u ocultar la terminal")
+        .frame(width: 30, height: side)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(hover ? 0.08 : 0)))
+        .contentShape(Rectangle())
     }
 }
 
@@ -709,7 +649,7 @@ func projectBrandRead(_ x: Project) -> String? {
 }
 
 extension AppModel {
-    /// El mensaje del botón Correo (arriba, en los dos visores)
+    /// El mensaje de Correo (abajo del menú lateral)
     func mailTip(_ m: MailState) -> String {
         if !m.installed { return "Mailpit no está instalado" }
         if !m.running { return "Arranca la versión activa para ver el correo" }
@@ -784,7 +724,7 @@ struct WarningsView: View {
         VStack(alignment: .leading, spacing: 18) {
             if let c = model.updatesPending {
                 Card("Hay parches nuevos (\(c.items.count))",
-                     "Lo de ahora sigue funcionando mientras se actualiza (se puede seguir en segundo plano). Si no quieres cambiar nada, «Ahora no» lo deja hasta que salga otro parche; siguen en Sistema, General, Parches nuevos.") {
+                     "Lo de ahora sigue funcionando mientras se actualiza (se puede seguir en segundo plano). Si no quieres cambiar nada, «Ahora no» lo deja hasta que salga otro parche; siguen en Sistema, Mantenimiento, Parches nuevos.") {
                     WideRow("Conviene ponerlos: son parches de seguridad",
                         (c.items.prefix(6).map { "• " + $0 } + (c.items.count > 6 ? ["…y \(c.items.count - 6) más"] : [])).joined(separator: "\n")) {
                             Button("Ahora no") { model.ignoreUpdates(c) }

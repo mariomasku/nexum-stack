@@ -9,14 +9,47 @@ def label(text, *classes, xalign=0.0, **kw):
 
 # Las listas de ficheros que dejan las tareas (Actualizar proyecto: ~/.nexum/listas/<proyecto>-<fecha>-<qué>.txt):
 # en el registro de una tarea se pueden pulsar para abrirlas
-LISTS_LINK_RE = re.compile(re.escape(os.path.join(LOG_DIR, "listas")) + r"/[^\s/]+\.txt")
+LISTS_LINK_RE = re.compile(re.escape(LISTS_DIR) + r"/[^\s/\u27e6\u27e7]+\.txt")
+# (desde la 1.60.10, en la ventana cada número, o el nombre de su lista (nuevos-ignorados, se_quedan-git…), lleva
+# detrás la ruta de su lista entre ⟦ y ⟧: la ruta no se ve y el enlace es el número o el nombre)
+LISTS_NUM_RE = re.compile(r"(\d[\d.]*(?: ficheros?)?|[a-z]+(?:[-_][a-z]+)+)\u27e6(" + LISTS_LINK_RE.pattern + r")\u27e7")
+
+
+def lists_insert(buf, it, text):
+    """Escribe text en el buffer (en el iterador it) con cada «número⟦ruta⟧» como solo el número, que lleva su ruta
+    en una etiqueta suya («lista:<ruta>», en azul y subrayada). Devuelve los caracteres escritos. (1.60.16) En el
+    buffer nunca hay texto escondido: con la ruta invisible detrás del número, GTK se caía al pasar el ratón por
+    una línea larga de la tabla («Byte index … is off the end of the line»)."""
+    pos, clean, spans = 0, [], []
+    for m in LISTS_NUM_RE.finditer(text):
+        clean.append(text[pos:m.start()])
+        at = sum(len(c) for c in clean)
+        clean.append(m.group(1))
+        spans.append((at, at + len(m.group(1)), m.group(2)))
+        pos = m.end()
+    clean.append(text[pos:])
+    clean = "".join(clean)
+    base = it.get_offset()
+    buf.insert(it, clean)
+    table = buf.get_tag_table()
+    for start, end, path in spans:
+        tag = table.lookup("lista:" + path) or buf.create_tag("lista:" + path, foreground="#4c8dff", underline=1)
+        buf.apply_tag(tag, buf.get_iter_at_offset(base + start), buf.get_iter_at_offset(base + end))
+    return len(clean)
+
+
+def lists_clean(text):
+    """El texto como se ve: sin las rutas ⟦…⟧ de detrás de los números (para copiarlo)."""
+    return LISTS_NUM_RE.sub(lambda m: m.group(1), text)
 
 
 def link_lists(view, opener):
-    """En un TextView de registro, las rutas de las listas de ~/.nexum/listas subrayadas y en azul, con la mano al
-    pasar por encima; al pulsar una, se abre (solo si es un fichero de esa carpeta). Se vuelven a marcar al cambiar
-    el texto, como mucho dos veces por segundo, y solo desde la línea del primer cambio hasta el final (la consola
-    reescribe sus últimas líneas: con un registro largo, recorrerlo entero cada vez costaba). La primera vez, todo."""
+    """En un TextView de registro, las rutas de las listas de ~/nexum-listas subrayadas y en azul, con la mano al
+    pasar por encima; al pulsar una, se abre (solo si es un fichero de esa carpeta). Los números que llevan su lista
+    ya vienen marcados al escribirlos (lists_insert); aquí, las rutas que se ven enteras. Se vuelven a marcar al
+    cambiar el texto, como mucho dos veces por segundo, y solo desde la línea del primer cambio hasta el final (la
+    consola reescribe sus últimas líneas: con un registro largo, recorrerlo entero cada vez costaba). La primera vez,
+    todo."""
     buf = view.get_buffer()
     tag = buf.create_tag("enlace-lista", foreground="#4c8dff", underline=1)  # (Pango.Underline.SINGLE)
     # (from: el primer carácter cambiado desde la última vez; None, nada)
@@ -52,17 +85,25 @@ def link_lists(view, opener):
         x, y = view.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(event.x), int(event.y))
         found = view.get_iter_at_location(x, y)
         it = found[1] if isinstance(found, tuple) else found
-        if it is None or not it.has_tag(tag):
+        if it is None:
+            return None
+        # (un número: la ruta de su lista va en el nombre de su etiqueta)
+        for t in it.get_tags():
+            name = t.get_property("name") or ""
+            if name.startswith("lista:"):
+                return name[len("lista:"):]
+        if not it.has_tag(tag):
             return None
         a, b = it.copy(), it.copy()
         if not a.starts_tag(tag):
             a.backward_to_tag_toggle(tag)
         b.forward_to_tag_toggle(tag)
-        return buf.get_text(a, b, True)
+        text = buf.get_text(a, b, True)
+        return text if LISTS_LINK_RE.fullmatch(text) else None
 
     def released(_w, event):
         path = at(event) if event.button == 1 else None
-        folder = os.path.realpath(os.path.join(LOG_DIR, "listas"))
+        folder = os.path.realpath(LISTS_DIR)
         if path and os.path.realpath(path).startswith(folder + os.sep) and os.path.isfile(path):
             opener(GLib.filename_to_uri(path))
         return False
@@ -440,7 +481,8 @@ REICON_THEME = {
     "network-workgroup-symbolic": "globe", "nexum-actualizar-1-symbolic": "upload",
     "nexum-actualizar-2-symbolic": "refresh-circle", "nexum-log-1-symbolic": "file-text",
     "nexum-log-2-symbolic": "code-file", "nexum-unlink-1-symbolic": "link-broken",
-    "nexum-unlink-2-symbolic": "logout", "object-select-symbolic": "check-circle", "open-menu-symbolic": "more-h",
+    "nexum-unlink-2-symbolic": "logout", "nexum-carpeta-symbolic": "folder", "nexum-exportar-symbolic": "download",
+    "nexum-limpiar-symbolic": "broom", "object-select-symbolic": "check-circle", "open-menu-symbolic": "more-h",
     "pan-down-symbolic": "chevron-down!f", "pan-end-symbolic": "chevron-right!f", "pan-up-symbolic": "chevron-up!f",
     "preferences-desktop-appearance-symbolic": "palette", "preferences-system-symbolic": "tuning",
     "process-stop-symbolic": "stop-circle", "security-high-symbolic": "shield-check",
@@ -1268,7 +1310,7 @@ SIDEBAR_FIXED = ("proyectos", "ajustes", "sistema")
 # Lo que antes era Configuración, en dos pestañas que comparten página: Ajustes (lo que hay que configurar
 # para que funcionen otras partes del programa) y Sistema (el resto: registros, aspecto, limpieza, información)
 CONFIG_TABS = ("ajustes", "sistema")
-CONFIG_SYSTEM = ("General", "Registro de tareas", "Apariencia", "Limpieza", "XAMPP sin registrar", "Información")
+CONFIG_SYSTEM = ("Mantenimiento", "Registro de tareas", "Apariencia", "Limpieza", "XAMPP sin registrar", "Información")
 
 
 def config_tab_of(section):
@@ -1447,9 +1489,9 @@ def look_conf():
             "clave": conf.get("clave") if conf.get("clave") in [m for m, _t in SUDO_KEEP] else SUDO_KEEP_DEFAULT}
 
 
-# Contraseña de administrador (Ajustes → General → Programa): cuánto la recuerda la ventana sin usarla, en minutos
+# Contraseña de administrador (Ajustes → General): cuánto la recuerda el programa sin usarla, en minutos
 # (-1: mientras esté abierta; 0: no se recuerda, se pide en cada tarea)
-SUDO_KEEP = [(15, "15 minutos sin usarla"), (60, "1 hora sin usarla"), (-1, "Mientras la ventana esté abierta"),
+SUDO_KEEP = [(15, "15 minutos sin usarla"), (60, "1 hora sin usarla"), (-1, "Mientras el programa esté abierto"),
              (0, "No recordarla (pedirla en cada tarea)")]
 SUDO_KEEP_DEFAULT = 15
 

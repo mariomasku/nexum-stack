@@ -111,15 +111,21 @@ class AppHerramientas:
 
         self.build_error_logs(add_row)
 
-        box, lb = tile_group("Programa", "El propio Nexum Dev Stack: sus versiones nuevas, su icono en el menú de "
-                             "aplicaciones y lo que hace al cerrar la ventana.")
+        box, lb = tile_group("Programa", "El propio Nexum Dev Stack: sus versiones nuevas y su icono en el menú de "
+                             "aplicaciones (cómo se comporta, en Ajustes → General).")
         add_row(lb, "Buscar una versión nueva", "Busca en GitHub (y en Descargas) una versión más "
                 "nueva, firmada, y la instala", "Buscar", lambda: self.check_package(manual=True))
         add_row(lb, "Icono en el menú de aplicaciones", "Vuelve a crear el acceso «Nexum Dev Stack» "
                 "si no aparece o no abre esta ventana", "Crear de nuevo",
                 self.on_create_launcher)
-        self.nv_tray_row(lb)
+        self.tools_box.pack_start(box, False, False, 0)
+
+        # Ajustes → General: la configuración del propio programa (la contraseña, al cerrar la ventana y al iniciar
+        # sesión)
+        box, lb = tile_group("General", "Cómo se comporta Nexum Dev Stack: cuánto recuerda la contraseña de "
+                             "administrador, qué hace al cerrar la ventana y si se abre al iniciar sesión.")
         self.sudo_keep_row(lb)
+        self.nv_tray_row(lb)
         self.tools_box.pack_start(box, False, False, 0)
 
         box, lb = tile_group("Información")
@@ -131,10 +137,11 @@ class AppHerramientas:
         self.tools_box.show_all()
 
     def sudo_keep_row(self, lb):
-        """Programa: cuánto recuerda la ventana la contraseña de administrador (SUDO_KEEP) y «Olvidarla»."""
+        """Ajustes → General: cuánto recuerda el programa la contraseña de administrador (SUDO_KEEP) y «Olvidarla»."""
         row = ActionRow("Contraseña de administrador",
-                        "Para no pedirla en cada tarea: solo en la memoria de la ventana, nunca en un fichero. Se "
-                        "olvida al pasar el plazo, al bloquear la pantalla o al salir del programa")
+                        "Para no pedirla en cada tarea: solo en la memoria del programa, nunca en un fichero. Con un "
+                        "plazo, se olvida al pasarlo o al bloquear la pantalla; «mientras el programa esté abierto», "
+                        "hasta que salgas de él (también con la ventana en la bandeja)")
         row.subtitle.set_ellipsize(0)
         row.subtitle.set_line_wrap(True)
         row.subtitle.set_xalign(0)
@@ -209,7 +216,7 @@ class AppHerramientas:
         self.toast("Los proyectos se abren en VS Code con su espacio de trabajo de %s" % path)
 
     def nv_tray_row(self, lb):
-        """Configuración, Programa: el icono junto al reloj (solo en la ventana nueva)."""
+        """Ajustes → General: el icono junto al reloj al cerrar y abrir al iniciar sesión (solo en la ventana nueva)."""
         if not hasattr(self, "nv_tray_toggle"):
             return
         has = tray_lib() is not None

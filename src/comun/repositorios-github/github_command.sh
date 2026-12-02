@@ -1,5 +1,6 @@
 # github [estado]: G|conectado (1/0)|usuario|origen|cuenta|prefijos
 # github cuenta <organizacion o cuenta> | prefijos "<p1> <p2>..."
+# github buscar <texto> [--ficheros] [--todos] [--salida <fichero>] [--csv <fichero>]: repos_search
 function github_command() {
     local login=""
     case $1 in
@@ -25,9 +26,324 @@ function github_command() {
                 ok+=" $p"
             done
             github_conf_set PREFIJOS "${ok# }" && echo "Prefijos: ${ok# }" ;;
-        *) echo "Uso: nexum github [estado] | cuenta <nombre> | prefijos \"<p1> <p2>\""; return 1 ;;
+        buscar) shift; repos_search "$@" ;;
+        *) echo "Uso: nexum github [estado] | cuenta <nombre> | prefijos \"<p1> <p2>\" | buscar <texto> [--ficheros] [--todos] [--csv <fichero>]"; return 1 ;;
     esac
 }
+
+# Busca en los repositorios de GitHub de la cuenta (los de la pestaña Repositorios: los de sus prefijos o, con --todos,
+# todos), en GitHub, sin clonarlos: por defecto, los plugins de WordPress (wp-content/plugins/<nombre>) y los modulos
+# de PrestaShop (modules/<nombre>/<nombre>.php) cuyo nombre lleva el texto, cada uno con su version; con --ficheros,
+# los ficheros cuyo nombre (o su ruta, si el texto lleva /) lleva el texto. Con * y ?, como en la terminal. Solo lee.
+#   repos_search <texto> [--ficheros] [--todos] [--salida <fichero>] [--csv <fichero>]
+# --salida: los resultados para la ventana, una linea cada uno:
+#   T|texto|plugins o ficheros|repositorios mirados|fecha
+#   B|dueño/repo|rama|tipo (plugin, plugin-fichero, modulo o fichero)|nombre|version|ruta|enlace
+#   N|dueño/repo|lo que no se ha podido mirar
+# --csv: lo mismo en una hoja de calculo (separada por ;, para Excel y LibreOffice)
+function repos_search() {
+    local query="" files=0 all="" out="" csv="" a token list
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --ficheros) files=1 ;;
+            --todos) all=--todos ;;
+            --salida) out=$2; shift ;;
+            --csv) csv=$2; shift ;;
+            -*) echo "Opción desconocida: $1"; return 1 ;;
+            *) query=$1 ;;
+        esac
+        shift
+    done
+    a=$(printf "%s" "$query" | sed "s/^[[:space:]]*//; s/[[:space:]]*$//")
+    [ -n "$a" ] || { echo "Uso: nexum github buscar <texto> [--ficheros] [--todos] [--csv <fichero>]"; return 1; }
+    [ ${#a} -le 200 ] || { echo "El texto es demasiado largo"; return 1; }
+    token=$(github_token)
+    [ -n "$token" ] || { echo "GitHub no está conectado (Ajustes, GitHub)"; return 1; }
+    echo "Leyendo la lista de repositorios de GitHub..."
+    list=$(repos_list $all) || { echo "${list#E|}"; return 1; }
+    list=$(printf '%s\n' "$list" | awk -F'|' '$1 == "R" { print $2 "\t" $6 }')
+    [ -n "$list" ] || { echo "No hay ningún repositorio que mirar"; return 1; }
+    { printf '%s\n' "$token"; printf '%s\n' "$list"; } | python3 -I -c "$REPOS_SEARCH_PY" "$a" "$([ $files -eq 1 ] && echo ficheros || echo plugins)" "$out" "$csv"
+}
+
+REPOS_SEARCH_PY='
+import concurrent.futures, csv, fnmatch, http.client, json, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request
+
+query, mode, out_path, csv_path = sys.argv[1:5]
+sys.stdout.reconfigure(errors="replace", line_buffering=True)
+token = sys.stdin.readline().strip()
+repos = [l.rstrip("\n").split("\t") for l in sys.stdin if "\t" in l]
+API = "https://api.github.com"
+MAX_RESULTS = 5000
+q = query.lower()
+wild = any(c in q for c in "*?[")
+lock = threading.Lock()
+results, notes, done = [], [], [0]
+# (al llegar al límite de peticiones de GitHub a medias: la hora a la que se renueva; lo que quede ya no se mira)
+stopped = []
+
+
+class RateLimited(Exception):
+    pass
+
+PLUGIN_DIR = re.compile(r"(?:^|/)wp-content/plugins/([^/]+)$")
+MODULE_DIR = re.compile(r"(?:^|/)modules/([^/]+)$")
+
+
+def matches(text):
+    t = text.lower()
+    return fnmatch.fnmatchcase(t, q) if wild else q in t
+
+
+def request(path, raw=False, limit=None):
+    """GET a la API de GitHub (solo https: urllib sigue las redirecciones, tambien https). La respuesta, entera (la
+    lista de ficheros de un WordPress grande pasa de 8 MB); si llega cortada o no se entiende, otra vez (3 veces)."""
+    url = path if path.startswith("https://") else API + path
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token, "User-Agent": "nexum-dev-stack",
+                                               "Accept": "application/vnd.github.raw" if raw else "application/vnd.github+json",
+                                               "X-GitHub-Api-Version": "2022-11-28"})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                data = r.read() if limit is None else r.read(limit)
+            return data if raw else json.loads(data.decode("utf-8", "replace"))
+        except (ValueError, http.client.IncompleteRead, ConnectionError, TimeoutError) as exc:
+            # (cortada a medias o sin respuesta: se vuelve a pedir; a la tercera, se dice)
+            if attempt == 2:
+                raise
+            time.sleep(2 + attempt * 3)
+        except urllib.error.HTTPError as exc:
+            # (el limite de peticiones: se espera a que GitHub deje seguir, como mucho 2 minutos; si es mas, se para
+            # todo: seguir pidiendo no sirve y gasta el de la hora siguiente)
+            if exc.code in (403, 429) and exc.headers.get("x-ratelimit-remaining") == "0":
+                reset = int(exc.headers.get("x-ratelimit-reset", "0") or 0)
+                wait = reset - int(time.time())
+                if 0 < wait <= 120 and attempt < 2:
+                    print("  GitHub pide esperar %d s (límite de peticiones)..." % wait)
+                    time.sleep(wait + 1)
+                    continue
+                with lock:
+                    if not stopped:
+                        stopped.append(reset)
+                raise RateLimited()
+            raise
+
+
+def contents(full, branch, path):
+    return request("/repos/%s/contents/%s?ref=%s" % (full, urllib.parse.quote(path), urllib.parse.quote(branch)), raw=True,
+                   limit=65536).decode("utf-8", "replace")
+
+
+def version_of(full, branch, kind, path, name, blobs):
+    """La version de un plugin (su cabecera Version: o, si no, el Stable tag de su readme.txt) o de un modulo (su
+    config.xml o el $this->version de su fichero principal). "" si no se sabe."""
+    if kind == "plugin-fichero":
+        tries = [path]
+    elif kind == "plugin":
+        own = path + "/" + name + ".php"
+        tries = [own] if own in blobs else []
+        tries += sorted(b for b in blobs if b.startswith(path + "/") and b.endswith(".php") and b.count("/") == path.count("/") + 1
+                        and b != own)[:2]
+        tries += [b for b in (path + "/readme.txt",) if b in blobs]
+    else:
+        tries = [b for b in (path + "/config.xml", path + "/" + name + ".php") if b in blobs]
+    for f in tries:
+        try:
+            text = contents(full, branch, f)
+        except RateLimited:
+            raise
+        except Exception:
+            continue
+        if f.endswith("readme.txt"):
+            m = re.search(r"(?im)^\s*Stable tag:\s*([^\s]+)", text)
+        elif f.endswith(".xml"):
+            m = re.search(r"<version>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)", text)
+        elif kind == "modulo":
+            m = re.search(r"\$this->version\s*=\s*[\x27\x22]([^\x27\x22]+)", text)
+        else:
+            m = re.search(r"(?im)^[\s/*#@]*Version:\s*([^\s*]+)", text)
+            if m and "Plugin Name:" not in text[:8000] and kind == "plugin":
+                m = None
+        if m:
+            return m.group(1).strip()[:40]
+    return ""
+
+
+def clean(v):
+    return re.sub(r"[|\r\n\t]", " ", v or "")
+
+
+def listing(full, branch, path):
+    """Lo que hay en una carpeta del repositorio (contents: hasta 1000 entradas, sin pasar por la lista entera):
+    [(ruta, tree o blob)]."""
+    data = request("/repos/%s/contents/%s?ref=%s" % (full, urllib.parse.quote(path), urllib.parse.quote(branch)))
+    if not isinstance(data, list):
+        return []
+    return [(e["path"], "tree" if e.get("type") == "dir" else "blob") for e in data if e.get("path")]
+
+
+def search(full, branch):
+    found, note = [], ""
+    try:
+        tree = request("/repos/%s/git/trees/%s?recursive=1" % (full, urllib.parse.quote(branch)))
+    except RateLimited:
+        raise
+    except urllib.error.HTTPError as exc:
+        return [], "vacío" if exc.code == 409 else "GitHub no ha dado sus ficheros (%d)" % exc.code
+    except Exception as exc:
+        return [], "no se ha podido mirar: %s" % exc
+    entries = tree.get("tree") or []
+    if tree.get("truncated"):
+        note = "tiene más de 100.000 ficheros: GitHub no los da todos y puede faltar algo"
+    blobs = {e["path"] for e in entries if e.get("type") == "blob"}
+    dirs = {e["path"] for e in entries if e.get("type") == "tree"}
+    listed = set()
+
+    def add(path):
+        """(con la lista cortada) lo de esa carpeta, pedido aparte; False si no se ha podido"""
+        if path in listed:
+            return True
+        listed.add(path)
+        try:
+            got = listing(full, branch, path)
+        except RateLimited:
+            raise
+        except urllib.error.HTTPError as exc:
+            return exc.code == 404
+        except Exception:
+            return False
+        for p, t in got:
+            (dirs if t == "tree" else blobs).add(p)
+        return True
+    # (más de 100.000 ficheros: GitHub da la lista cortada. Para plugins y módulos basta con unas carpetas: la raíz,
+    # wp-content/plugins y modules, y luego la de cada uno que case; se miran una a una y no falta nada)
+    if tree.get("truncated") and mode != "ficheros":
+        ok = add("")
+        roots = {d for d in dirs if re.search(r"(?:^|/)wp-content/plugins$", d)} | {"wp-content/plugins"}
+        roots |= {d for d in dirs if re.search(r"(?:^|/)modules$", d)} | {"modules"}
+        for r in sorted(roots):
+            if not add(r):
+                ok = False
+        for d in sorted(dirs):
+            m = PLUGIN_DIR.search(d) or MODULE_DIR.search(d)
+            if m and matches(m.group(1)) and not add(d):
+                ok = False
+        if ok:
+            note = ""
+    base = "https://github.com/%s/%%s/%s/%%s" % (full, urllib.parse.quote(branch))
+    if mode == "ficheros":
+        slash = "/" in q
+        for p in sorted(blobs):
+            if matches(p if slash else p.rsplit("/", 1)[-1]):
+                found.append(("fichero", p.rsplit("/", 1)[-1], "", p, base % ("blob", urllib.parse.quote(p))))
+        return found, note
+    hits = []
+    for d in sorted(dirs):
+        m = PLUGIN_DIR.search(d)
+        if m and matches(m.group(1)):
+            hits.append(("plugin", m.group(1), d))
+            continue
+        m = MODULE_DIR.search(d)
+        # (un modulo de PrestaShop: modules/<nombre>/<nombre>.php en la raiz de la tienda, al lado de classes y
+        # controllers; los modules de dentro de un plugin, como los de contact-form-7, no)
+        root = d[:m.start(0) + (1 if m and d[m.start(0)] == "/" else 0)] if m else ""
+        if m and d + "/" + m.group(1) + ".php" in blobs and root + "classes" in dirs and root + "controllers" in dirs \
+                and matches(m.group(1)):
+            hits.append(("modulo", m.group(1), d))
+    for b in sorted(blobs):
+        m = re.search(r"(?:^|/)wp-content/plugins/([^/]+)\.php$", b)
+        if m and m.group(1) != "index" and matches(m.group(1)):
+            hits.append(("plugin-fichero", m.group(1), b))
+    for kind, name, path in hits:
+        ver = version_of(full, branch, kind, path, name, blobs)
+        found.append((kind, name, ver, path, base % ("tree" if kind != "plugin-fichero" else "blob", urllib.parse.quote(path))))
+    return found, note
+
+
+def one(item):
+    full, branch = item[0], item[1] or "main"
+    if stopped:
+        return
+    try:
+        found, note = search(full, branch)
+    except RateLimited:
+        return
+    with lock:
+        done[0] += 1
+        for f in found:
+            if len(results) < MAX_RESULTS:
+                results.append((full, branch) + f)
+        if note:
+            notes.append((full, note))
+        pct = done[0] * 100 // len(repos)
+        print("  %3d %% · %d de %d · %s%s" % (pct, done[0], len(repos), full,
+                                            (": %d" % len(found)) if found else "") + ("  (%s)" % note if note else ""))
+
+
+def hour(t):
+    return time.strftime("%H:%M", time.localtime(t))
+
+
+# (antes de empezar, las peticiones que quedan esta hora (preguntarlo no gasta): con menos que repositorios, no se
+# empieza, que se quedaria a medias)
+try:
+    left = request("/rate_limit").get("resources", {}).get("core", {})
+except Exception:
+    left = {}
+if left and left.get("remaining", 0) < len(repos) + 20:
+    print("GitHub solo deja %d peticiones más hasta las %s (5.000 por hora para tu usuario, con todos sus tokens juntos),"
+          " y esta búsqueda necesita al menos %d. Busca a partir de esa hora." % (left.get("remaining", 0),
+                                                                               hour(left.get("reset", time.time())),
+                                                                               len(repos) + 20))
+    raise SystemExit(1)
+print("Buscando «%s» en %d repositorios (%s)..." % (query, len(repos), "ficheros" if mode == "ficheros" else
+                                                   "plugins de WordPress y módulos de PrestaShop"))
+with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+    list(pool.map(one, repos))
+if stopped:
+    notes.append(("(todos)", "GitHub ha llegado al límite de peticiones de esta hora: se han mirado %d de %d repositorios"
+                  " y lo demás no. Se renueva a las %s: busca otra vez a partir de entonces" % (done[0], len(repos), hour(stopped[0]))))
+    print()
+    print("Parada: GitHub ha llegado al límite de peticiones de esta hora (se renueva a las %s). Se han mirado %d de %d"
+          " repositorios: lo de abajo es solo de esos." % (hour(stopped[0]), done[0], len(repos)))
+results.sort(key=lambda r: (r[0].lower(), r[5]))
+print()
+names = {"plugin": "plugin", "plugin-fichero": "plugin", "modulo": "módulo", "fichero": "fichero"}
+last = None
+for full, branch, kind, name, ver, path, url in results:
+    if full != last:
+        print("%s (%s)" % (full, branch))
+        last = full
+    print("    %-7s %s%s  ·  %s" % (names[kind], name, ("  " + ver) if ver else "", path))
+projects = len({r[0] for r in results})
+print()
+print("%d resultado%s en %d proyecto%s de %d repositorios mirados" % (len(results), "" if len(results) == 1 else "s", projects,
+                                                                     "" if projects == 1 else "s", done[0]))
+try:
+    left = request("/rate_limit").get("resources", {}).get("core", {})
+    print("Peticiones a GitHub que quedan esta hora: %d (se renuevan a las %s)" % (left.get("remaining", 0),
+                                                                                hour(left.get("reset", time.time()))))
+except Exception:
+    pass
+if len(results) >= MAX_RESULTS:
+    print("Hay más: solo se dan los %d primeros. Afina la búsqueda." % MAX_RESULTS)
+for full, note in sorted(notes):
+    print("  %s: %s" % (full, note))
+if out_path:
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write("T|%s|%s|%d|%s\n" % (clean(query), mode, done[0], time.strftime("%d/%m/%Y %H:%M")))
+        for r in results:
+            f.write("B|" + "|".join(clean(x) for x in r) + "\n")
+        for full, note in notes:
+            f.write("N|%s|%s\n" % (full, clean(note)))
+if csv_path:
+    with open(csv_path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["Proyecto", "Repositorio", "Rama", "Tipo", "Nombre", "Versión", "Ruta", "Enlace"])
+        for full, branch, kind, name, ver, path, url in results:
+            w.writerow([full.split("/", 1)[-1], full, branch, names[kind], name, ver, path, url])
+    print("Hoja de cálculo: %s" % csv_path)
+'
 
 # Proyectos de htdocs que son un clon de un repositorio de GitHub: "dueño/repositorio carpeta" (en
 # minusculas el nombre, que GitHub no distingue). Su origin, por https o por SSH
@@ -162,11 +478,12 @@ function repo_pull() {
         [ -n "${from[1]}" ] || from[1]=$branch
     fi
     before=$(git -C "$dir" rev-parse -q --verify HEAD 2> /dev/null)
-    # (sin terminal, sin preguntar nada y solo con servidores conocidos, como repo_clone)
+    # (sin terminal, sin preguntar nada y solo con servidores conocidos, como repo_clone. Sin la lista de cada fichero
+    # cambiado (--no-stat: miles de líneas en un WordPress); lo que ha traído lo resume repo_pull_summary)
     if ! GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false GIT_LFS_SKIP_SMUDGE=1 \
             GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o 'UserKnownHostsFile=~/.ssh/known_hosts $known'" \
             no_tty git -C "$dir" -c core.hooksPath=/dev/null -c credential.helper= -c protocol.allow=never \
-            -c protocol.ssh.allow=always -c protocol.https.allow=always pull --no-rebase --no-edit "${from[@]}"; then
+            -c protocol.ssh.allow=always -c protocol.https.allow=always pull --no-rebase --no-edit --no-stat "${from[@]}"; then
         [ -f "$dir/.git/MERGE_HEAD" ] && git -C "$dir" merge --abort 2> /dev/null
         echo "No se han podido traer los cambios: choca con lo que tienes sin subir o sin guardar en $dir, o no hay conexión."
         echo "No se ha tocado nada. Guarda o sube tus cambios (git status) y vuelve a probar."
@@ -178,7 +495,7 @@ function repo_pull() {
 # Lo que ha traido un git pull (de <commit de antes> a HEAD), para el registro de la tarea: la lista de los
 # ficheros que ya no trae (borrados en GitHub, que alli ya no se ven) y un recuadro con las cuentas. Los
 # nuevos y modificados se ven en GitHub: solo se cuentan. Con mas de 25 borrados, cuantos hay en cada
-# carpeta y la lista entera en ~/.nexum/listas (no es una copia: es un registro). repo_pull_summary <carpeta> <commit de antes>
+# carpeta y la lista entera en ~/nexum-listas (no es una copia: es un registro). repo_pull_summary <carpeta> <commit de antes>
 function repo_pull_summary() {
     local dir=$1 before=$2 after changes total gone n list
     after=$(git -C "$dir" rev-parse -q --verify HEAD 2> /dev/null)
@@ -204,8 +521,8 @@ function repo_pull_summary() {
             awk '{ d = $0; sub(/\/[^\/]*$/, "", d); if (d == $0) d = "(la carpeta del proyecto)"; c[d]++ }
                 END { for (d in c) printf "%d\t%s\n", c[d], d }' <<< "$gone" | sort -t$'\t' -k1,1nr -k2 | head -15 \
                 | awk -F'\t' '{ printf "  - %s%s (%d %s)\n", $2, ($2 ~ /^\(/) ? "" : "/", $1, ($1 == 1) ? "fichero" : "ficheros" }'
-            list="$LOG_DIR/listas/$(basename "$dir")-$(date +%Y%m%d-%H%M%S)-borrados-en-github.txt"
-            if mkdir -p -m 700 "$LOG_DIR/listas" && { echo "Ya no los trae el git pull (borrados en GitHub, de ${before:0:9} a ${after:0:9}), en $dir"
+            list="$LISTS_DIR/$(basename "$dir")-$(date +%Y%m%d-%H%M%S)-borrados-en-github.txt"
+            if mkdir -p -m 700 "$LISTS_DIR" && { echo "Ya no los trae el git pull (borrados en GitHub, de ${before:0:9} a ${after:0:9}), en $dir"
                     echo; echo "$gone"; } > "$list"; then
                 echo "  La lista entera: $list"
             fi
@@ -309,13 +626,13 @@ function gui_project_git() {
 
 # Copia el codigo de produccion (.zip, .tar.gz o carpeta) en un proyecto:
 #   python3 -c "$PROJECT_CODE_PY" <carpeta del proyecto> <origen> <fusionar|sobrescribir> <copias> <temporal> <simular 1/0>
-#   [<informe>: con mas de LIST_INLINE que ya no estan o que no vienen, su lista entera va a <informe>-<que>.txt]
+#   [<informe>: las listas enteras de cada numero del recuadro van a <informe>-<que>[-git|-fuera-git].txt]
 # Fusionar copia lo que trae y deja lo demas; sobrescribir ademas quita lo que no trae. .git no se toca
 # nunca. Lo sustituido o quitado se mueve antes a <copias>, y lo que no cambia no se escribe. De un
 # paquete no se saca nada fuera de la carpeta (rutas con .. o absolutas) ni enlaces ni dispositivos: el
 # codigo de produccion es de fuera. Si todo va dentro de una carpeta (public_html), se usa lo de dentro.
 PROJECT_CODE_PY='
-import filecmp, os, shutil, signal, stat, subprocess, sys, tarfile, tempfile, zipfile
+import filecmp, os, shutil, signal, stat, subprocess, sys, tarfile, tempfile, zipfile, zlib
 
 target, source, mode, backup, tmp_base, simulate = sys.argv[1:7]
 report = sys.argv[7] if len(sys.argv) > 7 else ""
@@ -325,11 +642,14 @@ sys.stdout.reconfigure(errors="replace", line_buffering=True)
 # copied: nuevos + modificados (para el avance); removed: lo quitado (una carpeta cuenta 1) y gone, sus ficheros
 counts = {"copied": 0, "new": 0, "changed": 0, "same": 0, "removed": 0, "gone": 0, "kept": 0, "skipped": 0,
           "old": 0, "packed": 0, "packed_dirs": 0, "packed_bytes": 0}
-# (para el registro, las rutas de cada grupo, con sus ficheros. Nuevos y modificados: los LIST_FIRST primeros.
-# Lo que no viene: hasta LIST_INLINE, uno a uno; con mas, por carpetas. Si no caben, la lista entera a un fichero)
-LIST_FIRST = 5
+# (para el registro, las rutas de cada grupo, con sus ficheros: de cada uno, hasta LIST_FIRST lineas, con las carpetas
+# que comparten varios juntas, y las listas enteras a ficheros)
+LIST_FIRST = 7
+# (en la ventana (LVM_TAREA=1), cada numero lleva detras la ruta de su lista entre LINK_OPEN y LINK_CLOSE: la ventana
+# la esconde y hace del numero un enlace. En la terminal, las rutas van en sus propias lineas)
+LINKS = os.environ.get("LVM_TAREA") == "1"
+LINK_OPEN, LINK_CLOSE = "\u27e6", "\u27e7"
 lists = {"new": [], "changed": [], "gone": [], "kept": []}
-LIST_INLINE = 25
 errors, seen = [], set()
 # (los iguales, uno a uno: solo para contar cuantos le importan a git)
 same_files = []
@@ -364,28 +684,120 @@ def write_member(path, data, executable):
     os.chmod(path, 0o755 if executable else 0o644)
 
 
-def extract_zip(path, root):
-    with zipfile.ZipFile(path) as z:
-        members = z.infolist()
-        need = sum(m.file_size for m in members)
-        free = shutil.disk_usage(root).free
-        if need > free:
-            fail("No cabe: hacen falta %d MB para abrirlo y hay %d MB libres" % (need >> 20, free >> 20))
-        for m in members:
-            if m.flag_bits & 1:
-                fail("El .zip lleva contraseña: quitasela o descomprimelo y elige la carpeta")
-            kind = stat.S_IFMT(m.external_attr >> 16)
-            out = safe_path(root, m.filename)
-            if out is None or kind not in (0, stat.S_IFREG, stat.S_IFDIR):
-                counts["skipped"] += 1
-            elif m.is_dir():
-                counts["packed_dirs"] += 1
-                os.makedirs(out, mode=0o755, exist_ok=True)
+# Un .zip no se saca entero a una carpeta temporal: su indice ya dice el tamaño y la huella (CRC32) de cada
+# fichero. Lo que ya esta igual en el proyecto se reconoce sin descomprimirlo, y solo lo nuevo y lo modificado se saca,
+# directamente a su sitio. (Con un zip de 1,3 GB, de unos 30 s a unos pocos.) Un .tar.gz no tiene indice: se saca
+def zip_tree(z):
+    """Lo que trae el zip: {ruta: su miembro (un fichero) o None (una carpeta)}. Lo que no se puede sacar (fuera de
+    la carpeta, enlaces, dispositivos) cuenta como saltado; lo de SKIP (.git, __MACOSX...), ni eso, como al copiar
+    de una carpeta."""
+    tree = {}
+    for m in z.infolist():
+        if m.flag_bits & 1:
+            fail("El .zip lleva contraseña: quitasela o descomprimelo y elige la carpeta")
+        kind = stat.S_IFMT(m.external_attr >> 16)
+        out = safe_path("/", m.filename)
+        if out is None or kind not in (0, stat.S_IFREG, stat.S_IFDIR):
+            counts["skipped"] += 1
+            continue
+        parts = out.strip("/").split("/")
+        if any(p in SKIP for p in parts):
+            continue
+        for i in range(1, len(parts)):
+            tree.setdefault("/".join(parts[:i]), None)
+        rel = "/".join(parts)
+        if m.is_dir():
+            counts["packed_dirs"] += 1
+            tree.setdefault(rel, None)
+        elif tree.get(rel, 0) is None:
+            # (una ruta que es a la vez carpeta y fichero: la carpeta)
+            counts["skipped"] += 1
+        else:
+            counts["packed"] += 1
+            counts["packed_bytes"] += m.file_size
+            tree[rel] = m
+    return tree
+
+
+def zip_children(tree):
+    kids = {}
+    for rel in tree:
+        parent, _s, name = rel.rpartition("/")
+        kids.setdefault(parent, []).append(name)
+    return kids
+
+
+def zip_inner(tree, kids):
+    """Como inner_root: si todo va dentro de una sola carpeta (public_html), lo de dentro."""
+    prefix = ""
+    while True:
+        found = kids.get(prefix, [])
+        if len(found) != 1:
+            return prefix
+        rel = (prefix + "/" if prefix else "") + found[0]
+        if tree.get(rel, 0) is not None or os.path.lexists(os.path.join(target, found[0])):
+            return prefix
+        print("Se usa lo que hay dentro de %s/" % found[0])
+        prefix = rel
+
+
+def file_crc(path):
+    crc = 0
+    with open(path, "rb") as f:
+        while True:
+            block = f.read(1024 * 1024)
+            if not block:
+                return crc
+            crc = zlib.crc32(block, crc)
+
+
+def sync_zip(z, tree, kids, src, dst, rel):
+    """Como sync, desde el indice del zip."""
+    for name in sorted(kids.get(src, [])):
+        path = (src + "/" if src else "") + name
+        sub = os.path.join(rel, name)
+        out = os.path.join(dst, name)
+        seen.add(sub)
+        try:
+            m = tree[path]
+            if m is None:
+                if os.path.lexists(out) and not is_real_dir(out):
+                    save_old(out, sub)
+                if not simulate and not os.path.lexists(out):
+                    os.mkdir(out, 0o755)
+                sync_zip(z, tree, kids, path, out, sub)
             else:
-                counts["packed"] += 1
-                counts["packed_bytes"] += m.file_size
-                with z.open(m) as data:
-                    write_member(out, data, (m.external_attr >> 16) & 0o111)
+                copy_member(z, m, out, sub)
+            tick()
+        except (OSError, zipfile.BadZipFile, EOFError) as exc:
+            errors.append("%s: %s" % (sub, getattr(exc, "strerror", None) or exc))
+
+
+def copy_member(z, m, out, sub):
+    """Como copy_file: igual (mismo tamaño y misma huella que en el zip), nuevo o modificado; solo lo que cambia se
+    saca, a su sitio."""
+    exists = os.path.lexists(out)
+    if exists and not os.path.islink(out) and os.path.isfile(out) \
+            and os.path.getsize(out) == m.file_size and file_crc(out) == m.CRC:
+        counts["same"] += 1
+        same_files.append(sub)
+        return
+    counts["copied"] += 1
+    note("changed" if exists else "new", sub)
+    if simulate:
+        return
+    fd, part = tempfile.mkstemp(prefix=".lvm-parte-", dir=os.path.dirname(out))
+    try:
+        with os.fdopen(fd, "wb") as dest, z.open(m) as data:
+            shutil.copyfileobj(data, dest, 1024 * 1024)
+        os.chmod(part, 0o755 if (m.external_attr >> 16) & 0o111 else 0o644)
+        if exists:
+            save_old(out, sub)
+        os.replace(part, out)
+    except BaseException:
+        if os.path.exists(part):
+            os.unlink(part)
+        raise
 
 
 def extract_tar(path, root):
@@ -485,6 +897,18 @@ def tick():
 
 def is_real_dir(path):
     return os.path.isdir(path) and not os.path.islink(path)
+
+
+def source_files(root):
+    """Las rutas (relativas) de los ficheros que trae una carpeta de codigo, sin lo de SKIP (.git, __MACOSX...)."""
+    out = []
+    for cur, ds, fs in os.walk(root):
+        ds[:] = [d for d in ds if d not in SKIP]
+        rel = os.path.relpath(cur, root)
+        for f in fs:
+            if f not in SKIP:
+                out.append(f if rel == "." else rel.replace(os.sep, "/") + "/" + f)
+    return out
 
 
 def sync(src, dst, rel):
@@ -592,119 +1016,270 @@ def plural(n):
     return "%s %s" % (num(n), "fichero" if n == 1 else "ficheros")
 
 
-def entry_text(rel, n, folder):
-    return rel + ("/ (%s)" % plural(n) if folder else "")
+def linked(text, path):
+    """El numero (o el texto) con la ruta de su lista detras, para la ventana; en la terminal, tal cual."""
+    return text + (LINK_OPEN + path + LINK_CLOSE if LINKS and path else "")
 
 
-def show_list(title, group, mark, what):
-    """Una lista del registro, con una linea en blanco delante. Hasta LIST_INLINE ficheros, uno a uno; con mas,
-    cuantos hay en cada carpeta (las que mas tienen) y la lista entera, fichero a fichero, en
-    <informe>-<what>.txt, para mirarla con calma."""
-    items = lists[group]
-    if not items:
-        return
-    print()
-    print("%s: %s" % (title, plural(counts[group])))
-    if counts[group] <= LIST_INLINE and len(items) <= LIST_INLINE:
-        for rel, n, folder, _files in items:
-            print("  %s %s" % (mark, entry_text(rel, n, folder)))
-        return
-    groups = {}
-    for rel, n, folder, _files in items:
-        top = rel if folder else (os.path.dirname(rel) or "(la carpeta del proyecto)")
-        groups[top] = groups.get(top, 0) + n
-    print("  Son muchos para verlos aquí: por carpetas, las que más tienen")
-    for top, n in sorted(groups.items(), key=lambda g: (-g[1], g[0]))[:15]:
-        print("  %s %s%s (%s)" % (mark, top, "" if top.startswith("(") else "/", plural(n)))
-    if len(groups) > 15:
-        print("  ... y %s carpetas más" % num(len(groups) - 15))
-    save_full(title, group, what)
+def common_dir(files):
+    """La carpeta mas honda que comparten todos esos ficheros ("" si ninguna); con uno solo, el propio fichero."""
+    if len(files) == 1:
+        return files[0]
+    pre = []
+    for segs in zip(*[f.split("/")[:-1] for f in files]):
+        if any(x != segs[0] for x in segs):
+            break
+        pre.append(segs[0])
+    return "/".join(pre)
 
 
-def save_full(title, group, what):
-    """La lista entera de un grupo, fichero a fichero, en <informe>-<what>.txt (no en simulacion)."""
-    if not report or simulate:
-        return
+def split_group(files):
+    """Los ficheros de un grupo, partidos por lo que sigue a su carpeta comun."""
+    pre = common_dir(files)
+    cut = len(pre) + 1 if pre else 0
+    parts = {}
+    for f in files:
+        parts.setdefault(f[cut:].split("/", 1)[0], []).append(f)
+    return [parts[k] for k in sorted(parts)]
+
+
+def group_entries(files, limit):
+    """Hasta limit lineas que cubren todos esos ficheros: los que comparten carpeta, juntos («carpeta/... (n)»). Se
+    empieza por todos juntos y se abre el grupo con mas ficheros mientras quepan las lineas. (lineas, ficheros que no
+    caben: solo si ni siquiera caben las partes de la primera carpeta)"""
+    files = sorted(set(files))
+    if not files:
+        return [], 0
+    groups = [files]
+    while True:
+        best = None
+        for i in sorted(range(len(groups)), key=lambda j: -len(groups[j])):
+            if len(groups[i]) < 2:
+                continue
+            kids = split_group(groups[i])
+            if len(kids) > 1 and len(groups) - 1 + len(kids) <= limit:
+                best = (i, kids)
+                break
+        if best is None:
+            break
+        groups[best[0]:best[0] + 1] = best[1]
+    # (si ni las partes de la primera caben, las primeras partes y cuantos ficheros quedan)
+    if len(groups) == 1 and len(files) > 1:
+        groups = split_group(files)
+    shown, rest = groups[:limit], sum(len(g) for g in groups[limit:])
+
+    def text(g):
+        return g[0] if len(g) == 1 else "%s/... (%s)" % (common_dir(g) or ".", num(len(g)))
+    return sorted(text(g) for g in shown), rest
+
+
+def outside_git(files, git_files):
+    """De esos ficheros, los que git deja fuera (los que no estan en git_files), en el mismo orden."""
+    inside = set(git_files)
+    return [f for f in files if f not in inside]
+
+
+def write_list(what, title, parts):
+    """<informe>-<what>.txt con los ficheros de parts ([(nombre o None, ficheros)]: con nombre, cada parte con su
+    titulo); su ruta, o None en simulacion, sin informe o si no hay ninguno."""
+    total = sum(len(fs) for _n, fs in parts)
+    if not report or simulate or not total:
+        return None
     path = "%s-%s.txt" % (report, what)
     try:
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         with open(path, "w", encoding="utf-8", errors="replace") as f:
-            f.write("%s: %s\nProyecto: %s\n\n" % (title, plural(counts[group]), target))
-            for _rel, _n, _folder, files in lists[group]:
+            f.write("%s: %s\nProyecto: %s\n" % (title, plural(total), target))
+            for name, files in parts:
+                f.write("\n" if name is None else "\n%s: %s\n" % (name, plural(len(files))))
                 for rel in files:
                     f.write(rel + "\n")
-        print("  La lista entera, fichero a fichero: %s" % path)
+        return path
     except OSError as exc:
-        print("  No se ha podido guardar la lista entera en %s: %s" % (path, exc))
+        print("    No se ha podido guardar la lista en %s: %s" % (path, exc))
+        return None
 
 
-def show_rest(title, group, mark, what, git_files):
-    """Lo que esta en la carpeta y no viene en el codigo (se deja o se quita), con una linea en blanco delante: con
-    git, los LIST_FIRST primeros de los que le importan a git (los que no ves venir: lo demas suele ser cache o
-    node_modules), y sus listas enteras a un fichero; sin git, como show_list."""
-    if git_files is None:
-        show_list(title, group, mark, what)
+def make_lists(what, title, parts, git_parts, want=("todo", "git", "fuera")):
+    """Las listas enteras de un apartado, una por columna del recuadro: todo, en git y fuera de git (sin git, solo
+    todo), las de want. {columna: (titulo, cuantos, ruta o None)}"""
+    cols = [("todo", "Todos", what, title, parts)]
+    if git_parts is not None:
+        cols += [("git", "En git", what + "-git", title + " (en git)", git_parts),
+                 ("fuera", "Fuera de git", what + "-fuera-git", title + " (fuera de git)",
+                  [(n, outside_git(fs, gfs)) for (n, fs), (_g, gfs) in zip(parts, git_parts)])]
+    if git_parts is None:
+        want = ("todo",)
+    return {key: (label, sum(len(fs) for _n, fs in ps), write_list(name, head, ps)) for key, label, name, head, ps in cols
+            if key in want}
+
+
+def list_path(made, key):
+    return (made or {}).get(key, (None, 0, None))[2]
+
+
+def print_paths(made):
+    """En la terminal, la ruta de cada lista en su linea (en la ventana va en su numero)."""
+    if LINKS:
         return
-    items = lists[group]
-    if not items:
+    for key in ("todo", "git", "fuera"):
+        label, n, path = (made or {}).get(key, (None, 0, None))
+        if path:
+            print("    %s (%s): %s" % (label, num(n), path))
+
+
+def count_line(title, total, git_n, made, slug):
+    """«titulo · N ficheros: X en git, Y fuera de git» y, en la ventana, detras, el nombre de cada una de sus listas
+    como enlace (nuevos-ignorados, se_quedan-git...): un numero de una cifra costaba pulsarlo."""
+    names = {"todo": slug, "git": slug + "-git", "fuera": slug + "-ignorados"}
+    links = "".join("   " + linked(names[k], list_path(made, k)) for k in ("todo", "git", "fuera")
+                    if LINKS and list_path(made, k))
+    if git_n is None:
+        print("  %s · %s%s" % (title, plural(total), links))
+    else:
+        print("  %s · %s: %s en git, %s fuera de git%s" % (title, plural(total), num(git_n), num(total - git_n), links))
+
+
+def show_item(title, mark, files, git_files, made, slug, sides=("fuera",)):
+    """Un apartado del recuadro, debajo de el: cuantos (todos, en git y fuera de git) con sus listas, y de cada lado
+    de sides (fuera de git, en git; sin git, de todos) hasta LIST_FIRST lineas de sus ficheros, con los que comparten
+    carpeta juntos. Sin ninguno, nada."""
+    if not files:
         return
     print()
-    print("%s: %s, %s en git" % (title, plural(counts[group]), num(len(git_files)))
-          + (" (los %d primeros)" % LIST_FIRST if len(git_files) > LIST_FIRST else ""))
-    for rel in git_files[:LIST_FIRST]:
-        print("  %s %s" % (mark, rel))
-    if len(git_files) > LIST_FIRST:
-        print("  ... y %s más en git" % num(len(git_files) - LIST_FIRST))
-    if not report or simulate:
-        return
-    for name, files, label in ((what + "-git", git_files, "Solo los de git"), (what, None, "Todos")):
-        if name == what + "-git" and not files:
-            continue
-        path = "%s-%s.txt" % (report, name)
-        try:
-            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-            with open(path, "w", encoding="utf-8", errors="replace") as f:
-                f.write("%s%s: %s\nProyecto: %s\n\n" % (title, " (solo los de git)" if files is not None else "",
-                                                         plural(len(files) if files is not None else counts[group]), target))
-                for rel in files if files is not None else [r for _rel, _n, _f, fs in items for r in fs]:
-                    f.write(rel + "\n")
-            print("  %s: %s" % (label, path))
-        except OSError as exc:
-            print("  No se ha podido guardar la lista en %s: %s" % (path, exc))
+    count_line(title, len(files), None if git_files is None else len(git_files), made, slug)
+    if mark:
+        if git_files is None:
+            blocks = [("", files)]
+        else:
+            blocks = [("En git", git_files) if side == "git" else ("Fuera de git", outside_git(files, git_files))
+                      for side in sides]
+        for label, pick in blocks:
+            if not pick:
+                continue
+            lines, rest = group_entries(pick, LIST_FIRST)
+            if label:
+                print("    %s:" % label)
+            for line in lines:
+                print("      %s %s" % (mark, line))
+            if rest:
+                print("      ... y %s más" % plural(rest))
+    print_paths(made)
 
 
-def show_first(title, group, mark, what):
-    """Los LIST_FIRST primeros de un grupo (nuevos, modificados), con una linea en blanco delante; si hay mas,
-    cuantos faltan y la lista entera a un fichero."""
-    items = lists[group]
-    if not items:
-        return
+def all_lists(git, groups):
+    """Las listas enteras de cada numero del recuadro, antes de escribirlo (cada numero lleva la suya)."""
+    sim = simulate
+    gl = (lambda k: git[k]) if git is not None else (lambda k: None)
+
+    # (solo las que sirven: de lo que viene, la de fuera de git (lo de git ya lo enseña git); de lo que no viene, en git
+    # y fuera de git; de los iguales y de nuevos y modificados juntos, ninguna. Sin git no se puede separar: la de todos)
+    def one(key, what, title, want):
+        if not groups[key]:
+            return {}
+        return make_lists(what, title, [(None, groups[key])], None if gl(key) is None else [(None, gl(key))], want)
+    made = {"new": one("new", "nuevos", "Nuevos: " + ("se copiarían" if sim else "se copian"), ("fuera",)),
+            "changed": one("changed", "modificados", "Modificados: " + ("se sustituirían" if sim else "se sustituyen"),
+                           ("fuera",)),
+            "same": {},
+            "only": one("only", "no-vienen-se-quitan" if mode == "sobrescribir" else "no-vienen-se-dejan",
+                        (("Se quitarían" if sim else "Se quitan") + " (sobrescribir)") if mode == "sobrescribir"
+                        else "Se dejan como están (fusionar)", ("git", "fuera"))}
+    return made
+
+
+def show_report(git, groups, made):
+    """Debajo del recuadro, lo de cada apartado, con sus mismos titulos: de lo que viene, los primeros que estan
+    fuera de git (lo de git ya lo dice git); de lo que no viene, los primeros que estan en git (los que no ves
+    venir). Cada numero, con su lista entera."""
+    sim = simulate
+    gl = (lambda k: git[k]) if git is not None else (lambda k: None)
     print()
-    print("%s: %s" % (title, plural(counts[group])) + (" (los %d primeros)" % LIST_FIRST if len(items) > LIST_FIRST else ""))
-    for rel, _n, _folder, _files in items[:LIST_FIRST]:
-        print("  %s %s" % (mark, rel))
-    if len(items) > LIST_FIRST:
-        print("  ... y %s más" % num(len(items) - LIST_FIRST))
-        save_full(title, group, what)
+    print("VIENEN EN EL CÓDIGO")
+    show_item("Nuevos: " + ("se copiarían" if sim else "se copian"), "+", groups["new"], gl("new"), made["new"], "nuevos")
+    show_item("Modificados: " + ("se sustituirían" if sim else "se sustituyen"), "~", groups["changed"], gl("changed"),
+              made["changed"], "modificados")
+    # (1.60.17) ni los iguales (no se tocan) ni nuevos y modificados juntos: ya estan en el recuadro y arriba
+    print()
+    print("SOLO EN TU CARPETA (no vienen)")
+    # (de lo que no viene, los de git y los ignorados, cada uno con sus primeros)
+    if mode == "sobrescribir":
+        show_item(("Se quitarían" if sim else "Se quitan") + " (sobrescribir)", "-", groups["only"], gl("only"),
+                  made["only"], "se_quitan", sides=("git", "fuera"))
+    else:
+        show_item("Se dejan como están (fusionar)", "·", groups["only"], gl("only"), made["only"], "se_quedan",
+                  sides=("git", "fuera"))
+    if not groups["only"]:
+        print("  Nada: todo lo de tu carpeta viene en el código")
+
+
+def git_run(args, data=None):
+    """Una orden de git en el proyecto, que solo lee; su salida (separada por NUL) o None si no ha podido."""
+    cmd = ["git", "-C", target, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "safe.directory=*"] + args
+    try:
+        res = subprocess.run(cmd, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=300, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # (check-ignore: 0, alguna ignorada; 1, ninguna. Las demas: 0)
+    if res.returncode not in ((0, 1) if args[0] == "check-ignore" else (0,)):
+        return None
+    return set(res.stdout.decode("utf-8", "surrogateescape").split("\0")) - {""}
+
+
+# (1.60.20) Lo de git, mirado ANTES de copiar nada: con las reglas del .gitignore del proyecto tal como estaban. Si el
+# codigo de produccion trae su propio .gitignore (u otro en una carpeta), al copiarlo cambiaba las reglas, y despues
+# lo de wp-content/cache/* contaba como «en git» aunque el .gitignore del repositorio lo deja fuera.
+# (lo que hay en el repositorio, lo ignorado que hay en la carpeta, sus carpetas ignoradas, lo que se ha preguntado y
+# lo que de eso esta ignorado); None si no se ha podido mirar
+git_before = None
+
+
+def git_snapshot(news):
+    """Antes de copiar: lo que hay en el repositorio y lo ignorado que hay en la carpeta (con las carpetas ignoradas
+    enteras), de una sola vez (belloterra, 53.000 ficheros: 0,1 s; ruta a ruta con check-ignore, 27 s); y, de lo
+    que trae el codigo (news) y aun no esta en la carpeta, con check-ignore, que mira las reglas aunque no esten."""
+    global git_before
+    if not os.path.exists(os.path.join(target, ".git")):
+        return
+    tracked = git_run(["ls-files", "-z"])
+    marked = git_run(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])
+    if tracked is None or marked is None:
+        return
+    dirs = tuple(m for m in marked if m.endswith("/"))
+    ask = [p for p in news if p not in tracked and p not in marked and not p.startswith(dirs)
+           and not os.path.lexists(os.path.join(target, p))]
+    more = set()
+    if ask:
+        more = git_run(["check-ignore", "--stdin", "-z"], "\0".join(ask).encode("utf-8", "surrogateescape"))
+        if more is None:
+            return
+    git_before = (tracked, marked, dirs, set(ask), more)
 
 
 def git_ignored(paths):
     """De esas rutas del proyecto, las que git no tiene en cuenta (su .gitignore: caches, node_modules, vendor...),
-    con git check-ignore, que solo lee. Las que ya estan en el repositorio cuentan aunque casen con el .gitignore.
-    None si el proyecto no es un repositorio de git o git no responde: entonces no se separa."""
+    con lo que se miro antes de copiar (git_snapshot). Las que ya estan en el repositorio cuentan aunque casen con el
+    .gitignore. Las que no se miraron entonces (ni estaban ni venian: no deberia haber), con check-ignore ahora.
+    None si el proyecto no es un repositorio de git o git no respondio: entonces no se separa."""
     if not paths:
         return set()
-    cmd = ["git", "-C", target, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "safe.directory=*",
-           "check-ignore", "--stdin", "-z"]
-    try:
-        res = subprocess.run(cmd, input="\0".join(paths).encode("utf-8", "surrogateescape"), stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, timeout=300, check=False)
-    except (OSError, subprocess.SubprocessError):
+    if git_before is None:
         return None
-    # (0: alguna ignorada; 1: ninguna; otro: no ha podido)
-    if res.returncode not in (0, 1):
-        return None
-    return set(res.stdout.decode("utf-8", "surrogateescape").split("\0")) - {""}
+    tracked, marked, dirs, asked, more = git_before
+    ignored, late = set(), []
+    for p in paths:
+        if p in tracked:
+            continue
+        if p in marked or p.startswith(dirs) or p in more:
+            ignored.add(p)
+        elif p not in asked and not os.path.lexists(os.path.join(target, p)):
+            late.append(p)
+    if late:
+        got = git_run(["check-ignore", "--stdin", "-z"], "\0".join(late).encode("utf-8", "surrogateescape"))
+        if got is None:
+            return None
+        ignored |= got
+    return ignored
 
 
 def group_files(group):
@@ -724,71 +1299,59 @@ def git_counts():
     return {k: [f for f in fs if f not in ignored] for k, fs in groups.items()}, groups
 
 
-def save_changed(groups, git):
-    """Los ficheros cambiados (nuevos y modificados), todos y, en otro fichero, solo los que le importan a git, en
-    <informe>-cambiados(-git).txt: la ruta sale en el registro y en la ventana se puede pulsar."""
-    if not report or simulate or not (groups["new"] or groups["changed"]):
-        return
-    out = [("cambiados", "Ficheros cambiados (nuevos y modificados)", groups)]
-    if git is not None:
-        out.append(("cambiados-git", "Ficheros cambiados que le importan a git (sin lo de su .gitignore)", git))
-    for what, title, g in out:
-        path = "%s-%s.txt" % (report, what)
-        try:
-            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-            with open(path, "w", encoding="utf-8", errors="replace") as f:
-                f.write("%s\nProyecto: %s\n" % (title, target))
-                for key, name in (("new", "Nuevos"), ("changed", "Modificados")):
-                    f.write("\n%s: %s\n" % (name, plural(len(g[key]))))
-                    for rel in g[key]:
-                        f.write(rel + "\n")
-            print("%s: %s" % ("Todos los cambiados" if what == "cambiados" else "Solo los de git", path))
-        except OSError as exc:
-            print("No se ha podido guardar la lista en %s: %s" % (path, exc))
-
-
-def summary(git=None):
+def summary(git=None, made=None):
     """El recuadro con las cuentas, para el registro de la tarea (que va en letra de ancho fijo). Dos partes que no
     se mezclan: lo que viene en el codigo (y que se hace con ello) y lo que solo esta en la carpeta del proyecto
-    (no viene: al fusionar se deja; al sobrescribir se quita)."""
+    (no viene: al fusionar se deja; al sobrescribir se quita). Con git, tres columnas: todo, lo que le importa a git
+    y lo que deja fuera su .gitignore."""
     sim = simulate
     came = counts["new"] + counts["changed"] + counts["same"]
     only = counts["gone"] if mode == "sobrescribir" else counts["kept"]
-    # (la segunda columna: lo mismo, solo lo que le importa a git; sin git, una sola)
     g = {k: len(v) for k, v in git.items()} if git is not None else None
     gcol = (lambda k: g[k]) if g is not None else (lambda k: None)
-    rows = [("VIENEN EN EL CÓDIGO", came, None if g is None else g["new"] + g["changed"] + g["same"]),
-            ("  Nuevos: " + ("se copiarían" if sim else "se copian"), counts["new"], gcol("new")),
-            ("  Modificados: " + ("se sustituirían" if sim else "se sustituyen"), counts["changed"], gcol("changed")),
-            ("  Iguales: no se tocan", counts["same"], gcol("same")),
+    made = made or {}
+    # (cada fila, con las listas de sus numeros. Los titulos de cada parte, sin numeros (los de SOLO EN TU CARPETA
+    # serian los mismos que los de su fila); los iguales, fuera: no se tocan)
+    _ = came
+    rows = [("VIENEN EN EL CÓDIGO", None, None, None),
+            ("  Nuevos: " + ("se copiarían" if sim else "se copian"), counts["new"], gcol("new"), made.get("new")),
+            ("  Modificados: " + ("se sustituirían" if sim else "se sustituyen"), counts["changed"], gcol("changed"),
+             made.get("changed")),
             None,
-            ("SOLO EN TU CARPETA (no vienen)", only, gcol("only")),
+            ("SOLO EN TU CARPETA (no vienen)", None, None, None),
             ((("  Se quitarían" if sim else "  Se quitan") + " (sobrescribir)") if mode == "sobrescribir"
-             else "  Se dejan como están (fusionar)", only, gcol("only"))]
-    title = "Código de producción" + (" (simulación)" if sim else "")
-    c1 = max(len("Todo"), max(len(num(r[1])) for r in rows if r))
-    c2 = max(len("En git"), max(len(num(r[2])) for r in rows if r and r[2] is not None)) if g is not None else 0
-    label_w = max(len(r[0]) for r in rows if r)
-    width = max(len(title), label_w + 2 + c1 + (3 + c2 if g is not None else 0))
+             else "  Se dejan como están (fusionar)", only, gcol("only"), made.get("only"))]
+    heads = ["Todo"] + (["En git", "Fuera de git"] if g is not None else [])
 
-    def cells(a, b):
-        text = a.rjust(c1) + ("   " + b.rjust(c2) if g is not None else "")
-        return text
+    def values(r):
+        if r[1] is None:
+            return [""] * len(heads)
+        return [num(r[1])] + ([num(r[2]), num(r[1] - r[2])] if g is not None else [])
+
+    def links(r):
+        return [list_path(r[3], k) for k in ("todo", "git", "fuera")[:len(heads)]]
+    widths = [max(len(h), max(len(values(r)[i]) for r in rows if r)) for i, h in enumerate(heads)]
+    title = "Código de producción" + (" (simulación)" if sim else "")
+    label_w = max(len(r[0]) for r in rows if r)
+
+    def cells(vs, ps=None):
+        # (la ruta de cada lista, detras de su numero ya alineado: en la ventana no se ve y no descuadra)
+        return "   ".join(linked(v.rjust(w), p) for v, w, p in zip(vs, widths, ps or [None] * len(vs)))
+    width = max(len(title) + 2 + len(cells(heads)), label_w + 2 + len(cells(heads)))
     line = "\u2500" * (width + 2)
     print("\u250c" + line + "\u2510")
-    head = cells("Todo", "En git") if g is not None else ""
+    head = cells(heads)
     print("\u2502 " + title + " " * (width - len(title) - len(head)) + head + " \u2502")
     print("\u251c" + line + "\u2524")
     for r in rows:
         if r is None:
             print("\u251c" + line + "\u2524")
             continue
-        t, n, gn = r
-        c = cells(num(n), num(gn) if gn is not None else "")
-        print("\u2502 " + t + " " * (width - len(t) - len(c)) + c + " \u2502")
+        c = cells(values(r))
+        print("\u2502 " + r[0] + " " * (width - len(r[0]) - len(c)) + cells(values(r), links(r)) + " \u2502")
     print("\u2514" + line + "\u2518")
     if g is not None:
-        print("En git: sin lo que el .gitignore del proyecto deja fuera (cachés, node_modules, vendor...)")
+        print("En git: lo que le importa a git. Fuera de git: lo que su .gitignore deja fuera (cachés, node_modules, vendor...)")
     else:
         print("El proyecto no es un repositorio de git: no se separa lo que le importa a git")
 
@@ -796,6 +1359,30 @@ def summary(git=None):
 def main():
     real_target = os.path.realpath(target)
     work = None
+    if not os.path.isdir(source) and zipfile.is_zipfile(source):
+        print("Abriendo %s..." % os.path.basename(source))
+        try:
+            with zipfile.ZipFile(source) as z:
+                tree = zip_tree(z)
+                kids = zip_children(tree)
+                print("Abierto: %s y %s carpetas (%s sin comprimir)"
+                      % (plural(counts["packed"]), num(counts["packed_dirs"]), size_text(counts["packed_bytes"])))
+                prefix = zip_inner(tree, kids)
+                if not kids.get(prefix):
+                    fail("No trae ningun fichero: no se ha tocado nada")
+                # (lo de git, antes de copiar: con el .gitignore del proyecto, no con el que traiga el codigo)
+                git_snapshot([rel[len(prefix) + 1:] if prefix else rel for rel, m in tree.items()
+                              if m is not None and (not prefix or rel.startswith(prefix + "/"))])
+                print("Comparando con %s..." % target)
+                sync_zip(z, tree, kids, prefix, target, "")
+        except (OSError, zipfile.BadZipFile, EOFError) as exc:
+            fail("No se ha podido abrir %s: %s" % (os.path.basename(source), exc))
+        if mode == "sobrescribir":
+            remove_rest(target, "")
+        else:
+            count_rest(target, "")
+        finish()
+        return
     if os.path.isdir(source):
         root = os.path.realpath(source)
         if root == real_target or (root + os.sep).startswith(real_target + os.sep) \
@@ -824,6 +1411,8 @@ def main():
         root = inner_root(root)
         if not any(True for _ in entries(root)):
             fail("No trae ningun fichero: no se ha tocado nada")
+        # (lo de git, antes de copiar: con el .gitignore del proyecto, no con el que traiga el codigo)
+        git_snapshot(source_files(root))
         print("Comparando con %s..." % target)
         sync(root, target, "")
         if mode == "sobrescribir":
@@ -833,24 +1422,20 @@ def main():
     finally:
         if work:
             shutil.rmtree(work, ignore_errors=True)
+    finish()
+
+
+def finish():
+    """Despues de copiar: el recuadro, lo de cada apartado y lo que no se ha podido hacer."""
     if simulate:
         print("[simulacion] no se cambia nada: esto es lo que se haría")
-    # (lo que le importa a git, antes de las listas: lo que no viene se enseña por ahí)
+    # (primero el recuadro y, debajo, lo de cada apartado, con sus primeros y sus listas)
     git, groups = git_counts()
-    # (nuevos y modificados, cada uno con sus primeros; lo que no viene, los primeros de git o, sin git, entero o por
-    # carpetas)
-    show_first("Nuevos, " + ("se copiarían" if simulate else "se copian"), "new", "+", "nuevos")
-    show_first("Modificados, " + ("se sustituirían" if simulate else "se sustituyen"), "changed", "~", "modificados")
-    # (las dos son lo mismo: lo que esta en la carpeta y no viene en el codigo; cambia lo que se hace con ello)
-    rest = git["only"] if git is not None else None
-    if mode == "sobrescribir":
-        show_rest("Solo en tu carpeta (no vienen en el código), " + ("se quitarían" if simulate else "se quitan"),
-                  "gone", "-", "no-vienen-se-quitan", rest)
-    else:
-        show_rest("Solo en tu carpeta (no vienen en el código), se dejan como están", "kept", "·", "no-vienen-se-dejan", rest)
+    made = all_lists(git, groups)
     print()
-    summary(git)
-    save_changed(groups, git)
+    summary(git, made)
+    show_report(git, groups, made)
+    print()
     if counts["skipped"]:
         print("%d no se han copiado (enlaces, dispositivos o rutas fuera de la carpeta)" % counts["skipped"])
     if backup and os.path.isdir(backup):
@@ -992,7 +1577,7 @@ function project_update() {
             copies_in "proyectos/$folder" > /dev/null || return 1
         fi
         if ! python3 -I -c "$PROJECT_CODE_PY" "$dir" "$source" "$mode" "$copies" "$LOG_DIR/temporal" "$DRY" \
-                "$LOG_DIR/listas/$folder-$stamp"; then
+                "$LISTS_DIR/$folder-$stamp"; then
             echo "No se ha cargado la BBDD: revisa lo anterior."
             return 1
         fi

@@ -42,7 +42,7 @@ fi
 
 # --- copias-ficheros [si|no] ---
 # 1.57.51: ~/nexum-backups por carpetas; lo suelto de antes se ordena al arrancar, sin borrar ni sobrescribir
-extract "$SRC" copies_sort copies_in copies_dir_of || exit 1
+extract "$SRC" copies_sort copies_in copies_dir_of lists_migrate || exit 1
 eval "$(sed -n "/^COPIES_SORT_PY='/,/^'\$/p" "$SRC")"
 H=$W/orden; mkdir -p "$H/nexum-backups/dob-tienda-antes-de-actualizar-20261101-101010" "$H/nexum-backups/XAMPP-oficial-20261001-090000"
 for n in hosts-20261101-101010 httpd-vhosts.conf-20261101-101010 lampp-8.4-wp_x-20261101-101010.sql.gz \
@@ -51,12 +51,19 @@ for n in hosts-20261101-101010 httpd-vhosts.conf-20261101-101010 lampp-8.4-wp_x-
     "wp-config.php-mi web 8.4-20261101-101010" parameters.php-dob-tienda-20261101-101010 dob-tienda-registro-20261101-101010-nuevos.txt \
     raro.txt; do echo x > "$H/nexum-backups/$n"; done
 echo ya > "$H/nexum-backups/hosts-20261102-101010"; mkdir -p "$H/nexum-backups/sistema/hosts"; echo otro > "$H/nexum-backups/sistema/hosts/hosts-20261102-101010"
-HOME=$H COPIES_DIR=$H/nexum-backups LOG_DIR=$H/.nexum copies_sort
+HOME=$H COPIES_DIR=$H/nexum-backups LOG_DIR=$H/.nexum LISTS_DIR=$H/nexum-listas copies_sort
 B=$H/nexum-backups
 check "copias por carpetas: cada clase a la suya" '[ -f "$B/sistema/hosts/hosts-20261101-101010" ] && [ -f "$B/sistema/vhosts/httpd-vhosts.conf-20261101-101010" ] && [ -f "$B/bbdd/lampp-8.4/wp_x-20261101-101010.sql.gz" ] && [ -f "$B/bbdd/lampp-8.4/wp_x-antes-de-cargar-20261101-101010.sql.gz" ] && [ -f "$B/bbdd/lampp-8.2.4/mysql-sistema-20261101-101010.sql.gz" ] && [ -f "$B/bbdd/lampp-7.4/todas-las-bases-20261101-101010.tar.gz" ] && [ -f "$B/sistema/lampp-8.4/httpd.conf-20261101-101010" ] && [ -f "$B/bbdd/docker/docker-blog-wp_b-20261101-101010.sql.gz" ]'
 check "copias por carpetas: lo de cada proyecto (con espacios en el nombre), en proyectos/<carpeta>" '[ -f "$B/proyectos/mi web 8.4/wp-config.php-20261101-101010" ] && [ -f "$B/proyectos/dob-tienda/parameters.php-20261101-101010" ] && [ -d "$B/proyectos/dob-tienda/antes-de-actualizar-20261101-101010" ] && [ -d "$B/xampp-oficial/XAMPP-oficial-20261001-090000" ]'
-check "copias por carpetas: las listas no son copias (a ~/.nexum/listas); lo que no se reconoce o ya esta, se queda" '[ -f "$H/.nexum/listas/dob-tienda-20261101-101010-nuevos.txt" ] && [ -f "$B/raro.txt" ] && [ "$(cat "$B/hosts-20261102-101010")" = ya ] && [ "$(cat "$B/sistema/hosts/hosts-20261102-101010")" = otro ]'
-check "copias por carpetas: solo tuyas, y no se repite si no cambia nada" '[ "$(command stat -c %a "$B/bbdd")" = 700 ] && [ -f "$H/.nexum/copias-ordenadas" ] && echo x > "$B/hosts-20261103-101010" && touch -d "2000-01-01" "$B" && HOME=$H COPIES_DIR=$B LOG_DIR=$H/.nexum copies_sort && [ -f "$B/hosts-20261103-101010" ]'
+check "copias por carpetas: las listas no son copias (a ~/nexum-listas); lo que no se reconoce o ya esta, se queda" '[ -f "$H/nexum-listas/dob-tienda-20261101-101010-nuevos.txt" ] && [ -f "$B/raro.txt" ] && [ "$(cat "$B/hosts-20261102-101010")" = ya ] && [ "$(cat "$B/sistema/hosts/hosts-20261102-101010")" = otro ]'
+check "copias por carpetas: solo tuyas, y no se repite si no cambia nada" '[ "$(command stat -c %a "$B/bbdd")" = 700 ] && [ -f "$H/.nexum/copias-ordenadas" ] && echo x > "$B/hosts-20261103-101010" && touch -d "2000-01-01" "$B" && HOME=$H COPIES_DIR=$B LOG_DIR=$H/.nexum LISTS_DIR=$H/nexum-listas copies_sort && [ -f "$B/hosts-20261103-101010" ]'
+# (1.60.20) Las listas, de ~/.nexum/listas (escondida) a ~/nexum-listas (a la vista): las que ya estén allí no se pisan
+M=$W/mudanza; mkdir -p "$M/.nexum/listas" "$M/nexum-listas"
+echo vieja > "$M/.nexum/listas/p-1-nuevos.txt"; echo otra > "$M/.nexum/listas/p-2-nuevos.txt"; echo ya > "$M/nexum-listas/p-2-nuevos.txt"
+HOME=$M LOG_DIR=$M/.nexum LISTS_DIR=$M/nexum-listas lists_migrate
+check "listas: de ~/.nexum/listas a ~/nexum-listas, sin pisar las que ya estén (1.60.20)" '[ "$(cat "$M/nexum-listas/p-1-nuevos.txt")" = vieja ] && [ "$(cat "$M/nexum-listas/p-2-nuevos.txt")" = ya ] && [ ! -e "$M/.nexum/listas/p-1-nuevos.txt" ] && [ -e "$M/.nexum/listas/p-2-nuevos.txt" ]'
+rm -f "$M/.nexum/listas/p-2-nuevos.txt"; HOME=$M LOG_DIR=$M/.nexum LISTS_DIR=$M/nexum-listas lists_migrate
+check "listas: la carpeta vieja, vacía, se quita" '[ ! -e "$M/.nexum/listas" ]'
 o=$(DRY=1 copies_in bbdd/lampp-8.4 "$W/nada")
 check "copies_in en simulacion: dice la carpeta y no la crea" '[ "$o" = "$W/nada/bbdd/lampp-8.4" ] && [ ! -e "$W/nada" ]'
 LOG_DIR=$W/log COPIES_FILES_FLAG=$W/log/copias-ficheros DRY=0

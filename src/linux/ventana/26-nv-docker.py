@@ -417,10 +417,18 @@ class NvDocker:
         btns["log"] = lg
         if kind in ("wp", "ps"):
             btns["imagenes"] = self.nv_images_button({"name": p["folder"], "kind": kind})
+        # (los que se añaden en Personalizar los botones: su carpeta y limpiar su caché; exportar, solo el cargado)
+        btns["carpeta"] = nv_button(icon("nexum-carpeta-symbolic", 18), "Abrir carpeta", "Abrir la carpeta del proyecto",
+                                    lambda *_: self.open_uri(GLib.filename_to_uri(folder)), "nv-proyecto-btn")
+        btns["carpeta"].set_sensitive(os.path.isdir(folder))
+        btns["limpiar"] = nv_button(icon("nexum-limpiar-symbolic", 18), "Limpiar caché",
+                                    "Limpiar caché: la caché, los registros y los restos de actualizaciones del proyecto",
+                                    lambda *_: self.nv_clean_project({"name": p["folder"], "kind": kind}), "nv-proyecto-btn")
+        busy_guard(btns["limpiar"], self.busy).set_sensitive(os.path.isdir(folder))
         # (en varias líneas si no caben, como en el del proyecto cargado)
         flow = nv_button_flow()
         acts.pack_start(flow, True, True, 0)
-        self.nv_place_buttons(flow, btns)
+        self.nv_place_buttons(flow, btns, visor="docker")
         if web:
             vb = nv_button("list-add-symbolic", "Versiones de PHP…", "Gestionar sus versiones de PHP",
                            lambda *_: self.nv_docker_versions(p), "nv-proyecto-btn")
@@ -428,7 +436,7 @@ class NvDocker:
             vb = nv_button("go-up-symbolic", "Pasar al Apache de Docker", "Varias versiones de PHP a la vez",
                            lambda *_: self.nv_docker_pass(p), "nv-proyecto-btn")
         busy_guard(vb, self.busy).set_sensitive(True)
-        conf = buttons_conf()
+        conf = buttons_conf("docker")
         self.nv_restyle(vb, conf, ("icono", "list-add-symbolic" if web else "go-up-symbolic"),
                         "Versiones de PHP" if web else "Pasar")
         nv_flow_add(flow, vb)
@@ -442,6 +450,12 @@ class NvDocker:
         busy_guard(power, self.busy).set_sensitive(True)
         self.nv_restyle(power, conf, ("icono", "media-playback-stop-symbolic" if up else "media-playback-start-symbolic"),
                         "Parar" if up else "Arrancar")
+        # (⋮, el último, como en el del proyecto cargado: para elegir los botones de este visor)
+        more = self.nv_menu_button(None, "view-more-symbolic",
+                                   [("Personalizar los botones…", lambda: self.nv_buttons_dialog("docker"))])
+        more.set_valign(Gtk.Align.CENTER)
+        self.nv_restyle(more, conf, ("icono", "view-more-symbolic"), "Más")
+        acts.pack_end(more, False, False, 0)
         acts.pack_end(power, False, False, 0)
         card.pack_start(acts, False, False, 0)
         return card

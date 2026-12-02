@@ -5,6 +5,8 @@
 # TASKS_KEEP últimas (en la demostración, las de su carpeta de ejemplo)
 TASKS_DIR = os.path.join(DEMO, "tareas") if DEMO else os.path.join(LOG_DIR, "tareas")
 TASKS_KEEP = 200
+# (Sistema, Registro de tareas, que tiene su apartado: se ven tantas filas; las demás, desplazando la lista)
+TASKS_VISIBLE = 10
 TASK_LOG_RX = re.compile(r"\d{8}-\d{6}-\d+\.txt")
 # (el registro de una tarea muy larga, como mucho esto: se guarda el final)
 TASK_LOG_MAX = 8 * 1024 * 1024
@@ -26,9 +28,16 @@ HIDDEN = "••••••"
 # Contraseña recordada (SUDO_KEEP): solo en la memoria de la ventana (nadie con tu usuario puede leerla:
 # PR_SET_DUMPABLE = 0), nunca en un fichero. Se usa sola únicamente cuando la pide el sudo de verdad de una tarea
 # (las mismas comprobaciones que al escribirla: sudo_asking y el eco apagado). Se olvida al pasar el plazo sin
-# usarla (cada uso lo renueva), si deja de valer, al bloquear la pantalla, al cerrar la ventana o con «Olvidarla»
+# usarla (cada uso lo renueva), si deja de valer, al salir del programa o con «Olvidarla»; con un plazo, también al
+# bloquear la pantalla. «Mientras el programa esté abierto»: aunque se bloquee la pantalla o la ventana esté en la
+# bandeja, hasta salir del programa
 SUDO_LOCK_SIGNALS = ("org.gnome.ScreenSaver", "org.freedesktop.ScreenSaver", "org.cinnamon.ScreenSaver",
                      "org.mate.ScreenSaver")
+
+
+# Lo que dice sudo cuando la contraseña no vale (en inglés y en español)
+SUDO_FAILED_RE = re.compile(r"(?im)^\s*(sorry, try again|lo siento, (pruebe|inténtelo|intente)[^\n]*otra vez|"
+                            r"sudo: \d+ incorrect password|sudo: \d+ intentos? de contraseña incorrectos?)")
 
 
 def sudo_kept(app):
@@ -83,7 +92,9 @@ def sudo_watch_lock(app):
             locked = bool(params.unpack()[0])
         except (TypeError, IndexError, ValueError):
             locked = False
-        if locked:
+        # (con plazo, se olvida; «mientras el programa esté abierto», no: lo pidió así el usuario. GNOME manda esta
+        # señal también al apagar la pantalla por inactividad, y la pedía a cada rato)
+        if locked and getattr(app, "sudo_until", 0):
             sudo_forget(app)
     for iface in SUDO_LOCK_SIGNALS:
         app.sudo_lock_subs.append(bus.signal_subscribe(None, iface, "ActiveChanged", None, None,
@@ -95,7 +106,7 @@ def sudo_keep_note():
     minutes = look_conf()["clave"]
     if minutes == 0 or SIMULATE:
         return ""
-    when = "mientras la ventana esté abierta" if minutes < 0 else \
+    when = "mientras el programa esté abierto" if minutes < 0 else \
         "%s sin usarla" % ("1 hora" if minutes == 60 else "%d minutos" % minutes)
     return "Nexum la recordará %s para no pedírtela en cada tarea (Ajustes → General)." % when
 
@@ -219,7 +230,8 @@ class Task:
     def build(self, title):
         dlg = Gtk.Dialog(title=title, transient_for=self.app.win, modal=True,
                          use_header_bar=True)
-        dlg.set_default_size(620, -1)
+        # (ancha: el registro de la tarea, con recuadros como el de Actualizar proyecto, se lee entero)
+        dlg.set_default_size(820, -1)
         dlg.get_header_bar().set_show_close_button(False)
         # (Esc o cerrarla con la tarea en marcha: sigue en segundo plano, si la ventana tiene su aviso)
         dlg.connect("delete-event", self.on_delete)
@@ -462,8 +474,9 @@ class Task:
         return bool(found)
 
     def ask_password(self):
-        retry = self.prompts > 0 and re.search(r"(?i)sorry|lo siento|incorrect|intent",
-                                               self.since_prompt)
+        # (la anterior ha fallado solo si lo dice el propio sudo: un «Intentando…» de la tarea no es un fallo y
+        # hacía olvidar la contraseña recordada y pedirla otra vez)
+        retry = self.prompts > 0 and SUDO_FAILED_RE.search(ANSI.sub("", self.since_prompt))
         self.prompts += 1
         self.since_prompt = ""
         if not self.sudo_asking():

@@ -8,7 +8,7 @@ SRC=$1 HERE=$(cd "$(dirname "$0")" && pwd)
 W=$(mktemp -d "$TMPBASE/w-repos.XXXX") || exit 1
 trap 'rm -rf "$W"' EXIT
 grep -q '^function repos_list() {' "$SRC" || { echo "  ok    (sin la pestaña Repositorios)"; exit 0; }
-extract "$SRC" github_conf github_conf_set github_token gh_token github_api github_connect github_disconnect repo_pull repo_pull_summary summary_box \
+extract "$SRC" github_conf github_conf_set github_token gh_token github_token_login github_api github_connect github_disconnect repo_pull repo_pull_summary summary_box \
     github_command repo_clones repos_list repos_rows repo_fetch || exit 1
 MAC=0
 grep -q "LVM_SWIFT" "$SRC" && MAC=1
@@ -24,9 +24,15 @@ security() { echo "ARGS $*" >> "$W/llavero.log"
                delete-generic-password) rm -f "$W/llavero" ;; esac; }
 timeout() { shift; "$@"; }
 # GitHub falso: curl con sus respuestas por direccion (y el token que le llega, por la entrada)
-curl() { local url="${@: -1}" hdr=/dev/null a prev=""
-    for a in "$@"; do [ "$prev" == -D ] && hdr=$a; prev=$a; done
+# (con -w, como el de verdad sin -f: la respuesta y, debajo, su código, también si GitHub dice que no)
+curl() { local url="${@: -1}" hdr=/dev/null a prev="" code=""
+    for a in "$@"; do [ "$prev" == -D ] && hdr=$a; [ "$prev" == -w ] && code=1; prev=$a; done
     cat > "$W/curl-entrada"; echo "ARGS $*" >> "$W/curl.log"
+    if [ -n "$code" ]; then
+        if grep -q "Bearer tok_bueno_1234567890abcdef" "$W/curl-entrada"; then printf '{"login": "yo"}\n200'
+        else printf '{"message": "Bad credentials"}\n401'; fi
+        return 0
+    fi
     grep -q "Bearer tok_bueno_1234567890abcdef" "$W/curl-entrada" || return 22
     case $url in
         */user) echo '{"login": "yo"}' ;;
@@ -56,7 +62,7 @@ check "prefijos vacios: todos" 'github_command prefijos "" > /dev/null && [ -z "
 out=$(echo "no vale" | github_connect 2>&1); rc=$?
 check "conectar: algo que no es un token, no" '[ $rc -ne 0 ] && grep -q "no parece un token" <<< "$out" && [ ! -e "$W/llavero" ]'
 out=$(echo "tok_malo_1234567890abcdefgh" | github_connect 2>&1); rc=$?
-check "conectar: un token que GitHub no acepta, no se guarda" '[ $rc -ne 0 ] && grep -q "no acepta" <<< "$out" && [ ! -e "$W/llavero" ]'
+check "conectar: un token que GitHub no acepta, no se guarda, y se dice lo que ha contestado GitHub" '[ $rc -ne 0 ] && grep -q "no acepta ese token: dice «Bad credentials»" <<< "$out" && [ ! -e "$W/llavero" ]'
 out=$(echo "tok_bueno_1234567890abcdef" | github_connect 2>&1); rc=$?
 check "conectar: con el bueno, lo dice y va al llavero" '[ $rc -eq 0 ] && grep -q "Conectado a GitHub como yo" <<< "$out" && grep -q tok_bueno "$W/llavero" && [ "$(github_conf ORIGEN)" == llavero ]'
 check "el token nunca en la linea de ordenes (ni del llavero ni de curl) ni en un fichero de Nexum" '! grep -q tok_bueno "$W/llavero.log" "$W/curl.log" && ! grep -rq tok_bueno "$W/conf"'
@@ -98,10 +104,10 @@ out=$(repo_fetch "Empresa/wordpress-uno" 2>&1); rc=$?
 check "ya clonado: lo dice (EXISTE, para preguntar) y no hace nada" '[ $rc -eq 3 ] && grep -qx "EXISTE|uno-local" <<< "$out"'
 : > "$W/git.log"
 out=$(repo_fetch "empresa/wordpress-uno" --actualizar 2>&1); rc=$?
-check "traer los cambios: git pull en su carpeta (origin https: por SSH, su rama), sin ganchos ni preguntas" '[ $rc -eq 0 ] && grep -q "no_tty git -C $HTDOCS_DIR/uno-local -c core.hooksPath=/dev/null .* pull --no-rebase --no-edit git@github.com:empresa/wordpress-uno.git master" "$W/git.log"'
+check "traer los cambios: git pull en su carpeta (origin https: por SSH, su rama), sin ganchos ni preguntas" '[ $rc -eq 0 ] && grep -q "no_tty git -C $HTDOCS_DIR/uno-local -c core.hooksPath=/dev/null .* pull --no-rebase --no-edit --no-stat git@github.com:empresa/wordpress-uno.git master" "$W/git.log"'
 : > "$W/git.log"
 repo_fetch "empresa/prestashop-dos" --actualizar > /dev/null 2>&1
-check "traer los cambios: origin ya por SSH, git pull normal" 'grep -q "pull --no-rebase --no-edit$" "$W/git.log"'
+check "traer los cambios: origin ya por SSH, git pull normal (sin la lista de cada fichero, 1.60.14)" 'grep -q "pull --no-rebase --no-edit --no-stat$" "$W/git.log"'
 PULL_RC=1; mkdir -p "$HTDOCS_DIR/dos/.git"; touch "$HTDOCS_DIR/dos/.git/MERGE_HEAD"
 out=$(repo_fetch "empresa/prestashop-dos" --actualizar 2>&1); rc=$?
 check "si choca con lo tuyo: se deshace, no se toca nada y se dice" '[ $rc -ne 0 ] && grep -q "No se ha tocado nada" <<< "$out" && grep -qx abort "$W/git.log"'
@@ -156,4 +162,5 @@ else
 fi
 # Buscar el clon de una carpeta no corta la lista a medias (sin «BrokenPipeError» de Python) (1.57.49)
 check "repo_clones no se corta con awk exit (Broken pipe)" '! grep -qE "repo_clones \| awk .*exit" "$SRC"'
+check "conectar: con el límite de peticiones de GitHub, se dice eso y cuándo se renueva (no que el token no vale) (1.60.13)" 'grep -qF "GitHub ha llegado al límite de peticiones de tu usuario (5.000 por hora, con todos sus tokens" "$SRC" && grep -qF "if [[ \"\${msg,,}\" == *\"rate limit\"* ]]; then" "$SRC"'
 exit $fail

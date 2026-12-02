@@ -27,6 +27,18 @@ NEW_CSS = """
 .nv-nav row:selected label, .nv-nav row:selected image { color: white; }
 /* Apariencia, iconos en color: los del tema, cada uno con el suyo (en la fila elegida, en blanco) */
 .nv-nav image.nv-tinte-proyectos { color: #E8A23A; }
+/* Correo y Terminal, abajo del menú lateral: como sus apartados, también al pasar el ratón (sin el borde azul de los
+   demás botones: por eso con .flat y :not(.titlebutton), que pesan más que esa regla). Terminal, marcado mientras se ve */
+button.flat.nv-lateral-boton:not(.titlebutton), button.flat.nv-lateral-boton:not(.titlebutton):hover,
+button.flat.nv-lateral-boton:not(.titlebutton):checked, button.flat.nv-lateral-boton:not(.titlebutton):checked:hover,
+button.flat.nv-lateral-boton:not(.titlebutton):active {
+    padding: 13px 14px; border-radius: 10px; margin: 2px 10px; border: none; box-shadow: none; background-image: none;
+    background-color: transparent; min-height: 0; }
+button.flat.nv-lateral-boton:not(.titlebutton):hover { background-color: alpha(@theme_fg_color, 0.06); }
+button.flat.nv-lateral-boton:not(.titlebutton):checked, button.flat.nv-lateral-boton:not(.titlebutton):checked:hover {
+    background-color: %(b)s; }
+button.nv-lateral-boton:checked label, button.nv-lateral-boton:checked image { color: white; }
+.nv-lateral-pie { border-top: 1px solid alpha(@theme_fg_color, 0.08); padding-top: 6px; }
 .nv-nav image.nv-tinte-dominios { color: #1C9C6B; }
 .nv-nav image.nv-tinte-config { color: #7C6FD8; }
 /* Configuración: la columna de sus apartados */
@@ -58,10 +70,11 @@ headerbar.nv-cabecera { min-height: 60px; padding-top: 8px; padding-bottom: 8px;
 .nv-hundido { background-color: alpha(@theme_fg_color, 0.05); border: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 12px;
               box-shadow: inset 0 1px 3px alpha(black, 0.16); padding: 14px 16px; }
 .nv-hundido-titulo { font-weight: bold; }
-.nv-terminal { background-color: shade(@theme_bg_color, 0.78); border: 1px solid alpha(black, 0.25); border-radius: 12px;
-               box-shadow: inset 0 2px 7px alpha(black, 0.45), inset 0 0 0 1px alpha(black, 0.15); margin: 12px 14px 12px 14px;
-               padding: 10px 10px 10px 10px; }
-.nv-terminal-vte { border-radius: 8px; }
+/* La terminal de abajo: sin recuadro ni margen, sobre el fondo de la página (como en el Mac); a lo ancho, con su texto a 5 px
+   del borde */
+.nv-terminal { background: none; border: none; border-radius: 0; box-shadow: none; margin: 0; padding: 0; }
+.nv-terminal-vte { border-radius: 0; }
+.nv-terminal-fondo { background-color: #1D2228; }
 /* Los botones del visor: en varias líneas si no caben (nv_button_flow), sin el relleno ni el resaltado de FlowBox */
 .nv-botonera flowboxchild { padding: 0; background: none; }
 .nv-sep { background-color: alpha(@theme_fg_color, 0.15); min-width: 1px; margin: 6px 2px; }
@@ -136,6 +149,18 @@ list.caja, .nv-grupo { background-color: alpha(@theme_fg_color, 0.045); border-r
 .nv-etiqueta-roja { background-color: alpha(#e01b24, 0.16); color: #e5484d; }
 .nv-chip { font-size: 0.8em; padding: 3px 10px; border-radius: 7px; background-color: alpha(@theme_fg_color, 0.06); }
 .nv-chip-docker { background-color: alpha(#1d63ed, 0.16); color: #4c8dff; }
+/* (1.60.19) Cada versión de PHP montada, con uno de los colores del logotipo de Nexum: el fondo, el color muy suave;
+   la letra, el color en un tono que se lea sobre él (más claro con el tema oscuro, más oscuro con el claro) */
+.nv-chip.nv-php-0 { background-color: alpha(#006CB7, 0.22); color: #5AAEF0; }
+.nv-chip.nv-php-1 { background-color: alpha(#88BB1D, 0.20); color: #A8D84A; }
+.nv-chip.nv-php-2 { background-color: alpha(#FFB608, 0.18); color: #FFC94A; }
+.nv-chip.nv-php-3 { background-color: alpha(#FF3B3B, 0.18); color: #FF7A7A; }
+.nv-chip.nv-php-4 { background-color: alpha(#F20093, 0.18); color: #FF5CBE; }
+.nv-claro .nv-chip.nv-php-0 { background-color: alpha(#006CB7, 0.13); color: #005A99; }
+.nv-claro .nv-chip.nv-php-1 { background-color: alpha(#88BB1D, 0.18); color: #4F7300; }
+.nv-claro .nv-chip.nv-php-2 { background-color: alpha(#FFB608, 0.22); color: #8F6200; }
+.nv-claro .nv-chip.nv-php-3 { background-color: alpha(#FF3B3B, 0.13); color: #C21818; }
+.nv-claro .nv-chip.nv-php-4 { background-color: alpha(#F20093, 0.12); color: #B0006B; }
 .nv-selectores { background-color: alpha(@theme_fg_color, 0.05); border: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 12px;
                  padding: 12px 14px; box-shadow: inset 0 1px 3px alpha(black, 0.16); }
 /* El boton de vincular (cambiar la BBDD de cada version): azul al pasar el raton */
@@ -157,6 +182,17 @@ list.caja, .nv-grupo { background-color: alpha(@theme_fg_color, 0.045); border-r
 .nv-visor-arriba button { margin: 0; }
 .nv-visor-arriba button.nv-visor-btn { padding: 0; border-radius: 10px; min-height: 0; min-width: 0; }
 .nv-visor-nombre { font-size: 0.7em; }
+/* Los buscadores de Proyectos y Bases de datos: algo más claros y con el borde marcado, para que se vea dónde se escribe */
+entry.nv-buscador { background-image: none; background-color: mix(@theme_base_color, @theme_fg_color, 0.10);
+                    border: 1px solid alpha(@theme_fg_color, 0.30); min-height: 34px; }
+entry.nv-buscador:focus { border-color: %(b)s; }
+/* ⋮ del visor de arriba: sin recuadro (tres puntos blancos rellenos, MoreDots); un fondo suave al pasar el ratón */
+.nv-visor-arriba button.nv-mas-arriba, .nv-visor-arriba button.nv-mas-arriba:hover, .nv-visor-arriba button.nv-mas-arriba:checked,
+.nv-visor-arriba button.nv-mas-arriba:active, .nv-visor-arriba button.nv-mas-arriba:focus {
+    border: 1px solid transparent; box-shadow: none; background-image: none; background-color: transparent;
+    padding: 0 6px; min-width: 0; min-height: 0; border-radius: 10px; }
+.nv-visor-arriba button.nv-mas-arriba:hover, .nv-visor-arriba button.nv-mas-arriba:checked {
+    background-color: alpha(@theme_fg_color, 0.08); }
 /* Personalizar los botones: dónde cae el que se arrastra (delante o detrás de este) */
 .nv-soltar-antes { box-shadow: inset 4px 0 0 @theme_selected_bg_color; }
 .nv-soltar-despues { box-shadow: inset -4px 0 0 @theme_selected_bg_color; }
@@ -377,7 +413,7 @@ def autostart_text(script):
     """El acceso de inicio: abre la ventana de este script (con comillas si su ruta lleva espacios)."""
     exe = script if re.fullmatch(r"[A-Za-z0-9/._+-]+", script) else '"%s"' % re.sub(r'(["`$\\])', r"\\\1", script)
     return "\n".join(["[Desktop Entry]", "Type=Application", "Name=Nexum Dev Stack",
-                      "Comment=Abre Nexum Dev Stack al iniciar sesión (en Sistema, General)",
+                      "Comment=Abre Nexum Dev Stack al iniciar sesión (en Ajustes, General)",
                       "Exec=%s ventana --al-iniciar" % exe, "Icon=nexum", "Terminal=false",
                       "X-GNOME-Autostart-enabled=true", "X-GNOME-Autostart-Delay=5", AUTOSTART_MARK, ""])
 
@@ -538,6 +574,22 @@ class Hamburger(Gtk.DrawingArea):
             cr.move_to(1, round(y) + 0.5)
             cr.line_to(w - 1, round(y) + 0.5)
         cr.stroke()
+        return False
+
+
+class MoreDots(Gtk.DrawingArea):
+    """⋮ del visor de arriba: tres puntos redondos, rellenos y blancos (los del tema, en Yaru, son unos cuadraditos)."""
+
+    def __init__(self, width=12, height=20):
+        super().__init__(valign=Gtk.Align.CENTER)
+        self.set_size_request(width, height)
+
+    def do_draw(self, cr):
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        cr.set_source_rgba(1, 1, 1, 1)
+        for y in (h / 2 - 6, h / 2, h / 2 + 6):
+            cr.arc(w / 2, y, 2.1, 0, 6.2832)
+            cr.fill()
         return False
 
 

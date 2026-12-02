@@ -52,13 +52,15 @@ open(os.path.join(d, "config"), "w").write('[remote "upstream"]\n\turl = https:/
 print("SINORIGEN=%s" % (f(os.path.dirname(d)),))
 # El orden guardado de antes (sin «repo»): sale detrás de VS Code, no al final
 exec(re.search(r"(?ms)^VISOR_BUTTONS = .*?\n(?=\S)", text).group(0), g)
-code = re.search(r"(?ms)^def buttons_conf\(.*?\n(?=\S)", text).group(0)
+code = "".join(re.search(r"(?ms)^def %s\(.*?\n(?=\S)" % n, text).group(0) for n in ("_buttons_pick", "buttons_conf"))
+exec(re.search(r"(?m)^VISORS = .*$", text).group(0), g)
+exec(re.search(r"(?m)^VISOR_HIDDEN_NEW = .*$", text).group(0), g)
 g.update({"_buttons_sim": {}, "BUTTONS_FILE": os.path.join(w, "botones-visor"), "BUTTON_STYLES": [("nombre", "")],
           "BUTTON_SIZES": {"icono": 44}, "BUTTON_SIZE_MIN": 32, "BUTTON_SIZE_MAX": 128, "TOP_VISOR_SIDE": 56,
           "TOP_VISOR_MAX": 80})
 exec(code, g)
 open(g["BUTTONS_FILE"], "w").write(json.dumps({"order": ["log", "web", "vscode", "pma"], "hidden": []}))
-order = g["buttons_conf"]()["order"]
+order = g["buttons_conf"]("proyectos")["order"]
 print("ORDEN=%s" % ",".join(order))
 PY
 check "https y ssh de GitHub: su web, sin .git" 'grep -qxF "HTTPS=('"'"'https://github.com/ana/panaderia-luna'"'"', '"'"'github.com'"'"')" "$W/o" && grep -qxF "SSH=('"'"'https://github.com/ana/panaderia-luna'"'"', '"'"'github.com'"'"')" "$W/o"' || cat "$W/o"
@@ -67,5 +69,5 @@ check "otro servidor (GitLab, con puerto): su web" 'grep -q "^GITLAB=(.https://g
 check "una ruta local, file://, con .. o con caracteres raros: sin botón" 'grep -qx "LOCAL=None" "$W/o" && grep -qx "FILE=None" "$W/o" && grep -qx "PUNTOS=None" "$W/o" && grep -qx "RARO=None" "$W/o"'
 check "un worktree (.git es un fichero gitdir:)" 'grep -q "^WORKTREE=(.https://github.com/ana/arbol.," "$W/o"'
 check "sin git o sin remote origin (aunque tenga otro): sin botón" 'grep -qx "SINGIT=None" "$W/o" && grep -qx "SINORIGEN=None" "$W/o"'
-check "con el orden guardado de antes, los botones nuevos salen detrás del que les precede: Repositorio tras VS Code y FileZilla tras él (y lo tuyo sigue en su orden)" 'grep -qx "ORDEN=log,actualizar,imagenes,web,vscode,repo,filezilla,pma,panel,docker,compartir,unlink,correo,terminal" "$W/o"'
+check "con el orden guardado de antes, los botones nuevos salen detrás del que les precede: Repositorio tras VS Code y FileZilla tras él (y lo tuyo sigue en su orden)" 'grep -qx "ORDEN=log,actualizar,imagenes,carpeta,exportar,limpiar,web,vscode,repo,filezilla,pma,panel,docker,compartir,unlink" "$W/o"'
 exit $fail

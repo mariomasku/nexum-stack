@@ -1,3 +1,14 @@
+/// El nombre que se propone para la BBDD nueva de un proyecto: el último tramo de su carpeta, lo que va después del
+/// último «_» (los guiones y los puntos cuentan como «_»): dob-wordpress-panaderia → panaderia (como db_name_guess de
+/// Linux)
+func dbNameGuess(_ folder: String) -> String {
+    let base: String = folder.lowercased()
+        .replacingOccurrences(of: "[^a-z0-9_]", with: "_", options: .regularExpression)
+        .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+    let last: String = base.components(separatedBy: "_").last ?? ""
+    return String((last.isEmpty ? base : last).prefix(40))
+}
+
 extension AppModel {
     // MARK: Actualizar proyecto
 
@@ -18,12 +29,8 @@ extension AppModel {
         upDbGone = (upNoDb && named) ? upDb : ""
         upDbKnown = !upNoDb
         if upNoDb && upDb.isEmpty {
-            // (se propone un nombre, como en Nuevo proyecto)
-            let clean: String = x.name.lowercased().replacingOccurrences(of: "[^a-z0-9_]", with: "_", options: .regularExpression)
-            let base: String = String(clean.trimmingCharacters(in: CharacterSet(charactersIn: "_")).prefix(40))
-            var prefix: String = ""
-            if x.kind == "wp" { prefix = "wp_" } else if x.kind == "ps" { prefix = "ps_" }
-            upDb = prefix + base
+            // (se propone un nombre, como en Nuevo proyecto: el último tramo de su carpeta)
+            upDb = dbNameGuess(x.name)
         }
         upSqlError = ""
         upCodeError = ""
@@ -259,10 +266,7 @@ extension AppModel {
             npVersion = data?.active ?? data?.installs.first?.folder ?? ""
         }
         if next == 3 && npDb.isEmpty && !npNoDb {
-            let base = npFolder.lowercased()
-                .replacingOccurrences(of: "[^a-z0-9_]", with: "_", options: .regularExpression)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
-            npDb = base.isEmpty ? "" : "wp_" + String(base.prefix(40))
+            npDb = dbNameGuess(npFolder)
         }
         npStep = max(1, next)
     }
@@ -517,7 +521,7 @@ extension AppModel {
                 doneText: "Caché vaciada", autoClose: true)
     }
 
-    /// ⋮, Limpiar proyecto…: lo que tiene de caché, registros y restos de actualizaciones (gui-limpiar-proyecto),
+    /// ⋮ o su botón del visor, Limpiar caché…: lo que tiene de caché, registros y restos de actualizaciones (gui-limpiar-proyecto),
     /// cada cosa con sus carpetas, lo que ocupa y su casilla (marcada); se confirma con lo que se va a hacer y se
     /// lanza limpiar-proyecto con lo marcado. Si no tiene nada, se dice
     func cleanProject(_ x: Project) {
@@ -535,7 +539,7 @@ extension AppModel {
             }
             // Una casilla por cosa (marcadas), con sus carpetas debajo, y el aviso en rojo
             let alert = NSAlert()
-            alert.messageText = "Limpiar «\(name)»"
+            alert.messageText = "Limpiar la caché de «\(name)»"
             alert.informativeText = "Marca lo que quieres limpiar. Las carpetas se quedan, vacías; nada de las imágenes ni de lo que se sube a la web."
             alert.alertStyle = .informational
             let ok = alert.addButton(withTitle: "Limpiar lo marcado…")
@@ -584,7 +588,7 @@ extension AppModel {
                 let info = PROJECT_CLEAN_ITEMS.first(where: { $0.key == it.key })
                 return "\(info?.title ?? it.key) (\(cleanSizeText(it.size))): \(info?.step ?? "se limpia") (\(it.paths.split(separator: ",").joined(separator: ", ")))."
             }
-            guard confirm("¿Limpiar «\(name)»?", "Si algo es del administrador (lo que creó Apache), se pide su contraseña.",
+            guard confirm("¿Limpiar la caché de «\(name)»?", "Si algo es del administrador (lo que creó Apache), se pide su contraseña.",
                           "Limpiar", destructive: true, steps: steps, warning: CLEAN_WARNING) else { return }
             self.runTask("Limpiando \(name)", ["limpiar-proyecto", name] + chosen.map { $0.key },
                          doneText: "\(name) limpio", autoClose: true)
@@ -739,16 +743,21 @@ extension AppModel {
 
     /// Dominio de producción para las imágenes que faltan: el campo con el que había o el propuesto;
     /// vacío (si ya había uno), deja de pedirlas. done(dominio o "" para quitar)
-    private func askMedia(_ title: String, _ text: String, saved: String, value: String,
-                          _ done: (String) -> Void) {
+    /// (paused: con la casilla «Traer de producción las imágenes que falten», marcada si no está en pausa;
+    /// done recibe el dominio y si queda marcada)
+    private func askMedia(_ title: String, _ text: String, saved: String, value: String, paused: Bool? = nil,
+                          _ done: (String, Bool) -> Void) {
         func clean(_ s: String) -> String {
             var d = s.trimmingCharacters(in: .whitespaces).lowercased()
             for p in ["https://", "http://"] where d.hasPrefix(p) { d = String(d.dropFirst(p.count)) }
             while d.hasSuffix("/") { d = String(d.dropLast()) }
             return d
         }
-        let r = runDialog(title: title, text: text, okLabel: "Guardar", hasField: true,
+        let r = runDialog(title: title, text: text, okLabel: "Guardar",
+                          checkbox: paused == nil ? nil : "Traer de producción las imágenes que falten (sin marcar: no se pide nada a la web real)",
+                          checked: !(paused ?? false), hasField: true,
                           fieldLabel: "Dominio de la web real (ejemplo.com)", placeholder: "ejemplo.com", value: value,
+                          checkboxLocksField: false,
                           validate: { _, typed in
                               let d = clean(typed)
                               if d.isEmpty {
@@ -759,7 +768,7 @@ extension AppModel {
                               let ok = matches(DOMAIN_RX, d) && !d.hasSuffix(".local") && !d.hasSuffix(".test")
                               return (ok, ok ? "Dominio de la web real (ejemplo.com)" : "No es un dominio de la web real", !ok)
                           })
-        if r.ok { done(clean(r.text)) }
+        if r.ok { done(clean(r.text), paused == nil ? true : r.checked) }
     }
 
     /// media-produccion: lo que falte en un .local de wp-content/uploads o img se pide a la web real
@@ -772,7 +781,7 @@ extension AppModel {
             : h.media
         askMedia("Imágenes de producción en \(h.name)",
                  "Las imágenes, vídeos y PDF de wp-content/uploads o img que no estén en la carpeta se piden a la web real (redirección 302): no hace falta descargarlas. Solo en los .local; lo que ya está en local se sigue sirviendo desde aquí.",
-                 saved: h.media, value: guess) { prod in
+                 saved: h.media, value: guess) { prod, _ in
             if prod.isEmpty {
                 runTask("Quitando las imágenes de producción de \(h.name)", ["media-produccion", h.name, "quitar"],
                         doneText: "\(h.name) ya no pide nada a producción", autoClose: true)
@@ -784,26 +793,35 @@ extension AppModel {
     }
 
     /// media-proyecto: las imágenes que le falten a un WordPress (wp-content/uploads) o a una tienda (img) se
-    /// traen de su web real al pedirlas la página, por el intermediario de imágenes, y se quedan en su carpeta.
+    /// traen de su web real al pedirlas la página, por el intermediario de imágenes, reducidas y a una caché de la
+    /// sesión del navegador (no a su carpeta).
     /// Se propone el dominio de su base (home o siteurl; en una tienda, su shop_url)
     func wpMedia(_ x: Project) {
         if busy { return }
         runQuick(["gui-wp-produccion", x.name], env: dbEnv()) { _, out in
             var f: [String: String] = [:]
             for l in parseLines(out) where l.count >= 2 { f[l[0]] = l[1] }
-            let saved = f["G"] ?? "", guess = f["D"] ?? ""
+            let saved = f["G"] ?? "", guess = f["D"] ?? "", wasPaused = f["P"] == "1"
             let text = x.kind == "ps"
-                ? "No se descarga nada por adelantado. Cuando la tienda pide una imagen que no está en su carpeta img, Nexum la trae en ese momento de su web real, te la enseña y la deja guardada en img: solo se trae lo que ves, y la siguiente vez ya sale de tu Mac. Funciona aunque su dominio esté falseado en este Mac (pregunta su dirección al DNS cifrado y comprueba su certificado real). Con XAMPP; en el Apache de Docker, no. Para tenerlas todas de una vez: menú ⋮ → «Descargar de producción las imágenes que faltan…»."
-                : "No se descarga nada por adelantado. Cuando la web pide una imagen de wp-content/uploads que no está en tu carpeta, Nexum la trae en ese momento de su web real, te la enseña y la deja guardada: solo se trae lo que ves, y la siguiente vez ya sale de tu Mac. Funciona aunque su dominio esté falseado en este Mac. Los vídeos y los PDF no se guardan: se piden a la web real con una redirección (mientras esté cargado y en el Apache de Docker, donde las imágenes también van así)."
+                ? "No se descarga nada por adelantado. Cuando la tienda pide una imagen que no está en su carpeta img, Nexum la trae en ese momento de su web real, reducida, y te la enseña. No va a tu carpeta: se queda en una caché que se pierde al cerrar el navegador. Mientras siga abierto, cada imagen se pide una sola vez. Funciona aunque su dominio esté falseado en este Mac (pregunta su dirección al DNS cifrado y comprueba su certificado real). Con XAMPP; en el Apache de Docker, no. Para tenerlas todas de una vez: menú ⋮ → «Descargar de producción las imágenes que faltan…»."
+                : "No se descarga nada por adelantado. Cuando la web pide una imagen de wp-content/uploads que no está en tu carpeta, Nexum la trae en ese momento de su web real, reducida, y te la enseña. No va a tu carpeta: se queda en una caché que se pierde al cerrar el navegador. Mientras siga abierto, cada imagen se pide una sola vez. Funciona aunque su dominio esté falseado en este Mac. Los vídeos y los PDF no se guardan: se piden a la web real con una redirección (mientras esté cargado y en el Apache de Docker, donde las imágenes también van así)."
             self.askMedia("Imágenes de producción de \(x.name)", text
                               + (saved.isEmpty && !guess.isEmpty ? "\n\n\(guess) es el dominio de su BBDD: compruébalo antes de guardar." : ""),
-                          saved: saved, value: saved.isEmpty ? guess : saved) { prod in
+                          saved: saved, value: saved.isEmpty ? guess : saved, paused: wasPaused) { prod, on in
                 if prod.isEmpty {
                     self.runTask("Quitando las imágenes de producción de \(x.name)", ["media-proyecto", x.name, "quitar"],
                                  doneText: "\(x.name) ya no pide nada a producción", autoClose: true)
                 } else {
-                    self.runTask("Imágenes de producción de \(x.name)", ["media-proyecto", x.name, prod],
-                                 doneText: "\(x.name) trae de \(prod) las imágenes que le faltan", autoClose: true)
+                    if !saved.isEmpty && prod == saved && on == wasPaused {
+                        // (solo la casilla)
+                        self.runTask("Imágenes de producción de \(x.name)", ["media-proyecto", x.name, on ? "reanudar" : "pausar"],
+                                     doneText: on ? "\(x.name) vuelve a traer de \(prod) las imágenes que le faltan"
+                                         : "\(x.name) no pide nada a producción (en pausa)", autoClose: true)
+                    } else {
+                        self.runTask("Imágenes de producción de \(x.name)", ["media-proyecto", x.name, prod, on ? "activo" : "pausado"],
+                                     doneText: on ? "\(x.name) trae de \(prod) las imágenes que le faltan"
+                                         : "\(x.name) guarda \(prod), en pausa: no pide nada a producción", autoClose: true)
+                    }
                 }
             }
         }
@@ -1297,7 +1315,7 @@ extension AppModel {
         let tabs = ["proyectos": "proyectos", "repos": "repositorios", "versiones": "versiones", "bbdd": "bbdd",
                     "docker": "docker", "node": "node", "nginx": "nginx", "dominios": "dominios", "ajustes": "configuracion",
                     "sistema": "configuracion"]
-        let sections = ["general": "general", "tareas": "tareas", "hosts": "vhosts", "seguridad": "seguridad-webs", "correo": "correo", "admin": "admin-pruebas-config",
+        let sections = ["general": "general", "mantenimiento": "general", "tareas": "tareas", "hosts": "vhosts", "seguridad": "seguridad-webs", "correo": "correo", "admin": "admin-pruebas-config",
                         "docker": "docker-config", "tunel": "tunel-config", "apariencia": "apariencia",
                         "github": "github-config", "limpieza": "limpieza", "carpetas": "carpetas",
                         "oficial": "configuracion-xampp-oficial", "info": "informacion"]

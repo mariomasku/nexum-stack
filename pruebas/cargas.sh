@@ -29,10 +29,13 @@ extract "$SRC" import_database db_exists db_pass_hash db_drop_import_users db_ki
 extract "$SRC" db_import_denied db_root_snapshot db_root_changes db_scheduler_off db_scheduler_restore || exit 1
 [ $MAC -eq 1 ] && { extract "$SRC" human_size || exit 1; }
 for v in DB_SAFE; do eval "$(grep -m1 "^$v=(" "$SRC")"; done
-for v in INVOKER_PY DB_DIRECTORY_PY ZIP_SQL_PY; do
+for v in INVOKER_PY DB_DIRECTORY_PY ZIP_SQL_PY SQL_PARALLEL_PY; do
+    # (SQL_PARALLEL_PY, desde la 1.60.14: la carga por varias conexiones)
+    grep -q "^$v='" "$SRC" || continue
     eval "$(sed -n "/^$v='/,/^'\$/p" "$SRC")"
     [ -n "${!v}" ] || { echo "  FALLA no esta $v"; exit 1; }
 done
+eval "$(grep -m1 "^IMPORT_CONNECTIONS=" "$SRC")"
 db_valid_name() { true; }; valid_project() { true; }
 run() { if [ "$DRY" -eq 1 ]; then echo "  [simulacion] $*"; else "$@"; fi; }
 db_connect() { DB_FOLDER=prueba DB_VERSION=10.4; }

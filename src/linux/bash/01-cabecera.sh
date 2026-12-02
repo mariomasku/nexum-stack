@@ -372,6 +372,8 @@
 #
 #   nexum media-proyecto <carpeta> <dominio de produccion>|quitar
 #       Lo mismo para un WordPress, en el vhost de los proyectos (web.local) mientras este cargado
+#   nexum media-proyecto <carpeta> pausar|reanudar
+#       Deja de pedir nada a produccion (sin olvidar el dominio) o vuelve a hacerlo
 #
 #   nexum ps-imagenes <carpeta> [dominio de produccion]
 #       Descarga de la web real las imagenes de una tienda PrestaShop que faltan en img (productos,
@@ -476,6 +478,9 @@ LOG_DIR=$(settings_dir)
 # Las copias de seguridad (BBDD de clientes, vhosts, /etc/hosts anteriores): solo las que se piden
 # (--copia) y, las de los ficheros que cambia el programa, si esta el ajuste COPIES_FILES_FLAG
 COPIES_DIR="$HOME/nexum-backups"
+# Las listas enteras de ficheros de Actualizar proyecto (y de los borrados de un git pull): a la vista para
+# consultarlas (1.60.20; hasta entonces en ~/.nexum/listas: lists_migrate las trae al arrancar)
+LISTS_DIR="$HOME/nexum-listas"
 COPIES_FILES_FLAG="$LOG_DIR/copias-ficheros"
 # (actualizar, rehacer y componentes-actualizar con --copia: las BBDD de una version que empieza vacia)
 STACK_DB_COPY=0
@@ -950,7 +955,7 @@ PROGRESS=""
 SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.60.5"
+APP_VERSION="1.60.20"
 
 # Actualizaciones: la ultima publicacion (Release) del repositorio de GitHub. Cada una lleva el
 # nexum_<version>_all.deb y su firma (.sig), hecha con la clave de UPDATE_KEY_FPR; su parte

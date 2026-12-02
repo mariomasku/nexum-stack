@@ -2609,7 +2609,11 @@ function stack_build_phase() {
 
     echo "PHP $version"
     # Las ramas antiguas llevan sus propios OpenSSL 1.1 e ICU 72 (cada uno ocupa 5 puntos de la barra)
-    local php_env=() p=27
+    # El GD de PHP 8.6 solo incluye ft2build.h antes de freetype/freetype.h con HAVE_FT2BUILD_H, que
+    # su configure no define. Las FreeType anteriores a la 2.10.3 (Ubuntu 20.04 lleva la 2.10.1) lo
+    # exigen ("ft2build.h hasn't been included yet!"); con todas es la forma correcta. Las ramas
+    # anteriores lo incluyen siempre y no miran la macro
+    local php_env=() p=27 php_cppflags="-DHAVE_FT2BUILD_H"
     if needs_openssl11 "$short"; then
         echo "  OpenSSL $OPENSSL11_VERSION (solo para esta version de PHP, en $target/openssl)"
         tar -xzf openssl11.tar.gz && cd "openssl-$OPENSSL11_VERSION" || stack_fail
@@ -2643,7 +2647,7 @@ function stack_build_phase() {
             CFLAGS="-O2 -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types -Wno-error=int-conversion"
             CXXFLAGS="-O2")
         # PHP 7.4 usa TRUE/FALSE, que ICU dejo de definir en la version 68
-        [ "$short" == "7.4" ] && php_env+=(CPPFLAGS="-DU_DEFINE_FALSE_AND_TRUE=1")
+        [ "$short" == "7.4" ] && php_cppflags+=" -DU_DEFINE_FALSE_AND_TRUE=1"
         p=$((p + 5))
     fi
 
@@ -2654,6 +2658,7 @@ function stack_build_phase() {
         echo "  Parche de seguridad de PHP2Shell (CVE-2026-109618 y CVE-2026-109619, php-src ${php2shell:0:12})"
         php2shell_apply "$version" "$PWD" "$build/php2shell.log" || stack_fail
     fi
+    php_env+=(CPPFLAGS="$php_cppflags")
     step 3 $p $((p + 5)) 701 "Configurando" "$build/php-configure.log" env "${php_env[@]}" ./configure --prefix="$target/php" \
         --with-config-file-path="$target/php/etc" \
         --with-config-file-scan-dir="$target/php/etc/conf.d" \

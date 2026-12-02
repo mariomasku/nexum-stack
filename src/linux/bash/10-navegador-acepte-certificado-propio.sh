@@ -333,7 +333,8 @@ $block"
 # Falsea dominios en /etc/hosts. Modo carga: falsea los indicados (puede no haber ninguno) y deja de
 # falsear el resto de dominios de los vhosts. Modo si/no: solo falsea o deja de falsear uno.
 # Solo toca lineas 127.0.0.1 cuyos nombres sean todos dominios de vhosts de proyectos (nunca
-# localhost, web.local ni el nombre del equipo): las comenta o les quita el # (y añade la linea
+# localhost, web.local ni el nombre del equipo): las comenta (con # o con ;, el que use la mayoría de las
+# comentadas del fichero) o les quita el comentario (y añade la linea
 # si no existia). Se escribe con edit_hosts --aplicar (copia del anterior en ~/nexum-backups si esta
 # el ajuste copias-ficheros).
 function hosts_fake() {
@@ -372,7 +373,12 @@ target -= skip
 if mode == "no":
     managed |= target - always
 lines = open(src).read().splitlines()
-rx = re.compile(r"^(\s*)(#+\s*)?(127\.0\.0\.1)(\s+)(.*?)\s*$")
+# (comentadas con # o con ;: no todos los ficheros de hosts usan #. Al comentar una, el de la mayoría de las
+# direcciones comentadas del fichero; sin ninguna, o con empate, #)
+rx = re.compile(r"^(\s*)([#;]+\s*)?(127\.0\.0\.1)(\s+)(.*?)\s*$")
+marks = [mm.group(1) for mm in (re.match(r"^\s*([#;])[#;]*\s*(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+)\s", l)
+                               for l in lines) if mm]
+mark = ";" if marks.count(";") > marks.count("#") else "#"
 done, changes, out = set(), [], []
 for line in lines:
     m = rx.match(line)
@@ -394,11 +400,11 @@ for line in lines:
         line = m.group(1) + m.group(3) + m.group(4) + m.group(5)
         changes.append("Falseado en %s: %s" % (src, " ".join(names)))
     elif not on and active:
-        line = m.group(1) + "#" + m.group(3) + m.group(4) + m.group(5)
+        line = m.group(1) + mark + m.group(3) + m.group(4) + m.group(5)
         # Los .local de esa linea no se comentan: se quedan activos en otra
         keep = [n for n in names if n.lower() in always]
         if keep:
-            line = m.group(1) + "#" + m.group(3) + m.group(4) + " ".join(n for n in names if n.lower() not in always)
+            line = m.group(1) + mark + m.group(3) + m.group(4) + " ".join(n for n in names if n.lower() not in always)
             out.append(m.group(1) + m.group(3) + m.group(4) + " ".join(keep))
         if all(n.lower().endswith(".local") for n in names):
             changes.append("Apagado en %s: %s" % (src, " ".join(names)))
@@ -542,7 +548,16 @@ function hosts_fix_link() {
 import re, sys
 src, dst, name = sys.argv[1], sys.argv[2], sys.argv[3].lower()
 out, changes, ok = [], [], False
-for line in open(src, errors="surrogateescape").read().splitlines():
+lines = open(src, errors="surrogateescape").read().splitlines()
+# (comentadas con # o con ;, como esté el fichero: al apartar una línea, el de la mayoría; sin ninguna, #)
+marks = [mm.group(1) for mm in (re.match(r"^\s*([#;])[#;]*\s*(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+)\s", l)
+                               for l in lines) if mm]
+mark = ";" if marks.count(";") > marks.count("#") else "#"
+for line in lines:
+    # (una comentada con ;, como las comentadas con #: no se toca)
+    if line.lstrip().startswith(";"):
+        out.append(line)
+        continue
     body, sep, comment = line.partition("#")
     w = body.split()
     if len(w) >= 2 and name in [x.lower() for x in w[1:]]:
@@ -554,7 +569,7 @@ for line in open(src, errors="surrogateescape").read().splitlines():
             if rest:
                 line = " ".join([w[0]] + rest) + ((" " + sep + comment) if sep else "")
             else:
-                line = "# (lvm-instalador: %s pasa a 127.0.0.1) %s" % (name, line)
+                line = "%s (lvm-instalador: %s pasa a 127.0.0.1) %s" % (mark, name, line)
     out.append(line)
 if not ok:
     last = max([i for i, l in enumerate(out) if re.match(r"\s*127\.0\.0\.1\s", l)] or [len(out) - 1])

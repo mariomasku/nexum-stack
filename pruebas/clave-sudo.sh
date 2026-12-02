@@ -5,7 +5,7 @@
 SRC=$1 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/comun.sh"
 if grep -q "^let ERROR_LOG = " "$SRC"; then
-    check "Mac: los plazos de SUDO_KEEP, 15 minutos de partida" 'grep -qF "let SUDO_KEEP: [(Int, String)] = [(15, \"15 minutos sin usarla\"), (60, \"1 hora sin usarla\")," "$SRC" && grep -qF "(-1, \"Mientras la ventana esté abierta\"), (0, \"No recordarla (pedirla en cada tarea)\")]" "$SRC" && grep -qF "let SUDO_KEEP_DEFAULT = 15" "$SRC"'
+    check "Mac: los plazos de SUDO_KEEP, 15 minutos de partida" 'grep -qF "let SUDO_KEEP: [(Int, String)] = [(15, \"15 minutos sin usarla\"), (60, \"1 hora sin usarla\")," "$SRC" && grep -qF "(-1, \"Mientras el programa esté abierto\"), (0, \"No recordarla (pedirla en cada tarea)\")]" "$SRC" && grep -qF "let SUDO_KEEP_DEFAULT = 15" "$SRC"'
     check "Mac: «clave» en la apariencia, solo con un plazo de la lista" 'grep -qF "    var clave = SUDO_KEEP_DEFAULT" "$SRC" && grep -qF "if let k = o[\"clave\"] as? Int, SUDO_KEEP.contains(where:" "$SRC" && grep -qF "\"visor\": visor, \"iconos\": iconos, \"clave\": clave]" "$SRC"'
     check "Mac: solo en memoria (ni UserDefaults ni llavero)" 'grep -qF "final class SudoKeep: ObservableObject {" "$SRC" && grep -qF "    private var secret: String? = nil" "$SRC" && ! awk "/^final class SudoKeep/,/^}/" "$SRC" | grep -qE "UserDefaults|SecItem|write\(|createFile"'
     check "Mac: el plazo se mira al usarla y cada 30 s" 'grep -qF "        if let u = until, Date() > u {" "$SRC" && grep -qF "Timer.scheduledTimer(withTimeInterval: 30, repeats: true)" "$SRC"'
@@ -15,10 +15,10 @@ if grep -q "^let ERROR_LOG = " "$SRC"; then
     check "Mac: la recordada, solo tras comprobar que la pide el sudo de verdad" '[ "$(awk "/    private func askPassword\(\) \{/,/^    }/" "$SRC" | grep -nF "guard sudoAsking() else {" | cut -d: -f1)" -lt "$(awk "/    private func askPassword\(\) \{/,/^    }/" "$SRC" | grep -nF "keep.get()" | cut -d: -f1)" ]'
     check "Mac: tras escribirla se renueva el plazo" 'grep -qF "        keep.keep(pass, minutes: minutes)" "$SRC"'
     check "Mac: el diálogo dice cuánto la recuerda" 'grep -qF "PasswordPanel.ask(user: user, retry: retry, note: SudoKeep.note(minutes: minutes))" "$SRC" && grep -qF "PasswordView(user: user, retry: retry, note: note, onDone:" "$SRC" && grep -qF "para no pedírtela en cada tarea (Ajustes → General)." "$SRC"'
-    check "Mac: fila en Ajustes → General → Programa, con su desplegable y «Olvidarla»" 'grep -qF "                    SudoKeepTile()" "$SRC" && grep -qF "Para no pedirla en cada tarea: solo en la memoria de la ventana, nunca en un fichero. Se olvida al pasar el plazo, al bloquear la pantalla o al salir del programa" "$SRC" && grep -qF "            .disabled(!keep.kept)" "$SRC"'
+    check "Mac: fila en Ajustes → General (1.60.14), con su desplegable y «Olvidarla»" 'sed -n "/    func appSection() -> some View {/,/^    }/p" "$SRC" | grep -qF "SudoKeepTile()" && grep -qF "«mientras el programa esté abierto», hasta que salgas de él (también con la ventana escondida)" "$SRC" && grep -qF "            .disabled(!keep.kept)" "$SRC"'
     check "Mac: al cambiar el plazo, se olvida la recordada" 'grep -qF "            model.look.clave = n" "$SRC" && awk "/^struct SudoKeepTile/,/^}/" "$SRC" | grep -qF "keep.forget()"'
 else
-    check "Linux: los plazos de SUDO_KEEP, 15 minutos de partida, en la apariencia" 'grep -qF "SUDO_KEEP = [(15, \"15 minutos sin usarla\"), (60, \"1 hora sin usarla\"), (-1, \"Mientras la ventana esté abierta\")," "$SRC" && grep -qF "SUDO_KEEP_DEFAULT = 15" "$SRC" && grep -qF "\"clave\": conf.get(\"clave\") if conf.get(\"clave\") in [m for m, _t in SUDO_KEEP] else SUDO_KEEP_DEFAULT}" "$SRC"'
+    check "Linux: los plazos de SUDO_KEEP, 15 minutos de partida, en la apariencia" 'grep -qF "SUDO_KEEP = [(15, \"15 minutos sin usarla\"), (60, \"1 hora sin usarla\"), (-1, \"Mientras el programa esté abierto\")," "$SRC" && grep -qF "SUDO_KEEP_DEFAULT = 15" "$SRC" && grep -qF "\"clave\": conf.get(\"clave\") if conf.get(\"clave\") in [m for m, _t in SUDO_KEEP] else SUDO_KEEP_DEFAULT}" "$SRC"'
     check "Linux: la recordada solo después de comprobar que la pide el sudo de verdad, y el eco apagado también para ella" 'awk "/    def ask_password\(self\):/,/    def on_timer/" "$SRC" > "$TMPBASE/ap.$$"; a=$(grep -n "if not self.sudo_asking():" "$TMPBASE/ap.$$" | head -1 | cut -d: -f1); b=$(grep -n "password = sudo_kept(self.app)" "$TMPBASE/ap.$$" | cut -d: -f1); c=$(grep -n "echo = termios.tcgetattr" "$TMPBASE/ap.$$" | cut -d: -f1); rm -f "$TMPBASE/ap.$$"; [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]'
     check "Linux: si falla, se olvida y se pide; al mandarla, se renueva" 'grep -qF "        if retry:
             sudo_forget(self.app)" "$SRC" && grep -qF "        sudo_keep(self.app, password)" "$SRC"'
@@ -69,5 +69,28 @@ PY
     while IFS='|' read -r st name; do
         [ "$st" == ok ] && ok "Linux: $name" || bad "Linux: $name"
     done <<< "$out"
+fi
+# (1.60.14) «Mientras el programa esté abierto»: no se olvida al bloquear la pantalla (con un plazo, sí); y la anterior
+# solo ha fallado si lo dice el propio sudo (un «Intentando…» de la tarea la hacía olvidar y pedir otra vez)
+fallos=$(python3 -I - "$SRC" << 'PY'
+import re, sys
+s = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r'SUDO_FAILED_RE = re\.compile\((r"[^\n]*"\s*\n\s*r"[^\n]*")\)', s)
+if not m:
+    m2 = re.search(r'let SUDO_FAILED_RX = try! NSRegularExpression\(pattern: (".*")\)', s)
+    pat = eval(m2.group(1).replace("\\\\", "\\")) if m2 else "x^"
+else:
+    pat = eval("(" + m.group(1) + ")")
+R = re.compile(pat)
+casos = ["\r\nSorry, try again.\r\n", "\r\nLo siento, pruebe otra vez.\r\n", "sudo: 3 intentos de contraseña incorrectos\r\n",
+         "Intentando arrancar Apache...\r\n", "Vuelve a intentarlo\r\n", "certificado incorrecto\r\n"]
+print("".join("1" if R.search(c) else "0" for c in casos))
+PY
+)
+check "la anterior solo ha fallado si lo dice sudo, no por un «Intentando…» o un «incorrecto» de la tarea ($fallos)" '[ "$fallos" = "111000" ]'
+if grep -q "^let ERROR_LOG = " "$SRC"; then
+    check "Mac: «mientras el programa esté abierto», no se olvida al bloquear la pantalla ni al dormir (con un plazo, sí)" '[ "$(grep -c "in self?.forgetIfTimed()" "$SRC")" -eq 2 ] && grep -qF "if until != nil { forget() }" "$SRC" && ! grep -qF "in self?.forget()" "$SRC"'
+else
+    check "Linux: «mientras el programa esté abierto», no se olvida al bloquear la pantalla (con un plazo, sí)" 'grep -qF "if locked and getattr(app, \"sudo_until\", 0):" "$SRC"'
 fi
 exit $fail

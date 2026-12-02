@@ -1,22 +1,35 @@
 # Intermediario de imagenes (1.57.17): lo que le falte a un proyecto con «Imagenes de produccion»
-# (media-proyecto) se trae de su web real en el momento en que la pagina lo pide, y se guarda en su
-# carpeta. Vale para las tiendas PrestaShop (img/) y para los WordPress (las imagenes de
+# (media-proyecto) se trae de su web real en el momento en que la pagina lo pide. Desde la 1.60.9 no se
+# guarda en su carpeta: va reducida (como mucho MEDIA_SIDE px de lado) a una cache de la sesion del
+# navegador (MEDIA_LOCAL_CACHE/<sesion>, por una cookie de sesion, nexum_imagenes, que el navegador borra
+# al cerrarse): se pide una vez a produccion y, mientras el navegador siga abierto, sale de la cache. Al
+# volver a abrirlo empieza otra (la de antes se borra), y al parar el intermediario se borran todas. Vale para las tiendas PrestaShop (img/) y para los WordPress (las imagenes de
 # wp-content/uploads/; los videos y los PDF siguen con la redireccion de media-produccion), tambien
 # con su dominio real falseado: una redireccion volveria a este equipo. Apache, en los vhosts de la
 # carpeta del proyecto (y en web.local, si es el cargado), pasa a MEDIA_LOCAL_PY solo lo que no esta;
 # MEDIA_LOCAL_PY pregunta la direccion de la web real al DNS cifrado (nunca al sistema), la pide con
-# curl --resolve comprobando su certificado, la sirve y la deja en la carpeta (sin salirse de img o de
-# uploads). Corre con tu usuario, solo en 127.0.0.1, mientras la version activa este en marcha y algun
-# proyecto tenga sus imagenes de produccion
+# curl --resolve comprobando su certificado, la reduce, la sirve y la deja en la cache. Corre con tu usuario, solo en 127.0.0.1, mientras la version activa este en marcha y algun
+# proyecto tenga sus imagenes de produccion (y no en pausa: media-proyecto <carpeta> pausar, que el
+# intermediario mira en cada peticion, asi que corta al momento).
+# Para no cargar la web real: como mucho 4 peticiones a la vez; lo que no tiene, 30 minutos sin volver a
+# pedirlo (tambien despues de reiniciarse: va en MEDIA_LOCAL_MISSING); y si la web real no contesta o
+# falla (5xx, tiempo agotado), 2 minutos sin pedirle nada a ese dominio
 MEDIA_LOCAL_PORT=${LVM_MEDIA_LOCAL_PORT:-47817}
 MEDIA_LOCAL_PID="$LOG_DIR/imagenes-intermediario.pid"
 MEDIA_LOCAL_LOG="$LOG_DIR/imagenes-intermediario.log"
+MEDIA_LOCAL_MISSING="$LOG_DIR/imagenes-no-estan"
+MEDIA_LOCAL_CACHE="$LOG_DIR/imagenes-cache"
 MEDIA_IMG_EXT="jpe?g|png|gif|webp|avif|svg|ico|bmp"
 MEDIA_LOCAL_PY=$(cat <<'PYEOF'
-import http.server, ipaddress, json, os, re, socketserver, subprocess, sys, tempfile, threading, time
-import urllib.parse
-port, conf, htdocs, doh, agent, pidfile = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7]
+import hashlib, http.cookies, http.server, ipaddress, json, os, platform, re, secrets, shutil, socketserver
+import subprocess, sys, tempfile, threading, time, urllib.parse
+port, conf, htdocs, doh, agent, pidfile = sys.argv[2:8]
+# (la pausa y lo que no esta en produccion: desde la 1.60.7; la cache de cada sesion, desde la 1.60.9)
+paused_file, missing_file, cache_dir = (sys.argv[8:11] + ["", "", ""])[:3]
 port = int(port)
+if not cache_dir:
+    sys.exit("falta la carpeta de la cache")
+cache_dir = os.path.realpath(cache_dir)
 agent = "%s (imagenes que faltan en una copia local)" % agent.replace(" ", "-")
 EXT = re.compile(r"(?i)\.(jpe?g|png|gif|webp|avif|svg|ico|bmp)$")
 TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp",
@@ -24,8 +37,61 @@ TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "
 FOLDER = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 DOMAIN = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 lock = threading.Lock()
-busy = threading.BoundedSemaphore(8)
-ips_cache, missing, fetching = {}, {}, {}
+busy = threading.BoundedSemaphore(4)
+ips_cache, missing, fetching, down = {}, {}, {}, {}
+MISSING_TTL, DOWN_TTL = 1800, 120
+# La cache de cada sesion del navegador: la cookie (de sesion: sin fecha, el navegador la borra al cerrarse), lo
+# que tarda en borrarse una sesion sin usar (y, cuando empieza otra, la que lleva un rato sin usarse: su
+# navegador se ha cerrado), lo que puede ocupar entre todas y el lado mas largo de las imagenes reducidas
+COOKIE, SID = "nexum_imagenes", re.compile(r"^[0-9a-f]{20}$")
+IDLE, IDLE_ON_NEW, CACHE_MAX, SIDE = 7200, 900, 1024 * 1024 * 1024, 1200
+sessions, pending = {}, {}
+
+def paused():
+    """Las carpetas en pausa (media-proyecto <carpeta> pausar): se lee en cada peticion"""
+    try:
+        return {l.strip() for l in open(paused_file, errors="replace") if l.strip()}
+    except OSError:
+        return set()
+
+def missing_load():
+    """Lo que produccion no tiene, de antes de reiniciarse (carpeta|ruta|hasta)"""
+    now = time.time()
+    try:
+        for l in open(missing_file, errors="replace"):
+            f = l.rstrip("\n").split("|")
+            if len(f) == 3 and float(f[2]) > now:
+                missing[(f[0], f[1])] = float(f[2])
+    except (OSError, ValueError):
+        pass
+
+def missing_add(key, until):
+    with lock:
+        missing[key] = until
+        if not missing_file:
+            return
+        try:
+            with open(missing_file, "a") as f:
+                f.write("%s|%s|%d\n" % (key[0], key[1], until))
+        except OSError:
+            pass
+
+def missing_compact():
+    """Cada 10 minutos, el fichero solo con lo que sigue valiendo"""
+    while missing_file:
+        time.sleep(600)
+        now = time.time()
+        with lock:
+            for k in [k for k, t in missing.items() if t <= now]:
+                del missing[k]
+            try:
+                fd, tmp = tempfile.mkstemp(dir=os.path.dirname(missing_file), prefix=".nexum-")
+                with os.fdopen(fd, "w") as f:
+                    for (a, b), t in missing.items():
+                        f.write("%s|%s|%d\n" % (a, b, t))
+                os.replace(tmp, missing_file)
+            except OSError:
+                pass
 
 def projects():
     out = {}
@@ -78,24 +144,129 @@ def inside(base, path):
     real = os.path.realpath(d)
     return real == base or real.startswith(base + os.sep)
 
-def save(base, dest, data):
+# Reducir una imagen: en un proceso aparte (viene de fuera: con limite de tiempo, de memoria y de pixeles). En
+# el Mac, con sips (del sistema); en Linux, con la libreria de imagenes de Python (python3-pil), si esta. Sin
+# ninguna, o si no sale mas pequena, se queda como venia
+REDUCE_PY = r"""
+import resource, sys, warnings
+resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024 * 1024,) * 2)
+from PIL import Image, ImageOps
+warnings.simplefilter("error", Image.DecompressionBombWarning)
+Image.MAX_IMAGE_PIXELS = 40000000
+src, dst, fmt, side = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+im = Image.open(src)
+if getattr(im, "is_animated", False):
+    sys.exit(3)
+im = ImageOps.exif_transpose(im)
+im.thumbnail((side, side))
+if fmt == "JPEG":
+    if im.mode not in ("RGB", "L"):
+        im = im.convert("RGB")
+    im.save(dst, "JPEG", quality=72, optimize=True, progressive=True)
+elif fmt == "WEBP":
+    im.save(dst, "WEBP", quality=72)
+else:
+    im.save(dst, "PNG", optimize=True)
+"""
+FORMATS = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}
+MAC = platform.system() == "Darwin"
+
+def have_pil():
     try:
-        if os.path.lexists(dest) or not inside(base, dest):
+        return subprocess.run([sys.executable, "-I", "-c", "import PIL.Image, PIL.ImageOps"], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+PIL_OK = not MAC and have_pil()
+
+def reduce(data, ext):
+    fmt = FORMATS.get(ext)
+    if not fmt or not (PIL_OK or (MAC and fmt != "WEBP")):
+        return data
+    with tempfile.TemporaryDirectory(prefix="nexum-reducir-") as tmp:
+        src, dst = os.path.join(tmp, "a." + ext), os.path.join(tmp, "b." + ext)
+        with open(src, "wb") as f:
+            f.write(data)
+        try:
+            if MAC:
+                r = subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", src], stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, timeout=20)
+                dims = [int(n) for n in re.findall(rb"pixel(?:Width|Height): (\d+)", r.stdout)]
+                if len(dims) != 2:
+                    return data
+                cmd = ["/usr/bin/sips"] + (["-Z", str(SIDE)] if max(dims) > SIDE else []) \
+                    + (["-s", "formatOptions", "72"] if fmt == "JPEG" else []) + [src, "--out", dst]
+            else:
+                cmd = [sys.executable, "-I", "-c", REDUCE_PY, src, dst, fmt, str(SIDE)]
+            ok = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode == 0
+            if ok and os.path.isfile(dst) and 0 < os.path.getsize(dst) < len(data):
+                with open(dst, "rb") as f:
+                    return f.read()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    return data
+
+def cache_path(sid, folder, rel):
+    return os.path.join(cache_dir, sid, folder, rel)
+
+def cache_read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+def cache_write(path, data):
+    """Sin salirse de la cache (las rutas ya vienen limpias: sin .., sin enlaces)"""
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        if not os.path.realpath(os.path.dirname(path)).startswith(cache_dir + os.sep):
             return
-        os.makedirs(os.path.dirname(dest), mode=0o755, exist_ok=True)
-        if not inside(base, dest):
-            return
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dest), prefix=".nexum-")
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".nexum-")
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        os.chmod(tmp, 0o644)
-        try:
-            os.link(tmp, dest)
-        except OSError:
-            pass
-        os.unlink(tmp)
+        os.replace(tmp, path)
     except OSError as e:
-        print("no se ha podido guardar %s: %s" % (dest, e), flush=True)
+        print("no se ha podido guardar en la cache %s: %s" % (path, e), flush=True)
+
+def session_drop(sid):
+    with lock:
+        sessions.pop(sid, None)
+    shutil.rmtree(os.path.join(cache_dir, sid), ignore_errors=True)
+
+def cache_size():
+    total = 0
+    for root, _dirs, files in os.walk(cache_dir):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+def cache_clean(idle):
+    """Borra las sesiones sin usar desde hace idle segundos (y las que no conoce, de antes) y, si entre todas pasan
+    de CACHE_MAX, las que mas tiempo llevan sin usarse"""
+    now = time.time()
+    try:
+        names = [n for n in os.listdir(cache_dir) if SID.match(n)]
+    except OSError:
+        return
+    with lock:
+        used = {n: sessions.get(n, 0) for n in names}
+    for n, t in used.items():
+        if now - t > idle:
+            session_drop(n)
+    if cache_size() > CACHE_MAX:
+        for n, _t in sorted(used.items(), key=lambda x: x[1])[:-1]:
+            session_drop(n)
+            if cache_size() <= CACHE_MAX:
+                break
+
+def cache_loop():
+    while True:
+        time.sleep(300)
+        cache_clean(IDLE)
 
 def redirect_host(url):
     """El nombre al que lleva una redireccion, si es https a un dominio (no una IP ni otro puerto)"""
@@ -114,7 +285,8 @@ def redirect_host(url):
     return host if DOMAIN.match(host) else None
 
 def fetch(domain, rel):
-    """(codigo, datos): 200 con la imagen, 404 si produccion no la tiene, 502 si no se ha podido.
+    """(codigo, datos): 200 con la imagen, 404 si produccion no la tiene, 502 si no se ha podido y 503 si la web
+    real falla o no contesta (5xx, 429, sin respuesta: hay que dejarla en paz un rato).
     Las redirecciones se siguen a mano (hasta 3): solo a https y a un dominio cuyas direcciones, del DNS
     cifrado, sean publicas (curl no pregunta nunca al DNS del sistema: va con --resolve), nunca a una
     IP privada o de este equipo"""
@@ -135,7 +307,7 @@ def fetch(domain, rel):
             try:
                 r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=90)
             except subprocess.SubprocessError:
-                return 502, b""
+                return 503, b""
             code, ctype, where = (r.stdout.decode(errors="replace").strip().split(" ", 2) + ["", ""])[:3]
             if code in ("301", "302", "303", "307", "308") and where:
                 url = where
@@ -154,6 +326,8 @@ def fetch(domain, rel):
             print("no esta en produccion (%s): https://%s/%s" % (code, domain, rel), flush=True)
             return 404, b""
         print("no se ha podido traer (%s): https://%s/%s" % (code or "sin respuesta", domain, rel), flush=True)
+        if not code or code == "000" or code == "429" or code.startswith("5"):
+            return 503, b""
         return 502, b""
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -163,8 +337,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def session(self):
+        """La sesion del navegador, de su cookie. Sin ella, una nueva: la misma para todo lo que pida ese navegador
+        en los primeros 20 segundos (una pagina pide muchas imagenes a la vez, antes de tener la cookie)"""
+        c = http.cookies.SimpleCookie()
+        try:
+            c.load(self.headers.get("Cookie") or "")
+        except http.cookies.CookieError:
+            pass
+        sid = c[COOKIE].value if COOKIE in c else ""
+        now = time.time()
+        with lock:
+            if SID.match(sid):
+                sessions[sid] = now
+                return sid
+            who = hashlib.sha256(("%s|%s" % (self.headers.get("User-Agent"), self.headers.get("X-Forwarded-For")))
+                                 .encode(errors="replace")).hexdigest()
+            p = pending.get(who)
+            fresh = not (p and now - p[1] < 20)
+            sid = secrets.token_hex(10) if fresh else p[0]
+            pending[who] = (sid, now)
+            for k in [k for k, v in pending.items() if now - v[1] > 60]:
+                del pending[k]
+            sessions[sid] = now
+        self.cookie = sid
+        # (otra sesion: el navegador de la de antes se habra cerrado; si lleva un rato sin usarse, fuera)
+        if fresh:
+            threading.Thread(target=cache_clean, args=(IDLE_ON_NEW,), daemon=True).start()
+        return sid
+
     def answer(self, code, data=b"", ctype="text/plain; charset=utf-8"):
         self.send_response(code)
+        if getattr(self, "cookie", None):
+            self.send_header("Set-Cookie", "%s=%s; Path=/; HttpOnly; SameSite=Lax" % (COOKIE, self.cookie))
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
@@ -179,6 +384,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self):
+        # (la cookie de una sesion nueva: solo en la respuesta en la que se crea; la conexion puede seguir abierta)
+        self.cookie = None
         # Solo lo que manda el Apache de este equipo: con su cabecera (una web no puede ponerla sin
         # permiso) y a esta direccion (otro nombre que lleve a 127.0.0.1 no vale)
         if self.headers.get("X-Nexum-Imagenes") != "1" or self.headers.get("Host") not in (
@@ -202,6 +409,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             return self.answer(404)
         domain = projects().get(folder)
+        # (en pausa: no se pide nada a produccion; lo que ya esta en local lo sirve Apache)
+        if domain and folder in paused():
+            return self.answer(404)
         root = os.path.join(htdocs, folder)
         if not domain or not os.path.isdir(root) or os.path.islink(root):
             return self.answer(404)
@@ -211,39 +421,51 @@ class Handler(http.server.BaseHTTPRequestHandler):
         base = os.path.realpath(os.path.join(root, base_rel)) if os.path.isdir(os.path.join(root, base_rel)) \
             else os.path.join(os.path.realpath(os.path.join(root, "wp-content")), "uploads")
         dest = os.path.join(root, rel)
-        ctype = TYPES.get(rel.rsplit(".", 1)[-1].lower(), "application/octet-stream")
-        # (ya esta: la sirve, sin salirse de su carpeta)
+        ext = rel.rsplit(".", 1)[-1].lower()
+        ctype = TYPES.get(ext, "application/octet-stream")
+        # (ya esta en su carpeta: la sirve, sin salirse de ella)
         if os.path.isfile(dest) and inside(base, dest):
             with open(dest, "rb") as f:
                 return self.answer(200, f.read(), ctype)
-        key = (folder, rel)
+        # (ya esta en la cache de esta sesion del navegador: sin pedir nada)
+        sid = self.session()
+        cached = cache_path(sid, folder, rel)
+        data = cache_read(cached)
+        if data is not None:
+            return self.answer(200, data, ctype)
+        key = (sid, folder, rel)
         now = time.time()
         with lock:
-            if missing.get(key, 0) > now:
+            if missing.get((folder, rel), 0) > now:
                 return self.answer(404)
+            # (la web real ha fallado hace poco: no se le insiste)
+            if down.get(domain, 0) > now:
+                return self.answer(503)
             ev = fetching.get(key)
             first = ev is None
             if first:
                 ev = fetching[key] = threading.Event()
         if not first:
             ev.wait(90)
-            if os.path.isfile(dest) and inside(base, dest):
-                with open(dest, "rb") as f:
-                    return self.answer(200, f.read(), ctype)
-            return self.answer(404)
+            data = cache_read(cached)
+            return self.answer(200, data, ctype) if data is not None else self.answer(404)
         try:
             with busy:
                 code, data = fetch(domain, rel)
             if code == 200:
-                # (los .svg no se guardan: Apache los serviria tal cual y, abiertos solos, podrian llevar
-                # scripts de la web real en la local. Este los sirve sin scripts, cada vez)
-                if ctype == "image/svg+xml":
-                    return self.answer(200, data, ctype)
-                save(base, dest, data)
+                # (reducida, a la cache de la sesion. Los .svg tambien: de aqui solo salen por este intermediario,
+                # que los sirve sin scripts)
+                data = reduce(data, ext)
+                cache_write(cached, data)
                 return self.answer(200, data, ctype)
             if code == 404:
+                missing_add((folder, rel), now + MISSING_TTL)
+            elif code == 503:
+                code = 502
                 with lock:
-                    missing[key] = now + 300
+                    if down.get(domain, 0) <= time.time():
+                        print("%s no contesta bien: 2 minutos sin pedirle nada" % domain, flush=True)
+                    down[domain] = time.time() + DOWN_TTL
             return self.answer(code)
         finally:
             with lock:
@@ -254,6 +476,12 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+missing_load()
+threading.Thread(target=missing_compact, daemon=True).start()
+# (la cache empieza vacia: la de antes era de otras sesiones)
+shutil.rmtree(cache_dir, ignore_errors=True)
+os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+threading.Thread(target=cache_loop, daemon=True).start()
 srv = Server(("127.0.0.1", port), Handler)
 # (aparte de la terminal o la tarea que lo arranca: sigue aunque se cierren)
 try:
@@ -278,9 +506,11 @@ function media_local_pid() {
     ps -o command= -p "$p" 2> /dev/null | grep -q -- " nexum-imagenes $MEDIA_LOCAL_PORT " && echo "$p"
 }
 
-# ¿Algun proyecto con imagenes de produccion?
+# ¿Algun proyecto con imagenes de produccion (y no en pausa)?
 function media_local_wanted() {
-    grep -qE '^[A-Za-z0-9_][A-Za-z0-9_.-]*\|[a-z0-9.-]+$' "$MEDIA_PROJECTS_FILE" 2> /dev/null
+    awk -F'|' 'FILENAME == ARGV[1] { p[$0] = 1; next }
+        $1 ~ /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/ && $2 ~ /^[a-z0-9.-]+$/ && NF == 2 && !($1 in p) { ok = 1 }
+        END { exit !ok }' "$([ -f "$MEDIA_PAUSED_FILE" ] && echo "$MEDIA_PAUSED_FILE" || echo /dev/null)" "$MEDIA_PROJECTS_FILE" 2> /dev/null
 }
 
 function media_local_start() {
@@ -296,7 +526,8 @@ function media_local_start() {
     rm -f "$MEDIA_LOCAL_PID"
     ( cd / && exec env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin python3 -I -c "$MEDIA_LOCAL_PY" \
         nexum-imagenes "$MEDIA_LOCAL_PORT" "$MEDIA_PROJECTS_FILE" "$HTDOCS_DIR" "$PS_IMAGES_DOH" \
-        "$APP_NAME/$APP_VERSION" "$MEDIA_LOCAL_PID" ) < /dev/null >> "$MEDIA_LOCAL_LOG" 2>&1 &
+        "$APP_NAME/$APP_VERSION" "$MEDIA_LOCAL_PID" "$MEDIA_PAUSED_FILE" "$MEDIA_LOCAL_MISSING" \
+        "$MEDIA_LOCAL_CACHE" ) < /dev/null >> "$MEDIA_LOCAL_LOG" 2>&1 &
     for i in $(seq 30); do
         sleep 0.1
         [ -n "$(media_local_pid)" ] && curl -q -s --noproxy '*' --max-time 1 -o /dev/null -H "X-Nexum-Imagenes: 1" \
@@ -323,6 +554,8 @@ function media_local_stop() {
     done
     kill -0 "$p" 2> /dev/null && kill -9 "$p" 2> /dev/null
     rm -f "$MEDIA_LOCAL_PID"
+    # (su cache, con el: era de las sesiones de los navegadores)
+    rm -rf "$MEDIA_LOCAL_CACHE"
 }
 
 # En marcha solo con la version activa en marcha y algun proyecto con imagenes de produccion (va con
@@ -349,9 +582,9 @@ function media_local_vhosts() {
     [ -f "$vf" ] || return 0
     mkdir -p -m 700 "$LOG_DIR" || return 1
     copy=$(mktemp "$LOG_DIR/vhosts-imagenes-XXXXXX") || return 1
-    python3 -I - "$vf" "$copy" "$HTDOCS_DIR" "$MEDIA_PROJECTS_FILE" "$MEDIA_LOCAL_PORT" "$MEDIA_IMG_EXT" << 'EOF'
+    python3 -I - "$vf" "$copy" "$HTDOCS_DIR" "$MEDIA_PROJECTS_FILE" "$MEDIA_LOCAL_PORT" "$MEDIA_IMG_EXT" "$MEDIA_PAUSED_FILE" << 'EOF'
 import os, re, sys
-src, dst, htdocs, conf, port, ext = sys.argv[1:7]
+src, dst, htdocs, conf, port, ext, paused_file = sys.argv[1:8]
 lines = open(src, encoding="utf-8", errors="surrogateescape", newline="").read().split("\n")
 want = {}
 try:
@@ -359,6 +592,12 @@ try:
         f = l.rstrip("\n").split("|")
         if len(f) == 2 and re.match(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$", f[0]) and re.match(r"^[a-z0-9.-]+$", f[1]):
             want[f[0]] = f[1]
+except OSError:
+    pass
+# (en pausa: sin reglas, como si no tuviera)
+try:
+    for l in open(paused_file, errors="replace"):
+        want.pop(l.strip(), None)
 except OSError:
     pass
 def kind(folder):

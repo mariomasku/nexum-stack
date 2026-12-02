@@ -596,6 +596,11 @@ class NvGithub:
         sw.connect("notify::active", lambda w, _p: (setattr(self, "repos_all", w.get_active()),
                                                     self.nv_repos_load(cache=True), self.nv_repos_load()))
         bar.pack_start(sw, False, False, 0)
+        # (buscar plugins, módulos o ficheros en todos los repositorios, en GitHub, sin clonarlos)
+        find = nv_button("system-search-symbolic", "Buscar en los repositorios…",
+                         "Buscar un plugin de WordPress, un módulo de PrestaShop o un fichero en todos los repositorios, "
+                         "con su versión, y exportar la lista", lambda *_: self.nv_repos_search_dialog(), "nv-azul")
+        bar.pack_end(find, False, False, 0)
         if loading or getattr(self, "repos_loading", False):
             bar.pack_end(Gtk.Spinner(active=True), False, False, 0)
         else:
@@ -668,6 +673,155 @@ class NvGithub:
     def nv_repo_copy(self, repo):
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("git@github.com:%s.git" % repo["full"], -1)
         self.toast("Repositorio copiado: %s" % repo["name"])
+
+    # ------------------------------------------------------------------ buscar en los repositorios
+    def nv_repos_search_dialog(self):
+        """«Buscar en los repositorios…»: un plugin de WordPress o un módulo de PrestaShop (por su nombre) o un fichero
+        (por su nombre o su ruta), en todos los repositorios de la cuenta, en GitHub y sin clonarlos. Va como una tarea
+        (con su avance) y, al acabar, sale la lista de lo encontrado, con su versión, para exportarla."""
+        last = getattr(self, "repos_find", {"q": "", "files": False, "all": False})
+        dlg = Gtk.Dialog(title="Buscar en los repositorios", transient_for=self.win, modal=True, use_header_bar=True)
+        dlg.set_default_size(620, -1)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
+        box.pack_start(label("Buscar en los repositorios de GitHub", "nv-titulo"), False, False, 0)
+        box.pack_start(label("Se mira cada repositorio en GitHub (su rama principal), sin clonarlo. Sirve para saber en qué "
+                             "proyectos está un plugin o un módulo con una vulnerabilidad, y con qué versión.",
+                             "nv-tenue", wrap=True, max_width_chars=70, xalign=0), False, False, 0)
+        entry = Gtk.Entry(text=last["q"], activates_default=True, placeholder_text="contact-form-7, wp-file-manager, *.ico…")
+        box.pack_start(entry, False, False, 0)
+        kinds = Gtk.Box(spacing=18)
+        plug = Gtk.RadioButton.new_with_label_from_widget(None, "Plugins de WordPress y módulos de PrestaShop")
+        files = Gtk.RadioButton.new_with_label_from_widget(plug, "Ficheros (por su nombre o, con /, su ruta)")
+        files.set_active(last["files"])
+        kinds.pack_start(plug, False, False, 0)
+        kinds.pack_start(files, False, False, 0)
+        box.pack_start(kinds, False, False, 0)
+        hint = label("", "nv-chico", "nv-tenue", wrap=True, max_width_chars=80, xalign=0)
+
+        def show_hint(*_):
+            hint.set_label("Lo que lleva ese texto en su nombre (* y ?, como en la terminal): busca las carpetas de "
+                           "wp-content/plugins y los módulos de PrestaShop, y lee la versión de cada uno."
+                           if plug.get_active() else
+                           "Los ficheros cuyo nombre lleva ese texto, en todo el repositorio. Con /, su ruta entera: "
+                           "*/uploads/*.php busca PHP dentro de uploads.")
+        plug.connect("toggled", show_hint)
+        show_hint()
+        box.pack_start(hint, False, False, 0)
+        every = Gtk.CheckButton(label="Todos los repositorios (no solo los de sus prefijos)", active=last["all"])
+        box.pack_start(every, False, False, 0)
+        dlg.get_content_area().add(box)
+        dlg.add_button("Cancelar", Gtk.ResponseType.CANCEL)
+        go = css(dlg.add_button("Buscar", Gtk.ResponseType.ACCEPT), "verde")
+        dlg.set_default_response(Gtk.ResponseType.ACCEPT)
+        entry.connect("changed", lambda e: go.set_sensitive(bool(e.get_text().strip())))
+        go.set_sensitive(bool(entry.get_text().strip()))
+        dlg.show_all()
+        resp = run_dialog(dlg)
+        q, want_files, want_all = entry.get_text().strip(), files.get_active(), every.get_active()
+        dlg.destroy()
+        if resp != Gtk.ResponseType.ACCEPT or not q:
+            return
+        self.repos_find = {"q": q, "files": want_files, "all": want_all}
+        folder = os.path.join(LOG_DIR, "temporal")
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        out = os.path.join(folder, "busqueda-repositorios-%d.txt" % os.getpid())
+        args = ["github", "buscar", q, "--salida", out] + (["--ficheros"] if want_files else []) + (["--todos"] if want_all else [])
+
+        def done(ok, *_):
+            if ok:
+                self.nv_repos_search_results(out)
+        # (una tarea de las de siempre: con «Seguir en segundo plano» y, si hay otra, en la cola. Al acabar, la lista)
+        self.run_task("Buscando «%s» en los repositorios" % q, args, on_done=done)
+
+    def nv_repos_search_results(self, path):
+        """La lista de lo encontrado (lo que ha escrito «nexum github buscar … --salida»): proyecto, tipo, nombre,
+        versión y ruta; al pulsar dos veces una fila, se abre en GitHub. Con «Exportar CSV…»."""
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                lines = [l.rstrip("\n").split("|") for l in f]
+            os.remove(path)
+        except OSError as exc:
+            message(self.win, "No se ha podido leer el resultado de la búsqueda", str(exc), Gtk.MessageType.ERROR)
+            return
+        head = next((l for l in lines if l[0] == "T" and len(l) >= 5), ["T", "", "plugins", "0", ""])
+        rows = [l[1:8] for l in lines if l[0] == "B" and len(l) >= 8]
+        notes = [l[1:3] for l in lines if l[0] == "N" and len(l) >= 3]
+        names = {"plugin": "Plugin", "plugin-fichero": "Plugin", "modulo": "Módulo", "fichero": "Fichero"}
+        dlg = Gtk.Dialog(title="Búsqueda en los repositorios", transient_for=self.win, modal=True, use_header_bar=True)
+        dlg.set_default_size(1000, 640)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=18)
+        projects = len({r[0] for r in rows})
+        box.pack_start(label("«%s»: %s en %s" % (head[1], plural(len(rows), "resultado", "resultados"),
+                                                 plural(projects, "proyecto", "proyectos")), "nv-titulo"), False, False, 0)
+        box.pack_start(label("%s · %s repositorios mirados · %s. Pulsa dos veces una fila para abrirla en GitHub."
+                             % ("Ficheros" if head[2] == "ficheros" else "Plugins de WordPress y módulos de PrestaShop",
+                                head[3], head[4]), "nv-chico", "nv-tenue", xalign=0, wrap=True), False, False, 0)
+        store = Gtk.ListStore(str, str, str, str, str, str)
+        for full, branch, kind, name, ver, rel, url in rows:
+            store.append([full.split("/", 1)[-1], names.get(kind, kind), name, ver or "—", rel, url])
+        view = Gtk.TreeView(model=store)
+        for n, (title, expand) in enumerate((("Proyecto", False), ("Tipo", False), ("Nombre", False), ("Versión", False),
+                                             ("Ruta", True))):
+            cell = Gtk.CellRendererText(ellipsize=3 if expand else 0)
+            col = Gtk.TreeViewColumn(title, cell, text=n)
+            col.set_resizable(True)
+            col.set_sort_column_id(n)
+            col.set_expand(expand)
+            view.append_column(col)
+        view.connect("row-activated", lambda v, tp, _c: self.open_uri(store[tp][5]))
+        sw = Gtk.ScrolledWindow(vexpand=True)
+        sw.add(view)
+        box.pack_start(sw, True, True, 0)
+        if not rows:
+            box.pack_start(label("No está en ningún repositorio.", "nv-tenue", xalign=0), False, False, 0)
+        if notes:
+            box.pack_start(label("No se han podido mirar del todo: " + "; ".join("%s (%s)" % (r, t) for r, t in notes[:8])
+                                 + (" y %d más" % (len(notes) - 8) if len(notes) > 8 else ""),
+                                 "nv-chico", "aviso", xalign=0, wrap=True), False, False, 0)
+        dlg.get_content_area().add(box)
+        again = dlg.add_button("Nueva búsqueda…", 1)
+        export = css(dlg.add_button("Exportar CSV…", 2), "verde")
+        export.set_sensitive(bool(rows))
+        dlg.add_button("Cerrar", Gtk.ResponseType.CLOSE)
+        _ = again
+        dlg.show_all()
+        while True:
+            resp = run_dialog(dlg)
+            if resp == 2:
+                self.nv_repos_search_csv(head[1], rows, names)
+                continue
+            dlg.destroy()
+            if resp == 1:
+                self.nv_repos_search_dialog()
+            return
+
+    def nv_repos_search_csv(self, query, rows, names):
+        """Exportar CSV…: la lista en una hoja de cálculo (separada por ;, con su codificación para Excel), en Descargas
+        de partida."""
+        dlg = Gtk.FileChooserDialog(title="Exportar la búsqueda", transient_for=self.win, action=Gtk.FileChooserAction.SAVE,
+                                    do_overwrite_confirmation=True)
+        dlg.add_button("Cancelar", Gtk.ResponseType.CANCEL)
+        css(dlg.add_button("Exportar", Gtk.ResponseType.ACCEPT), "verde")
+        dlg.set_default_response(Gtk.ResponseType.ACCEPT)
+        dlg.set_current_folder(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.expanduser("~"))
+        slug = re.sub(r"[^A-Za-z0-9._-]+", "-", query).strip("-")[:40] or "busqueda"
+        dlg.set_current_name("busqueda-%s-%s.csv" % (slug, time.strftime("%Y%m%d-%H%M")))
+        path = dlg.get_filename() if run_dialog(dlg) == Gtk.ResponseType.ACCEPT else None
+        dlg.destroy()
+        if not path:
+            return
+        if not path.lower().endswith(".csv"):
+            path += ".csv"
+        try:
+            with open(path, "w", encoding="utf-8-sig", newline="") as f:
+                w = csv.writer(f, delimiter=";")
+                w.writerow(["Proyecto", "Repositorio", "Rama", "Tipo", "Nombre", "Versión", "Ruta", "Enlace"])
+                for full, branch, kind, name, ver, rel, url in rows:
+                    w.writerow([full.split("/", 1)[-1], full, branch, names.get(kind, kind), name, ver, rel, url])
+        except OSError as exc:
+            message(self.win, "No se ha podido guardar la hoja de cálculo", str(exc), Gtk.MessageType.ERROR)
+            return
+        self.toast("Exportada: %s" % os.path.basename(path))
 
     def nv_repo_fetch(self, repo):
         # (solo con git, en su carpeta y sin sudo: va ya, al lado de la que siga, si no es de la misma carpeta)
@@ -1039,10 +1193,10 @@ class NvGithub:
             lb.add(row)
         box.show_all()
 
-    def nv_place_buttons(self, acts, btns, fixed=(), conf=None):
-        """Los botones del visor (clave: botón) en acts: los que se ven, en su orden y con su estilo. fixed:
+    def nv_place_buttons(self, acts, btns, fixed=(), conf=None, visor="proyectos"):
+        """Los botones de un visor (clave: botón) en acts: los que se ven en él, en su orden y con su estilo. fixed:
         los que van siempre (botón, icono, nombre), ya colocados: con el mismo estilo y el mismo tamaño."""
-        conf = conf or buttons_conf()
+        conf = conf or buttons_conf(visor)
         for key in conf["order"]:
             if key in btns and key not in conf["hidden"]:
                 b = btns[key]
@@ -1100,29 +1254,46 @@ class NvGithub:
         b.set_valign(Gtk.Align.CENTER)
         b.show_all()
 
-    def nv_buttons_dialog(self):
-        """Personalizar los botones del visor: cuáles se ven, en qué orden y cómo. El orden, arrastrándolos en la
-        vista previa; al pulsar uno, se oculta o se vuelve a ver (los ocultos, apagados)."""
+    def nv_buttons_dialog(self, visor="proyectos"):
+        """Personalizar los botones de cada visor (el de arriba, el de Proyectos y el de Docker): cuáles se ven y en qué
+        orden, y cómo (el estilo y los tamaños, de todos). El orden, arrastrándolos en la vista previa; al pulsar uno, se
+        oculta o se vuelve a ver (los ocultos, apagados). Se abre en el visor desde el que se pide."""
         conf = buttons_conf()
         up = getattr(self, "visor_mode", None) == "arriba"
+        visors = [(k, n) for k, n in VISORS if k != "arriba" or up]
+        cur = {"v": visor if visor in dict(visors) else "proyectos"}
         dlg = Gtk.Dialog(title="Botones del proyecto", transient_for=self.win, modal=True, use_header_bar=True)
         dlg.set_default_size(760, -1)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
-        box.pack_start(label("Botones del visor del proyecto", "nv-titulo"), False, False, 0)
-        box.pack_start(label("Para el proyecto cargado y el de Docker. ⋮, el último, y los propios de Docker (Versiones de "
-                             "PHP, Arrancar o Parar) se ven siempre. Unlink es solo del proyecto cargado, y Correo y "
-                             "Terminal, del visor de arriba. «Icono y nombre en horizontal», solo en el visor clásico: en "
-                             "el de arriba van siempre cuadrados.",
+        box.pack_start(label("Botones de los visores", "nv-titulo"), False, False, 0)
+        box.pack_start(label("Cada visor, con los suyos: el %sde Proyectos (el proyecto cargado) y el de cada proyecto de "
+                             "Docker. ⋮, el último, y los propios de Docker (Versiones de PHP, Arrancar o Parar) se ven "
+                             "siempre; Docker, Actualizar y Unlink son solo del proyecto cargado. El estilo y los "
+                             "tamaños valen para todos. "
+                             "«Icono y nombre en horizontal», solo en Proyectos y Docker: arriba van siempre cuadrados."
+                             % ("de arriba, el " if up else ""),
                              "nv-tenue", wrap=True, max_width_chars=100), False, False, 0)
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.pack_start(side, False, False, 0)
         grid = Gtk.Grid(column_spacing=12, row_spacing=10)
-        grid.attach(label("Estilo", valign=Gtk.Align.CENTER), 0, 0, 1, 1)
+        # (qué visor se está eligiendo: los botones de uno no cambian los de los otros)
+        grid.attach(label("Visor", valign=Gtk.Align.CENTER, xalign=0), 0, 0, 1, 1)
+        pick = css(Gtk.Box(halign=Gtk.Align.START), "linked")
+        first = None
+        for key, name in visors:
+            rb = Gtk.RadioButton.new_with_label_from_widget(first, name)
+            rb.set_mode(False)
+            rb.set_active(key == cur["v"])
+            rb.connect("toggled", lambda w, k=key: w.get_active() and (cur.update(v=k), show_preview()))
+            pick.pack_start(rb, False, False, 0)
+            first = first or rb
+        grid.attach(pick, 1, 0, 2, 1)
+        grid.attach(label("Estilo", valign=Gtk.Align.CENTER, xalign=0), 0, 1, 1, 1)
         combo = Gtk.ComboBoxText(hexpand=True)
         for key, text in BUTTON_STYLES:
             combo.append(key, text)
         combo.set_active_id(conf["style"])
-        grid.attach(combo, 1, 0, 2, 1)
+        grid.attach(combo, 1, 1, 2, 1)
         # (el tamaño del visor de arriba, aparte: de su tamaño de siempre a un poco más grande)
         top_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, TOP_VISOR_SIDE, TOP_VISOR_MAX, 4)
         top_scale.set_draw_value(False)
@@ -1134,32 +1305,34 @@ class NvGithub:
         scale.set_hexpand(True)
         scale.set_value(conf["size"])
         size_lbl = label("", "nv-mono", "nv-tenue", width_chars=9)
-        # (con el visor arriba, el otro tamaño es el de los botones de Docker y de los demás proyectos)
+        # (con el visor arriba, el otro tamaño es el de los botones de Proyectos y Docker)
         sizes = [("Tamaño arriba", top_scale, top_lbl), ("Tamaño en Proyectos\ny Docker", scale, size_lbl)] if up \
             else [("Tamaño", scale, size_lbl)]
-        for n, (text, sc, lbl) in enumerate(sizes, 1):
-            grid.attach(label(text, valign=Gtk.Align.CENTER), 0, n, 1, 1)
+        for n, (text, sc, lbl) in enumerate(sizes, 2):
+            grid.attach(label(text, valign=Gtk.Align.CENTER, xalign=0), 0, n, 1, 1)
             grid.attach(sc, 1, n, 1, 1)
             grid.attach(lbl, 2, n, 1, 1)
         side.pack_start(grid, False, False, 0)
-        # Vista previa: todos los botones, como quedarán en el visor %s (con ⋮, el último). Se ordenan arrastrándolos
-        side.pack_start(label("Así quedan%s. Arrastra un botón para cambiarlo de sitio; púlsalo para ocultarlo o volver "
-                              "a verlo (los ocultos, apagados)." % (" arriba" if up else ""),
-                              "nv-chico", "nv-tenue", wrap=True, max_width_chars=100), False, False, 0)
+        # Vista previa: los botones del visor elegido, como quedarán (con ⋮, el último). Se ordenan arrastrándolos
+        hint = label("", "nv-chico", "nv-tenue", wrap=True, max_width_chars=100, xalign=0)
+        side.pack_start(hint, False, False, 0)
         # (en varias filas si no caben: se ven todos, del tamaño que tendrán)
         preview = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8,
                               max_children_per_line=14, homogeneous=False, margin=4)
-        if up:
-            css(preview, "nv-visor-arriba")
         side.pack_start(preview, False, False, 0)
         # (drop, a mano en las pruebas: el arrastre de verdad necesita el ratón)
         preview.nv_drop = lambda *a: drop(*a)
+        preview.nv_visor = lambda k: [rb.set_active(True) for rb in pick.get_children()
+                                      if rb.get_label() == dict(visors)[k]]
         touched = {"size": False}
         target = [Gtk.TargetEntry.new("nexum/boton-visor", Gtk.TargetFlags.SAME_APP, 0)]
 
+        def mine():
+            return conf["visores"][cur["v"]]
+
         def drop(key, onto, after):
             """Pone key delante (o detrás) de onto; onto None: al final, delante de ⋮."""
-            o = conf["order"]
+            o = mine()["order"]
             if key == onto or key not in o:
                 return
             o.remove(key)
@@ -1167,7 +1340,8 @@ class NvGithub:
             GLib.idle_add(lambda: (show_preview(), False)[1])
 
         def toggle(key):
-            (conf["hidden"].discard if key in conf["hidden"] else conf["hidden"].add)(key)
+            hidden = mine()["hidden"]
+            (hidden.discard if key in hidden else hidden.add)(key)
             GLib.idle_add(lambda: (show_preview(), False)[1])
 
         def mark(w, cls):
@@ -1203,11 +1377,19 @@ class NvGithub:
             side_px = max(conf["size"], BUTTON_SIZE_NAMED) if conf["style"] == "grande" else conf["size"]
             size_lbl.set_label("%d×%d px" % (side_px, side_px) if square else "—")
             top_lbl.set_label("%d×%d px" % (conf["arriba"], conf["arriba"]))
+            top = cur["v"] == "arriba"
+            where = {"arriba": "en el visor de arriba", "proyectos": "en Proyectos", "docker": "en Docker"}[cur["v"]]
+            hint.set_label("Así quedan %s. Arrastra un botón para cambiarlo de sitio; púlsalo para ocultarlo o volver a "
+                           "verlo (los ocultos, apagados)." % where)
+            ctx = preview.get_style_context()
+            (ctx.add_class if top else ctx.remove_class)("nv-visor-arriba")
             preview.foreach(preview.remove)
             look = dict(conf, style="grande", size=conf["arriba"], compacto=True,
-                        sin_nombre=conf["style"] == "icono") if up else dict(conf)
-            # (en la vista previa salen todos, también los ocultos: apagados, para poder volver a verlos)
-            look["hidden"] = set()
+                        sin_nombre=conf["style"] == "icono") if top else dict(conf)
+            # (los de este visor: Docker, Actualizar y Unlink, solo en el del proyecto cargado. Salen todos, también
+            # los ocultos: apagados, para poder volver a verlos)
+            order = [k for k in mine()["order"] if k not in LOADED_ONLY or cur["v"] != "docker"]
+            look.update(order=order, hidden=set())
             btns = {}
             for key, name, _spec in VISOR_BUTTONS:
                 btns[key] = nv_button(button_icon(visor_spec(key), 18), name, None, None, "nv-proyecto-btn")
@@ -1216,23 +1398,23 @@ class NvGithub:
             row = Gtk.Box()
             self.nv_place_buttons(row, btns, fixed, look)
             names = dict((k, n) for k, n, _i in VISOR_BUTTONS)
-            for key in conf["order"]:
+            for key in order:
                 b = btns[key]
                 if b.get_parent():
                     b.get_parent().remove(b)
-                hidden = key in conf["hidden"]
+                hidden = key in mine()["hidden"]
                 b.set_opacity(0.35 if hidden else 1)
                 b.set_tooltip_text("%s (oculto): púlsalo para verlo; arrástralo para cambiarlo de sitio" % names[key]
                                    if hidden else
                                    "%s: arrástralo para cambiarlo de sitio; púlsalo para ocultarlo" % names[key])
                 b.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, target, Gdk.DragAction.MOVE)
                 b.connect("drag-begin", drag_icon)
-                b.connect("drag-end", lambda w, _c, k=key: w.set_opacity(0.35 if k in conf["hidden"] else 1))
+                b.connect("drag-end", lambda w, _c, k=key: w.set_opacity(0.35 if k in mine()["hidden"] else 1))
                 b.connect("drag-data-get", lambda _w, _c, data, *_a, k=key: data.set(data.get_target(), 8,
                                                                                      k.encode("utf-8")))
                 make_drop(b, key)
                 b.connect("clicked", lambda _w, k=key: toggle(k))
-                if up:
+                if top:
                     b.get_style_context().add_class("nv-visor-btn")
                 preview.add(b)
             # ⋮, siempre el último: soltar encima de él lleva al final
@@ -1241,8 +1423,15 @@ class NvGithub:
             more.set_sensitive(True)
             more.set_tooltip_text("Siempre el último: suelta aquí un botón para llevarlo al final")
             make_drop(more, None, after_all=True)
-            if up:
-                more.get_style_context().add_class("nv-visor-btn")
+            if top:
+                # (arriba, como en la barra: sin recuadro, con los tres puntos blancos)
+                more.remove(more.get_child())
+                more.add(MoreDots())
+                ctx = more.get_style_context()
+                for c in ("nv-proyecto-btn", "nv-boton-cuadrado"):
+                    ctx.remove_class(c)
+                ctx.add_class("nv-mas-arriba")
+                more.set_size_request(-1, conf["arriba"])
             preview.add(more)
             for child in preview.get_children():
                 child.set_can_focus(False)
@@ -1265,7 +1454,9 @@ class NvGithub:
         show_preview()
 
         def reset(*_):
-            conf.update(order=[k for k, _n, _i in VISOR_BUTTONS], hidden=set())
+            # (todos los visores, con todos sus botones en el orden de siempre)
+            for key, _n in VISORS:
+                conf["visores"][key] = {"order": [k for k, _n2, _i in VISOR_BUTTONS], "hidden": set(VISOR_HIDDEN_NEW)}
             touched["size"] = False
             top_scale.set_value(TOP_VISOR_SIDE)
             combo.set_active_id("nombre")

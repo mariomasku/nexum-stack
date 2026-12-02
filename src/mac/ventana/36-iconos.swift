@@ -392,7 +392,8 @@ struct TintIcon: View {
 }
 
 /// Los nombres que se acortan en un botón cuadrado si el entero no cabe debajo de su icono (SQUARE_SHORT_NAMES)
-let SQUARE_SHORT_NAMES: [String: String] = ["phpMyAdmin": "PMA", "Imágenes de producción": "Imágenes"]
+let SQUARE_SHORT_NAMES: [String: String] = ["phpMyAdmin": "PMA", "Imágenes de producción": "Imágenes",
+                                            "Abrir carpeta": "Carpeta", "Limpiar caché": "Caché"]
 
 /// El nombre de un botón cuadrado: entero si cabe en avail puntos con esa letra (y, con maxChars, en esas letras,
 /// como en Linux) y, si no, su forma corta, si tiene

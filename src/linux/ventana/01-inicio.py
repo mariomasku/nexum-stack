@@ -6,6 +6,7 @@
 # se pide en una ventana y se escribe en esa terminal.
 import base64
 import codecs
+import csv
 import fcntl
 import html
 import http.server
@@ -65,6 +66,8 @@ if not os.path.lexists(LOG_DIR) and os.path.isdir(LOG_DIR_OLD) and not os.path.i
 # Copias de seguridad (COPIES_DIR del script): solo las que se piden, y las de los ficheros que cambia el
 # programa si está el ajuste COPIES_FILES_FLAG (nexum copias-ficheros si|no)
 COPIES_DIR = os.path.expanduser("~/nexum-backups")
+# Las listas de ficheros de Actualizar proyecto (LISTS_DIR del script), a la vista (1.60.20)
+LISTS_DIR = os.path.expanduser("~/nexum-listas")
 COPIES_FILES_FLAG = os.path.join(LOG_DIR, "copias-ficheros")
 # Lo que puede durar un túnel de Cloudflare: minutos y cómo se dice
 TUNNEL_TIMES = [(15, "15 minutos"), (30, "30 minutos"), (60, "1 hora"), (120, "2 horas"), (180, "3 horas"),

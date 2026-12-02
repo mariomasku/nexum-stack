@@ -35,10 +35,8 @@ function github_connect() {
         [[ "$token" =~ ^[A-Za-z0-9_]{20,255}$ ]] || { echo "Eso no parece un token de GitHub (ghp_…, github_pat_…)"; return 1; }
     fi
     [ "$DRY" -eq 1 ] && { echo "  [simulacion] se comprobaria el token con GitHub y se guardaria en el Llavero"; return 0; }
-    login=$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -q --proto =https -fsS --max-time 30 -K - \
-        -H "Accept: application/vnd.github+json" -H "User-Agent: nexum-dev-stack" https://api.github.com/user 2> /dev/null \
-        | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["login"])' 2> /dev/null)
-    [ -n "$login" ] || { echo "GitHub no acepta ese token (¿caducado o sin permiso?)"; return 1; }
+    # (si no vale, lo que ha contestado GitHub: que no lo reconoce, que no deja usarlo o que no se ha podido llegar)
+    login=$(github_token_login "$token") || { echo "$login"; return 1; }
     if [ "$1" == --gh ]; then
         github_conf_set ORIGEN gh || return 1
     else

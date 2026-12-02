@@ -1850,10 +1850,12 @@ function install_stack() {
 
     echo "PHP $version"
     # Las ramas antiguas compilan con avisos que los compiladores actuales tratan como errores
-    local php_cflags="-O2" php_cxxflags="-O2" php_cppflags="" php_pc=$pc
+    # El GD de PHP 8.6 solo incluye ft2build.h antes de freetype/freetype.h con HAVE_FT2BUILD_H, que
+    # su configure no define; las FreeType anteriores a la 2.10.3 lo exigen y con todas es lo correcto
+    local php_cflags="-O2" php_cxxflags="-O2" php_cppflags="-DHAVE_FT2BUILD_H" php_pc=$pc
     local php_ssl_pc="$b_ssl/lib/pkgconfig" php_icu_pc="$b_icu/lib/pkgconfig" p=10
     # PHP 7.4 usa TRUE/FALSE, que ICU dejo de definir en la version 68
-    [ "$short" == "7.4" ] && php_cppflags="-DU_DEFINE_FALSE_AND_TRUE=1"
+    [ "$short" == "7.4" ] && php_cppflags+=" -DU_DEFINE_FALSE_AND_TRUE=1"
     # El configure de PHP compila con -fvisibility=hidden, y con el enlazador actual de Apple un
     # programa con main oculto no tiene punto de entrada ("dyld: main executable has no entry
     # point"). PHP 7.4 es la unica rama que ejecuta un programa de prueba (el de GD: "GD build test

@@ -117,7 +117,10 @@ class NvConfiguracion:
 
     # Apartados de Configuración: su nombre en la columna de la izquierda, su icono y el orden (los que no
     # estén aquí, al final)
+    # (General, de Ajustes: la configuración del programa. Mantenimiento, de Sistema: sus registros de errores, los
+    # parches nuevos, la versión nueva del programa y su icono)
     TOOLS_SECTIONS = [("General", "General", "preferences-system-symbolic"),
+                      ("Mantenimiento", "Mantenimiento", "system-software-install-symbolic"),
                       ("Registro de tareas", "Registro de tareas", "document-open-recent-symbolic"),
                       ("Configuración", "Vhosts y hosts", "network-workgroup-symbolic"),
                       ("Seguridad entre webs", "Seguridad entre webs", "security-high-symbolic"),
@@ -132,7 +135,7 @@ class NvConfiguracion:
                       ("Carpetas", "Carpetas", "folder-symbolic"),
                       ("XAMPP sin registrar", "XAMPP sin registrar", "drive-harddisk-symbolic"),
                       ("Información", "Información", "help-about-symbolic")]
-    # Lo que va junto en General, cada uno en su bloque con su título, en este orden
+    # Lo que va junto en Mantenimiento (de Sistema), cada uno en su bloque con su título, en este orden
     GENERAL_PARTS = ["Registro de errores", "Parches nuevos", "Programa"]
     GENERAL_DESC = ("Los registros de errores de la web cargada y de Apache, los parches nuevos de lo que usa Nexum y el "
                     "propio programa")
@@ -181,20 +184,20 @@ class NvConfiguracion:
                         g.reorder_child(desc, 1)
                         break
                 gen.pack_start(g, False, False, 0)
-            found.append(("General", -1, gen))
+            found.append(("Mantenimiento", -1, gen))
         found.sort(key=lambda x: (order.get(x[0], len(order)), x[1]))
         stack = Gtk.Stack(vhomogeneous=False, hhomogeneous=False, hexpand=True,
                           transition_type=Gtk.StackTransitionType.NONE)
         nav = css(Gtk.ListBox(valign=Gtk.Align.START), "nv-nav", "nv-subnav")
         rows = {}
-        self.tools_desc = {"General": self.GENERAL_DESC}
+        self.tools_desc = {"Mantenimiento": self.GENERAL_DESC}
         self.tools_extra = {}
         for title, _n, g in found:
             if title in rows:
                 continue
             # (su nombre va en el título grande de arriba: aquí, sin repetirlo; su explicación, debajo de él.
             # General no: cada uno de sus bloques lleva el suyo)
-            tlbl = None if title == "General" else next((w for w in self.nv_walk(g) if isinstance(w, Gtk.Label)
+            tlbl = None if title == "Mantenimiento" else next((w for w in self.nv_walk(g) if isinstance(w, Gtk.Label)
                                                          and w.get_style_context().has_class("grupo-titulo")), None)
             if tlbl is not None:
                 head = tlbl.get_parent()
@@ -460,7 +463,7 @@ class NvConfiguracion:
         ("registros-versiones", "Registros de las versiones",
          "Lo que apunta cada versión de PHP: Apache (las visitas y los errores, también los de cada web), PHP-FPM, "
          "los errores de PHP y MariaDB. Están en la carpeta logs de cada /opt/lampp-<versión> (el de MariaDB, "
-         "con sus datos). Sirven para buscar por qué falla una web (Sistema, General, Registro de "
+         "con sus datos). Sirven para buscar por qué falla una web (Sistema, Mantenimiento, Registro de "
          "errores). Se vacían, no se borran: Apache, PHP y MariaDB siguen escribiendo en ellos sin pararse. Solo "
          "se pierde lo que decían hasta ahora; las webs y sus BBDD no cambian.",
          "se vacían los registros de Apache, PHP-FPM, PHP y MariaDB de cada versión (siguen en marcha)", True),
@@ -572,11 +575,11 @@ class NvConfiguracion:
                       on_done=lambda *_: self.build_tools())
 
     def nv_tools_show(self, section):
-        """Abre Configuración en ese apartado (su título, como en TOOLS_SECTIONS). Uno de los bloques de General
-        (GENERAL_PARTS): General, con ese bloque arriba."""
+        """Abre Configuración en ese apartado (su título, como en TOOLS_SECTIONS). Uno de los bloques de Mantenimiento
+        (GENERAL_PARTS): Mantenimiento, con ese bloque arriba."""
         part = section if section in self.GENERAL_PARTS else None
         if part:
-            section = "General"
+            section = "Mantenimiento"
         self.tools_section = section
         self.show_tab(config_tab_of(section))
         row = getattr(self, "tools_nav", {}).get(section)
@@ -608,12 +611,12 @@ class NvConfiguracion:
                              "guarda aquí su registro entero: la orden de nexum que se ha ejecutado, todo lo que ha "
                              "dicho, lo mismo que en su ventana, y cómo acabó. Se guardan las %d últimas en %s, solo "
                              "para ti; las contraseñas y los tokens no se escriben." % (TASKS_KEEP, where))
-        # (con más de 4, la lista se desplaza dentro de su recuadro: se ven 4 y el resto, con su barra)
+        # (con más de TASKS_VISIBLE, la lista se desplaza dentro de su recuadro: se ven esas y el resto, con su barra)
         parent = lb.get_parent()
         pos = parent.get_children().index(lb) if isinstance(parent, Gtk.Box) else None
         parent.remove(lb)
         self.tasks_sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
-                                           max_content_height=4 * 58)
+                                           max_content_height=TASKS_VISIBLE * 58)
         self.tasks_sw.add(lb)
         # (el alto, con las filas ya en la ventana: medidas fuera de ella, sin su estilo, salen más bajas)
         lb.connect("size-allocate", lambda *_: GLib.idle_add(self.nv_tasks_fit))
@@ -631,8 +634,8 @@ class NvConfiguracion:
         box.show_all()
 
     def nv_tasks_fill(self):
-        """Las filas del registro de tareas, todas (se ven 4: el resto, desplazando la lista), con «Vaciar el
-        registro…» y «Abrir la carpeta». Se rehacen al empezar y al acabar cada tarea."""
+        """Las filas del registro de tareas, todas (se ven TASKS_VISIBLE: el resto, desplazando la lista), con «Vaciar el
+        registro…», «Abrir la carpeta» y «Abrir las listas de ficheros». Se rehacen al empezar y al acabar cada tarea."""
         lb, line = getattr(self, "tasks_lb", None), getattr(self, "tasks_line", None)
         if lb is None or line is None:
             return
@@ -666,19 +669,31 @@ class NvConfiguracion:
         folder = Gtk.Button(label="Abrir la carpeta")
         folder.connect("clicked", lambda *_: (task_log_dir(), self.open_uri(GLib.filename_to_uri(TASKS_DIR))))
         line.pack_start(folder, False, False, 0)
+        # (1.60.20) las listas enteras de ficheros de Actualizar proyecto, a un clic
+        lists = Gtk.Button(label="Abrir las listas de ficheros", tooltip_text=LISTS_DIR)
+        lists.connect("clicked", lambda *_: self.nv_lists_open())
+        line.pack_start(lists, False, False, 0)
         lb.show_all()
         line.show_all()
 
         self.nv_tasks_fit()
 
+    def nv_lists_open(self):
+        """La carpeta de las listas de ficheros (~/nexum-listas), creándola si aún no hay ninguna."""
+        try:
+            os.makedirs(LISTS_DIR, mode=0o700, exist_ok=True)
+        except OSError:
+            pass
+        self.open_uri(GLib.filename_to_uri(LISTS_DIR))
+
     def nv_tasks_fit(self):
-        """El alto de la lista: el justo de sus 4 primeras filas (con menos, el de las que haya). Con las filas ya
+        """El alto de la lista: el justo de sus TASKS_VISIBLE primeras filas (con menos, el de las que haya). Con las filas ya
         colocadas, el que tienen en la ventana; antes, el que piden. Se mira al rellenarla, al enseñarla y al
         recolocarla, y solo se cambia si es otro (no se repite sin fin)."""
         sw, lb = getattr(self, "tasks_sw", None), getattr(self, "tasks_lb", None)
         if sw is None or lb is None:
             return False
-        rows = lb.get_children()[:4]
+        rows = lb.get_children()[:TASKS_VISIBLE]
         placed = lb.get_mapped() and all(r.get_allocated_height() > 1 for r in rows)
         h = sum(r.get_allocated_height() if placed else r.get_preferred_height()[1] for r in rows)
         # (nunca menos de 3 filas de las de siempre, aunque se midan mal)
@@ -733,7 +748,7 @@ class NvConfiguracion:
         copy = Gtk.Button(label="Copiar")
 
         def on_copy(*_):
-            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(shown["text"], -1)
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(lists_clean(shown["text"]), -1)
             copy.set_label("Copiado")
             GLib.timeout_add(2000, lambda: copy.set_label("Copiar") and False)
         copy.connect("clicked", on_copy)
@@ -743,7 +758,7 @@ class NvConfiguracion:
         hb.pack_end(folder)
         view = css(Gtk.TextView(editable=False, monospace=True, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR,
                                 left_margin=14, right_margin=14, top_margin=10, bottom_margin=10), "log", "nv-consola")
-        view.get_buffer().set_text(text)
+        lists_insert(view.get_buffer(), view.get_buffer().get_start_iter(), text)
         link_lists(view, self.open_uri)
         sw = css(Gtk.ScrolledWindow(vexpand=True), "nv-consola-marco")
         sw.add(view)
@@ -763,7 +778,9 @@ class NvConfiguracion:
                 adj = sw.get_vadjustment()
                 at_end = adj.get_value() >= adj.get_upper() - adj.get_page_size() - 40
                 shown["text"] = text
-                view.get_buffer().set_text(text)
+                buf = view.get_buffer()
+                buf.set_text("")
+                lists_insert(buf, buf.get_start_iter(), text)
                 if at_end:
                     GLib.idle_add(lambda: adj.set_value(adj.get_upper() - adj.get_page_size()) and False)
             return head.get("Resultado", "").startswith("En marcha")
@@ -892,7 +909,7 @@ class NvConfiguracion:
             row = ActionRow("Conviene ponerlos: son parches de seguridad",
                             "\n".join("• " + i for i in shown) + "\n\nLo de ahora sigue funcionando mientras se actualiza "
                             "(se puede seguir en segundo plano). Si no quieres cambiar nada, «Ahora no» lo deja hasta "
-                            "que salga otro parche; siguen en Sistema, General, Parches nuevos.")
+                            "que salga otro parche; siguen en Sistema, Mantenimiento, Parches nuevos.")
             row.add_prefix(icon("software-update-available-symbolic", 18))
             later = Gtk.Button(label="Ahora no", valign=Gtk.Align.CENTER)
             later.connect("clicked", lambda *_: (self.warn_btn.get_popover().popdown(), updates_ignore(res["items"]),

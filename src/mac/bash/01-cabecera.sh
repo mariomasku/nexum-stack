@@ -305,6 +305,8 @@
 #
 #   nexum media-proyecto <carpeta> <dominio de produccion>|quitar
 #       Lo mismo para un WordPress, en el vhost de los proyectos (web.local) mientras este cargado
+#   nexum media-proyecto <carpeta> pausar|reanudar
+#       Deja de pedir nada a produccion (sin olvidar el dominio) o vuelve a hacerlo
 #
 #   nexum ps-imagenes <carpeta> [dominio de produccion]
 #       Descarga de la web real las imagenes de una tienda PrestaShop que faltan en img (productos,

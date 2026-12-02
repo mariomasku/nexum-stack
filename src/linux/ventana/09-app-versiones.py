@@ -438,8 +438,8 @@ class AppVersiones:
                 first.set_active(True)
             w["versions"].show_all()
         if page == 3 and w.get("db_auto", True) and not w["db"].get_text() and not w["nodb"].get_active():
-            base = re.sub(r"[^a-z0-9_]", "_", w["folder"].get_text().strip().lower()).strip("_")[:40]
-            w["db"].set_text(("wp_" + base) if base else "")
+            # (el último tramo de la carpeta: dob-wordpress-panaderia → panaderia)
+            w["db"].set_text(db_name_guess(w["folder"].get_text()))
         w["stack"].set_visible_child_name(str(page))
         self.new_project_check()
 

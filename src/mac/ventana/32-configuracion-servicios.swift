@@ -426,8 +426,11 @@ struct ToolsView: View {
 
     /// Apartados de Configuración (como en Linux): su clave, su nombre en la columna de la izquierda y su icono.
     /// Cada pestaña (Ajustes o Sistema, configTabOf) enseña solo los suyos
+    /// (general, de Ajustes: la configuración del programa; mantenimiento, de Sistema: sus registros de errores y los
+    /// parches nuevos, como en Linux)
     static let sections: [(String, String, String)] = [
         ("general", "General", "slider.horizontal.3"),
+        ("mantenimiento", "Mantenimiento", "arrow.down.circle"),
         ("tareas", "Registro de tareas", "clock.arrow.circlepath"),
         ("hosts", "Vhosts y hosts", "network"),
         ("seguridad", "Seguridad entre webs", "lock.shield"),
@@ -442,8 +445,10 @@ struct ToolsView: View {
         ("carpetas", "Carpetas", "folder"),
         ("oficial", "XAMPP oficial", "externaldrive"),
         ("info", "Información", "info.circle")]
-    /// La explicación de General (cada uno de sus bloques lleva la suya)
-    static let generalDesc = "Los registros de errores de la web cargada y de Apache, los parches nuevos de lo que usa Nexum y el propio programa"
+    /// La explicación de Mantenimiento (cada uno de sus bloques lleva la suya)
+    static let generalDesc = "Los registros de errores de la web cargada y de Apache y los parches nuevos de lo que usa Nexum"
+    /// La explicación de General (Ajustes): la configuración del propio programa
+    static let appDesc = "Cómo se comporta Nexum Dev Stack: cuánto recuerda la contraseña de administrador, qué hace al cerrar la ventana y si se abre al iniciar sesión."
     /// La explicación del Registro de tareas (su apartado propio en Sistema)
     static let tasksDesc = "Cada tarea que lanza la ventana (instalar, activar, arrancar, copiar una BBDD, limpiar…) guarda aquí su registro entero: la orden de nexum que se ha ejecutado, todo lo que ha dicho, lo mismo que en su ventana, y cómo acabó. Se guardan las \(TASKS_KEEP) últimas en ~/.nexum/tareas, solo para ti; las contraseñas y los tokens no se escriben."
 
@@ -540,6 +545,8 @@ struct ToolsView: View {
                 }
             }
             .padding(.top, 10)
+        case "general":
+            appSection()
         case "correo":
             mailCard(d)
         case "admin":
@@ -613,8 +620,28 @@ struct ToolsView: View {
         }
     }
 
-    /// General: el registro de errores, los parches nuevos y el programa, cada uno en su bloque con
-    /// su título y su explicación a la vista
+    /// Ajustes → General: la configuración del propio programa (la contraseña de administrador, al cerrar la ventana y
+    /// al iniciar sesión), como en Linux
+    func appSection() -> some View {
+        TileCard(wide: true) {
+            SudoKeepTile()
+            Tile("Dejar en la barra de menús al cerrar",
+                 "Icono junto al reloj: al cerrar la ventana, la aplicación sigue en él. Desde ahí se abre otra vez, se arranca o para la versión, se abre web.local o se sale.") {
+                Toggle("", isOn: Binding(get: { model.trayOn }, set: { model.setTray($0) }))
+                    .toggleStyle(SwitchToggleStyle()).labelsHidden()
+            }
+            Tile("Abrir al iniciar sesión",
+                 "Nexum Dev Stack se abre al entrar en tu sesión; con el icono en la barra de menús, se queda en él sin abrir la ventana.") {
+                Toggle("", isOn: Binding(get: { model.loginOn }, set: { model.setLoginItem($0) }))
+                    .toggleStyle(SwitchToggleStyle()).labelsHidden()
+            }
+        }
+        // (debajo del título grande de Configuración)
+        .preference(key: ToolsDescKey.self, value: ToolsView.appDesc)
+    }
+
+    /// Sistema → Mantenimiento: el registro de errores y los parches nuevos, cada uno en su bloque con su título y su
+    /// explicación a la vista
     func generalSection(_ d: AppData) -> some View {
         VStack(alignment: .leading, spacing: 30) {
             generalBlock("Registro de errores", "Si la web cargada da un error (el «error crítico» de WordPress), el motivo está en el registro de su vhost: ahí van los errores de PHP. Los de Apache (que no arranca, un vhost mal escrito…), en el general. Lo más reciente está al final.") {
@@ -628,21 +655,6 @@ struct ToolsView: View {
             }
             generalBlock("Parches nuevos", "Los parches de seguridad de todo lo que usa Nexum: cada versión de PHP (PHP, Apache, MariaDB, ProFTPD, Perl y phpMyAdmin, frente a lo último de su rama), Docker Desktop (frente a la que ofrece su actualizador) y las imágenes de Docker (las MariaDB comunes, phpMyAdmin y PHP, frente a Docker Hub), los Node que ha descargado Nexum (frente a lo último de su rama), Mailpit, cloudflared y Nginx. Se busca al abrir la ventana el primer arranque del día y cada pocos arranques. Las versiones XAMPP-X.Y se rehacen (la de ahora sigue funcionando mientras se compila); las XAMPP-X.Y.Z llevan su parche en el nombre: la nueva se instala a su lado. Los contenedores de Docker se rehacen en unos segundos, con sus BBDD. Docker Desktop se instala a mano: antes, «Actualizar todo» copia todas las BBDD de Docker en ~/nexum-backups y abre su descarga.") {
                 componentsCard()
-            }
-            generalBlock("Programa", "El propio Nexum Dev Stack: lo que hace al cerrar la ventana y al iniciar sesión, y la contraseña de administrador.") {
-                TileCard(wide: true) {
-                    Tile("Dejar en la barra de menús al cerrar",
-                         "Icono junto al reloj: al cerrar la ventana, la aplicación sigue en él. Desde ahí se abre otra vez, se arranca o para la versión, se abre web.local o se sale.") {
-                        Toggle("", isOn: Binding(get: { model.trayOn }, set: { model.setTray($0) }))
-                            .toggleStyle(SwitchToggleStyle()).labelsHidden()
-                    }
-                    Tile("Abrir al iniciar sesión",
-                         "Nexum Dev Stack se abre al entrar en tu sesión; con el icono en la barra de menús, se queda en él sin abrir la ventana.") {
-                        Toggle("", isOn: Binding(get: { model.loginOn }, set: { model.setLoginItem($0) }))
-                            .toggleStyle(SwitchToggleStyle()).labelsHidden()
-                    }
-                    SudoKeepTile()
-                }
             }
         }
         // (debajo del título grande de Configuración)
@@ -1060,23 +1072,27 @@ private struct TaskRowHeightsKey: PreferenceKey {
     }
 }
 
+/// Sistema, Registro de tareas, que tiene su apartado: se ven tantas filas; las demás, desplazando la lista (como
+/// TASKS_VISIBLE de Linux)
+let TASKS_VISIBLE = 10
+
 struct TaskLogsCard: View {
     @EnvironmentObject var model: AppModel
     @State private var logs: [TaskLogEntry] = []
-    /// El alto de las 4 primeras filas, medido (hasta medirlas, el de 4 filas de las de siempre)
-    @State private var listHeight: CGFloat = 4 * 58
+    /// El alto de las TASKS_VISIBLE primeras filas, medido (hasta medirlas, el de esas filas de las de siempre)
+    @State private var listHeight: CGFloat = CGFloat(TASKS_VISIBLE) * 58
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // (todas, pero se ven 4: con más, la lista se desplaza dentro de su recuadro, con el alto justo de las
-            // 4 primeras tal como quedan, y nunca menos de 3 filas)
-            if logs.count > 4 {
+            // (todas, pero se ven TASKS_VISIBLE: con más, la lista se desplaza dentro de su recuadro, con el alto justo
+            // de las primeras tal como quedan, y nunca menos de 3 filas)
+            if logs.count > TASKS_VISIBLE {
                 TileCard(wide: true) {
                     ScrollView { VStack(spacing: 0) { rows() } }
                         .frame(height: max(listHeight, 3 * 54))
                         .onPreferenceChange(TaskRowHeightsKey.self) { h in
-                            let first = (0..<4).compactMap { h[$0] }
-                            if first.count == 4 { listHeight = first.reduce(0, +) }
+                            let first = (0..<TASKS_VISIBLE).compactMap { h[$0] }
+                            if first.count == TASKS_VISIBLE { listHeight = first.reduce(0, +) }
                         }
                 }
             } else {
@@ -1091,6 +1107,13 @@ struct TaskLogsCard: View {
                     _ = taskLogDir()
                     NSWorkspace.shared.open(URL(fileURLWithPath: TASKS_DIR))
                 }
+                // (1.60.20) las listas enteras de ficheros de Actualizar proyecto, a un clic
+                Button("Abrir las listas de ficheros") {
+                    try? FileManager.default.createDirectory(atPath: LISTS_DIR, withIntermediateDirectories: true,
+                                                             attributes: [.posixPermissions: 0o700])
+                    NSWorkspace.shared.open(URL(fileURLWithPath: LISTS_DIR))
+                }
+                .help(LISTS_DIR)
             }
         }
         .onAppear { logs = taskLogs() }
@@ -1108,7 +1131,7 @@ struct TaskLogsCard: View {
                     .tip(e.command)
             }
             .background(GeometryReader { g in
-                Color.clear.preference(key: TaskRowHeightsKey.self, value: i < 4 ? [i: g.size.height] : [:])
+                Color.clear.preference(key: TaskRowHeightsKey.self, value: i < TASKS_VISIBLE ? [i: g.size.height] : [:])
             })
         }
     }
@@ -1170,7 +1193,7 @@ let CLEAN_ITEMS: [CleanItem] = [
               desc: "Lo que el programa ha ido apuntando de sus tareas: las instalaciones y actualizaciones de las versiones (y lo que dejan las que fallan), el registro de tareas de la ventana, las listas de ficheros de Actualizar proyecto, los de los servidores de Node parados y el de la compilación de la ventana. Están en ~/.nexum. Solo sirven para ver qué pasó en una tarea anterior o buscar por qué falló. Sus ajustes no se tocan, ni lo que esté usando una tarea o un servidor en marcha: el programa y tus proyectos siguen igual.",
               step: "se borran los registros de ~/.nexum (no sus ajustes ni lo que esté usando una tarea o un servidor de Node en marcha)", on: true),
     CleanItem(key: "registros-versiones", title: "Registros de las versiones",
-              desc: "Lo que apunta cada versión de PHP: Apache (las visitas y los errores, también los de cada web), PHP-FPM, los errores de PHP y MariaDB. Están en xamppfiles/logs de cada /Library/Nexum/XAMPP-<versión> (el de MariaDB, con sus datos). Sirven para buscar por qué falla una web (Sistema, General, Registro de errores). Se vacían, no se borran: Apache, PHP y MariaDB siguen escribiendo en ellos sin pararse. Solo se pierde lo que decían hasta ahora; las webs y sus BBDD no cambian.",
+              desc: "Lo que apunta cada versión de PHP: Apache (las visitas y los errores, también los de cada web), PHP-FPM, los errores de PHP y MariaDB. Están en xamppfiles/logs de cada /Library/Nexum/XAMPP-<versión> (el de MariaDB, con sus datos). Sirven para buscar por qué falla una web (Sistema, Mantenimiento, Registro de errores). Se vacían, no se borran: Apache, PHP y MariaDB siguen escribiendo en ellos sin pararse. Solo se pierde lo que decían hasta ahora; las webs y sus BBDD no cambian.",
               step: "se vacían los registros de Apache, PHP-FPM, PHP y MariaDB de cada versión (siguen en marcha)", on: true),
     CleanItem(key: "caches-proyectos", title: "Cachés de los proyectos",
               desc: "Las páginas y plantillas que WordPress (wp-content/cache, la de sus plugins de caché) y PrestaShop (var/cache y las de Smarty) guardan ya preparadas para ir más deprisa, en cada proyecto de \(HTDOCS). Son solo una copia que se rehace sola: si se limpia, la primera visita a cada página va algo más lenta mientras se vuelve a crear. Nada más del proyecto se toca: ni sus ficheros, ni sus imágenes, ni su BBDD.",
@@ -1183,7 +1206,7 @@ let CLEAN_ITEMS: [CleanItem] = [
               step: "se borran las sesiones de PHP: hay que volver a entrar en phpMyAdmin y en lo que las use", on: false),
 ]
 
-/// Limpiar proyecto (gui-limpiar-proyecto y limpiar-proyecto): cada clave, con su título y lo que se hace
+/// Limpiar caché (gui-limpiar-proyecto y limpiar-proyecto): cada clave, con su título y lo que se hace
 let PROJECT_CLEAN_ITEMS: [(key: String, title: String, step: String)] = [
     ("cache", "Caché", "se vacía su caché"),
     ("registros", "Registros", "se borran sus registros"),
@@ -1319,7 +1342,7 @@ struct SudoKeepTile: View {
             keep.forget()
         })
         return Tile("Contraseña de administrador",
-                    "Para no pedirla en cada tarea: solo en la memoria de la ventana, nunca en un fichero. Se olvida al pasar el plazo, al bloquear la pantalla o al salir del programa") {
+                    "Para no pedirla en cada tarea: solo en la memoria del programa, nunca en un fichero. Con un plazo, se olvida al pasarlo, al bloquear la pantalla o al dormir el Mac; «mientras el programa esté abierto», hasta que salgas de él (también con la ventana escondida)") {
             SearchPicker(selection: choice, items: items, width: 250)
             Button("Olvidarla") {
                 keep.forget()

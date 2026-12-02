@@ -134,9 +134,11 @@ check "borrar: el gestor ya no lo recuerda (y al otro si)" \
 grep -q '^function media_project() {' "$SRC" || exit $fail
 extract "$SRC" media_project media_sync media_saved || exit 1
 grep -q '^function media_sync_link() {' "$SRC" && { extract "$SRC" media_sync_link || exit 1; }
+grep -q '^function media_paused() {' "$SRC" && { extract "$SRC" media_paused media_saved_domain media_pause_set media_project_apply || exit 1; }
 LOCAL_SYNC=0
 media_local_vhosts() { LOCAL_SYNC=$((LOCAL_SYNC + 1)); }
 MEDIA_PROJECTS_FILE=$LOG_DIR/media-produccion
+MEDIA_PAUSED_FILE=$MEDIA_PROJECTS_FILE-pausa
 mkdir -p "$HTDOCS_DIR/blog" "$HTDOCS_DIR/blog2" "$HTDOCS_DIR/tienda2"
 printf '<VirtualHost *:80>\n    DocumentRoot "/opt/lampp/htdocs/web.local"\n    ServerName web.local\n</VirtualHost>\n' > "$ACTIVE_VHOSTS"
 cp "$ACTIVE_VHOSTS" "$W/web.conf"
@@ -164,9 +166,17 @@ check "media_sync: sin cambios, no se tocan los vhosts" '[ ! -e "$W/hecho.log" ]
 ln -sfn tienda2 "$HTDOCS_DIR/web.local"; media_sync > /dev/null
 check "media_sync: con una tienda cargada, web.local sin regla" 'cmp -s "$ACTIVE_VHOSTS" "$W/web.conf"'
 ln -sfn blog2 "$HTDOCS_DIR/web.local"; media_sync > /dev/null
+if grep -q '^function media_pause_set() {' "$SRC"; then
+    o=$(media_project blog2 pausar)
+    check "media-proyecto pausar: web.local sin regla, el dominio se queda (1.60.7)" 'cmp -s "$ACTIVE_VHOSTS" "$W/web.conf" && grep -qx "blog2|blog2.es" "$MEDIA_PROJECTS_FILE" && grep -qx blog2 "$MEDIA_PAUSED_FILE"'
+    o=$(media_project blog2 reanudar)
+    check "media-proyecto reanudar: vuelve su regla (1.60.7)" 'grep -q "https://blog2.es/\$1" "$ACTIVE_VHOSTS" && ! grep -qx blog2 "$MEDIA_PAUSED_FILE"'
+    o=$(media_project blog2 blog2.es pausado)
+    check "media-proyecto con dominio y pausado: se guarda en pausa (1.60.7)" 'grep -qx blog2 "$MEDIA_PAUSED_FILE" && cmp -s "$ACTIVE_VHOSTS" "$W/web.conf"'
+fi
 o=$(media_project blog2 quitar)
-check "media-proyecto quitar: se olvida y web.local sin regla" \
-    '! grep -q blog2 "$MEDIA_PROJECTS_FILE" && cmp -s "$ACTIVE_VHOSTS" "$W/web.conf"'
+check "media-proyecto quitar: se olvida (tambien su pausa) y web.local sin regla" \
+    '! grep -q blog2 "$MEDIA_PROJECTS_FILE" && ! grep -qsx blog2 "$MEDIA_PAUSED_FILE" && cmp -s "$ACTIVE_VHOSTS" "$W/web.conf"'
 
 # ps-imagenes: el descargador, con un curl falso (200, 404, 301 o 403 segun la ruta)
 grep -q '^function ps_images() {' "$SRC" || exit $fail

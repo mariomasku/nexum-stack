@@ -1,10 +1,12 @@
-# Para la ventana: G|dominio guardado de un WordPress o de una tienda (media-proyecto) y D|el de su base
+# Para la ventana: G|dominio guardado de un WordPress o de una tienda (media-proyecto), P|1 si esta en
+# pausa, y D|el de su base
 # (en WordPress, home o siteurl de la tabla options, que el gestor no cambia: el local va en WP_HOME de
 # wp-config.php; en una tienda, el de su shop_url, el mismo que ps-imagenes)
 function gui_wp_prod() {
     local folder=$1 cfg db prefix url
     valid_project "$folder" > /dev/null || return 1
-    echo "G|$(media_saved "$folder")"
+    echo "G|$(media_saved_domain "$folder")"
+    media_paused "$folder" && echo "P|1"
     if is_prestashop "$folder"; then
         url=$(ps_domain "$folder" 2> /dev/null | tr 'A-Z' 'a-z')
         valid_domain "$url" && [[ "$url" != *.local && "$url" != *.test && "$url" != localhost && "$url" != *.localhost ]] && echo "D|$url"

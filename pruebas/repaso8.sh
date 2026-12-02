@@ -89,7 +89,7 @@ done
 check "INVOKER: igual con cualquier tamaño de trozo" '[ $same = 1 ]'
 python3 -c 'import sys; sys.stdout.buffer.write(b"SQL SECURITY /*" + b"x" * 3000000 + b"*/ INVOKER\n")' > "$W/largo.sql"
 check "INVOKER: tambien tras un comentario de 3 MB (mas que un trozo)" '! python3 -I -c "$INVOKER_PY" < "$W/largo.sql" | grep -q INVOKER'
-check "INVOKER: la carga lo usa" 'grep -q "\"\${definer\[@\]}\" | \"\${imp\[@\]}\"" "$SRC"'
+check "INVOKER: la carga lo usa" 'grep -q "\"\${definer\[@\]}\" | \"\${par\[@\]}\" \"\${imp\[@\]}\"\|\"\${definer\[@\]}\" | \"\${imp\[@\]}\"" "$SRC"'
 check "INVOKER: con --como-root no (las de root, INVOKER, se ejecutan con los permisos de quien las use)" 'grep -q "definer=(cat)" "$SRC"'
 
 

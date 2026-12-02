@@ -35,11 +35,11 @@ class NvTerminal:
 
     # ------------------------------------------------------------------ terminal (abajo de la ventana)
     def nv_term_panel(self):
-        """La terminal de abajo: con el aspecto del visor de arriba, un poco hundida. La de verdad (VTE, la de
-        la Terminal de GNOME) se crea la primera vez que se enseña; sigue viva al esconderla."""
+        """La terminal de abajo: sin recuadro ni margen, sobre el fondo de la página y a lo ancho, como en el Mac. La
+        de verdad (VTE, la de la Terminal de GNOME) se crea la primera vez que se enseña; sigue viva al esconderla."""
         box = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), "nv-terminal")
         box.set_size_request(-1, 120)
-        head = Gtk.Box(spacing=8)
+        head = Gtk.Box(spacing=8, margin_start=12, margin_end=12, margin_top=6)
         head.pack_start(icon("utilities-terminal-symbolic", 14), False, False, 0)
         head.pack_start(label("Terminal", "nv-chico"), False, False, 0)
         self.term_where = label("", "nv-chico", "nv-tenue")
@@ -122,8 +122,10 @@ class NvTerminal:
             return False
         if self.term is not None and not new_tab:
             return True
-        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        t = css(Vte.Terminal(), "nv-terminal-vte")
+        # (el texto, a 5 px del borde: un margen alrededor de la terminal, sobre su mismo color. Esta VTE no hace caso
+        # del padding de la hoja de estilos)
+        sw = css(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER), "nv-terminal-fondo")
+        t = css(Vte.Terminal(margin=5), "nv-terminal-vte")
         t.set_scrollback_lines(10000)
         t.set_font(Pango.FontDescription("Monospace 10.5"))
         bg, fg = Gdk.RGBA(), Gdk.RGBA()
@@ -351,18 +353,29 @@ class NvTerminal:
         box = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "nv-lateral")
         box.set_size_request(230, -1)
         self.side_box, self.tabs, self.tab_lists = box, {}, []
+        # (los apartados, en una zona que se desplaza si no caben: el menú lateral no obliga a la ventana a ser más
+        # alta que la pantalla; Correo y Terminal, fijos debajo)
+        self.side_groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        groups = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+        groups.set_min_content_height(120)
+        groups.add(self.side_groups)
+        box.pack_start(groups, True, True, 0)
         self.foot = label("", "nv-chico", "nv-tenue", xalign=0.5, wrap=True, max_width_chars=26, margin=12)
         box.pack_end(self.foot, False, False, 0)
+        # Abajo del todo, Correo y Terminal: son del programa, no de un proyecto (los crea nv_header)
+        self.side_tools = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, margin_bottom=4), "nv-lateral-pie")
+        self.side_tools.pack_start(self.mail_btn, False, False, 0)
+        self.side_tools.pack_start(self.term_btn, False, False, 0)
+        box.pack_end(self.side_tools, False, False, 0)
         self.nv_sidebar_fill()
         return box
 
     def nv_sidebar_fill(self):
         """Los apartados del menú lateral, como diga Apariencia (también al cambiarla: solo se rehace esto)."""
-        box, look = self.side_box, look_conf()
+        box, look = self.side_groups, look_conf()
         current = next((lb.get_selected_row().tab_name for lb in self.tab_lists if lb.get_selected_row()), "proyectos")
         for w in box.get_children():
-            if w is not self.foot:
-                w.destroy()
+            w.destroy()
         self.tabs, self.tab_lists = {}, []
         for group_name, items in SIDEBAR:
             items = [it for it in items if (it[0] in SIDEBAR_FIXED or it[0] not in look["ocultos"])
@@ -538,9 +551,12 @@ class NvTerminal:
             row.add_suffix(label(name, "nv-chico", "nv-tenue", valign=Gtk.Align.CENTER, margin_start=12))
             row.add_suffix(pair)
         lb.add(row)
+        # (cuántos se ven en cada visor: el de arriba, solo con el visor arriba)
         conf = buttons_conf()
-        shown = [n for k, n, _i in sorted(VISOR_BUTTONS, key=lambda b: conf["order"].index(b[0])) if k not in conf["hidden"]]
-        row = ActionRow("Botones", "%s · %s" % (", ".join(shown) or "ninguno",
+        counts = ["%s: %d" % (name, len([k for k in conf["visores"][key]["order"] if k not in conf["visores"][key]["hidden"]
+                                         and (key != "docker" or k not in LOADED_ONLY)]))
+                  for key, name in VISORS if key != "arriba" or look["visor"] == "arriba"]
+        row = ActionRow("Botones", "%s · %s" % (" · ".join(counts),
                                                 dict(BUTTON_STYLES)[conf["style"]].split(":")[0].lower()))
         b = Gtk.Button(label="Personalizar…", valign=Gtk.Align.CENTER)
         b.connect("clicked", lambda *_: self.nv_buttons_dialog())

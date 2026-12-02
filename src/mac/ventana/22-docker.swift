@@ -409,7 +409,7 @@ struct DockerView: View {
         let some = g.items.contains { $0.state == "running" }
         let kind = model.projects?.list.first(where: { $0.name == p.folder })?.kind ?? ""
         let site = model.dockerSite(p)
-        let c = model.visorConf
+        let c = model.visorConf.of("docker")
         let items = visorItems(p, g, up)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 14) {
@@ -460,6 +460,13 @@ struct DockerView: View {
                     model.dockerAction(p, start: !up)
                 }
                 .busyGuard(model.busy)
+                // (⋮, el último, como en el del proyecto cargado: para elegir los botones de este visor)
+                VisorButton(conf: c, name: "Más", icon: .symbol("ellipsis", Color.primary), tip: "") {
+                    popMenu([("Personalizar los botones…", {
+                        model.buttonsVisor = "docker"
+                        model.panel = .buttons
+                    })])
+                }
             }
         }
         .padding(.horizontal, 18)
@@ -538,6 +545,17 @@ struct DockerView: View {
             items["imagenes"] = AnyView(VisorButton(conf: c, name: "Imágenes de producción", icon: .logo("imagenes"),
                                                     tip: "Traer de producción las imágenes que falten") {
                 model.importImages(x, docker: true)
+            }.busyGuard(model.busy))
+        }
+        // (los que se añaden en Personalizar los botones: su carpeta y limpiar su caché; exportar, solo el cargado)
+        items["carpeta"] = AnyView(VisorButton(conf: c, name: "Abrir carpeta", icon: visorIcon("carpeta"),
+                                               tip: "Abrir la carpeta del proyecto") {
+            showFolder(folder)
+        })
+        if let x = model.projects?.list.first(where: { $0.name == p.folder }) {
+            items["limpiar"] = AnyView(VisorButton(conf: c, name: "Limpiar caché", icon: visorIcon("limpiar"),
+                                                   tip: "Limpiar caché: la caché, los registros y los restos de actualizaciones del proyecto") {
+                model.cleanProject(x)
             }.busyGuard(model.busy))
         }
         return items

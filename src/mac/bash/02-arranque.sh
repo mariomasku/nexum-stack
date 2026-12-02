@@ -488,6 +488,9 @@ LOG_DIR=$(settings_dir)
 # Las copias de seguridad (BBDD de clientes, vhosts, /etc/hosts anteriores): solo las que se piden
 # (--copia) y, las de los ficheros que cambia el programa, si esta el ajuste COPIES_FILES_FLAG
 COPIES_DIR="$HOME/nexum-backups"
+# Las listas enteras de ficheros de Actualizar proyecto (y de los borrados de un git pull): a la vista para
+# consultarlas (1.60.20; hasta entonces en ~/.nexum/listas: lists_migrate las trae al arrancar)
+LISTS_DIR="$HOME/nexum-listas"
 COPIES_FILES_FLAG="$LOG_DIR/copias-ficheros"
 # (actualizar, rehacer y componentes-actualizar con --copia: las BBDD de una version que empieza vacia)
 STACK_DB_COPY=0
@@ -1874,7 +1877,7 @@ PROGRESS=""
 SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.60.5"
+APP_VERSION="1.60.20"
 
 # Actualizaciones: las publicaciones (Releases) del repositorio de GitHub. Las que traen la version
 # de Mac llevan nexum-mac-<version>.zip (hasta la 1.57.10, lvm-instalador-mac-<version>.zip; la 1.57.11

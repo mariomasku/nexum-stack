@@ -85,7 +85,8 @@ struct TaskView: View {
             .padding(.top, 4)
         }
         .padding(24)
-        .frame(width: dialogWidth(620))
+        // (ancha: el registro de la tarea, con recuadros como el de Actualizar proyecto, se lee entero)
+        .frame(width: dialogWidth(820))
         .fitDialog()
         .interactiveDismissDisabled(true)
         .sheet(isPresented: $task.showReport) { ReportView(task: task).buttonStyle(PointerButtonStyle()) }
@@ -194,7 +195,8 @@ struct ConsoleTextView: NSViewRepresentable {
         let color = NSColor(CONSOLE_TEXT)
         // (si solo se ha añadido al final, se añade eso: rehacer todo el texto con cada trozo se hacía lento con
         // registros largos; si ha cambiado lo de antes, como al reescribir una barra de progreso, entero)
-        if !old.isEmpty && log.count > old.count && log.hasPrefix(old), let storage = tv.textStorage {
+        // (con la ruta de una lista a medias al final, entero: así el número sale como enlace)
+        if !old.isEmpty && log.count > old.count && log.hasPrefix(old) && !listsMarkOpen(old), let storage = tv.textStorage {
             let added = String(log.dropFirst(old.count))
             storage.append(listsAttributed(added, font: font, color: color, lineSpacing: 3))
         } else {

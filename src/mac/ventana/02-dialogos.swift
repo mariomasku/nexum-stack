@@ -184,7 +184,7 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
                hasField: Bool = false, fieldLabel: String? = nil, placeholder: String = "",
                value: String = "", secure: Bool = false, cancelLabel: String = "Cancelar",
                steps: [String] = [], copyWarning: String? = nil, warning: String? = nil,
-               rootCheck: Bool = false,
+               rootCheck: Bool = false, checkboxLocksField: Bool = true,
                validate: ((Bool, String) -> (Bool, String?, Bool))? = nil) -> DialogResult {
     let alert = NSAlert()
     alert.messageText = title
@@ -293,7 +293,8 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
             n.stringValue = isChecked ? "La copia queda en ~/nexum-backups: se puede volver a cargar." : w
             n.textColor = isChecked ? .secondaryLabelColor : .systemRed
         }
-        if let f = input, box != nil { f.isEnabled = !isChecked }
+        // (checkboxLocksField: la casilla marcada deja el campo sin usar; si no, son independientes)
+        if let f = input, box != nil, checkboxLocksField { f.isEnabled = !isChecked }
         if let v = validate {
             let (enabled, message, isError) = v(isChecked, input?.stringValue ?? "")
             ok.isEnabled = enabled

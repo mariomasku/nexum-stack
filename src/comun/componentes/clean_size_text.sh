@@ -115,7 +115,8 @@ function clean_rules() {
             echo "registros|$LOG_DIR|ficheros|node/proyectos|*.log|uso"
             echo "registros|$LOG_DIR|ficheros|app|compilar.log|uso"
             echo "registros|$LOG_DIR|ficheros|tareas|*.txt|uso"
-            echo "registros|$LOG_DIR|ficheros|listas|*.txt|uso"
+            # (las listas, desde la 1.60.20 a la vista en ~/nexum-listas)
+            [ -d "$LISTS_DIR" ] && [ ! -L "$LISTS_DIR" ] && [ -O "$LISTS_DIR" ] && echo "registros|$LISTS_DIR|ficheros|.|*.txt|uso"
             echo "registros|$LOG_DIR|truncar|.|ventana.log|"
             ;;
         registros-versiones)

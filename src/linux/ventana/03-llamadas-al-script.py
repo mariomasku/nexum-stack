@@ -186,8 +186,8 @@ def run_quick_input(args, text, callback, timeout=60):
 
 # Botones del visor de un proyecto (el cargado y los de Docker) que se pueden ocultar y ordenar:
 # clave, nombre e icono. ⋮ (el último) y los propios de Docker (Versiones de PHP, Arrancar o Parar) se ven siempre.
-# Unlink, solo en el proyecto cargado; Correo y Terminal, solo en el visor de arriba. Los iconos de Actualizar, Log y
-# Unlink, los elegidos en Apariencia (visor_spec)
+# Unlink, solo en el proyecto cargado. Correo y Terminal no son de ningún proyecto: van en el menú lateral. Los iconos
+# de Actualizar, Log y Unlink, los elegidos en Apariencia (visor_spec)
 VISOR_BUTTONS = [("web", "Abrir web", ("logo", "globo")), ("vscode", "VS Code", ("vscode", "text-editor-symbolic")),
                  ("repo", "Repositorio", ("logo", "github")),
                  ("filezilla", "FileZilla", ("logo", "filezilla")),
@@ -195,12 +195,28 @@ VISOR_BUTTONS = [("web", "Abrir web", ("logo", "globo")), ("vscode", "VS Code", 
                  ("docker", "Docker", ("logo", "docker")), ("compartir", "Compartir", ("logo", "cloudflare")),
                  ("log", "Log", ("logo", "log")), ("actualizar", "Actualizar", ("logo", "actualizar")),
                  ("imagenes", "Imágenes de producción", ("logo", "imagenes")),
-                 ("unlink", "Unlink", ("icono", "nexum-unlink-1-symbolic")),
-                 ("correo", "Correo", ("logo", "mailpit")), ("terminal", "Terminal", ("icono", "utilities-terminal-symbolic"))]
+                 ("carpeta", "Abrir carpeta", ("icono", "nexum-carpeta-symbolic")),
+                 ("exportar", "Exportar", ("icono", "nexum-exportar-symbolic")),
+                 ("limpiar", "Limpiar caché", ("icono", "nexum-limpiar-symbolic")),
+                 ("unlink", "Unlink", ("icono", "nexum-unlink-1-symbolic"))]
+# (los que de partida no se ven: se añaden al visor en Personalizar los botones)
+VISOR_HIDDEN_NEW = {"carpeta", "exportar", "limpiar"}
+# Los visores, cada uno con sus botones (cuáles se ven y en qué orden): el de la barra de arriba (con el visor arriba de
+# Apariencia), el de Proyectos y el de cada proyecto de Docker. El estilo y los tamaños son de todos
+VISORS = [("arriba", "Arriba"), ("proyectos", "Proyectos"), ("docker", "Docker")]
+# (los que solo tiene el proyecto cargado: el visor de Docker no los lleva)
+LOADED_ONLY = {"docker", "actualizar", "unlink", "exportar"}
 # Apariencia: dos iconos a elegir (de Reicon) para Actualizar, Log y Unlink
 VISOR_ICON_CHOICES = {"actualizar": ("nexum-actualizar-1-symbolic", "nexum-actualizar-2-symbolic"),
                       "log": ("nexum-log-1-symbolic", "nexum-log-2-symbolic"),
                       "unlink": ("nexum-unlink-1-symbolic", "nexum-unlink-2-symbolic")}
+
+
+def db_name_guess(folder):
+    """El nombre que se propone para la BBDD nueva de un proyecto: el último tramo de su carpeta, lo que va después del
+    último «_» (los guiones y los puntos cuentan como «_»): dob-wordpress-panaderia → panaderia."""
+    base = re.sub(r"[^a-z0-9_]", "_", folder.strip().lower()).strip("_")
+    return (base.rsplit("_", 1)[-1] or base)[:40]
 
 
 def visor_icon(key):
@@ -259,28 +275,45 @@ UPDATE_RECHECK_OPEN = 4 * 3600
 _buttons_sim = {}
 
 
-def buttons_conf():
-    """order (todas las claves, en su orden), hidden (las que no se ven) y style (BUTTON_STYLES)."""
+def _buttons_pick(raw):
+    """order (todas las claves, en su orden) y hidden (las que no se ven) de lo guardado de un visor."""
     keys = [k for k, _n, _i in VISOR_BUTTONS]
-    conf = dict(_buttons_sim)
-    if not conf:
-        try:
-            with open(BUTTONS_FILE, encoding="utf-8") as fh:
-                conf = json.loads(fh.read(4000))
-        except (OSError, ValueError):
-            conf = {}
-    if not isinstance(conf, dict):
-        conf = {}
-    order = [k for k in conf.get("order", []) if k in keys] if isinstance(conf.get("order"), list) else []
-    # (los que no estaban en lo guardado, como un botón nuevo: detrás del que les precede en VISOR_BUTTONS; Unlink,
-    # Correo y Terminal, que antes no se elegían e iban al final, al final)
+    raw = raw if isinstance(raw, dict) else {}
+    order = []
+    for k in raw.get("order", []) if isinstance(raw.get("order"), list) else []:
+        if k in keys and k not in order:
+            order.append(k)
+    # (los que no estaban en lo guardado, como un botón nuevo: detrás del que les precede en VISOR_BUTTONS; Unlink, que
+    # antes no se elegía e iba al final, al final. Los de VISOR_HIDDEN_NEW, nuevos, sin verse: se añaden si se quiere)
+    hidden_new = {k for k in VISOR_HIDDEN_NEW if k not in order}
     for i, k in enumerate(keys):
-        if k not in order and k in ("unlink", "correo", "terminal"):
+        if k not in order and k == "unlink":
             order.append(k)
         elif k not in order:
             before = [b for b in keys[:i] if b in order]
             order.insert(order.index(before[-1]) + 1 if before else 0, k)
-    hidden = {k for k in conf.get("hidden", []) if k in keys} if isinstance(conf.get("hidden"), list) else set()
+    hidden = {k for k in raw.get("hidden", []) if k in keys} if isinstance(raw.get("hidden"), list) else set()
+    return order, hidden | hidden_new
+
+
+def buttons_conf(visor=None):
+    """style (BUTTON_STYLES), size, arriba y, en visores, order y hidden de cada visor (VISORS). Con visor, además
+    order y hidden de ese, arriba del todo (lo que lee nv_place_buttons). En el fichero, order y hidden de arriba del
+    todo son los de Proyectos (los de antes, que valían para todos: son los de partida de los demás)."""
+    conf = dict(_buttons_sim)
+    if not conf:
+        try:
+            with open(BUTTONS_FILE, encoding="utf-8") as fh:
+                conf = json.loads(fh.read(8000))
+        except (OSError, ValueError):
+            conf = {}
+    if not isinstance(conf, dict):
+        conf = {}
+    saved = conf.get("visores") if isinstance(conf.get("visores"), dict) else {}
+    visors = {}
+    for key, _name in VISORS:
+        order, hidden = _buttons_pick(saved.get(key) if key != "proyectos" and key in saved else conf)
+        visors[key] = {"order": order, "hidden": hidden}
     style = conf.get("style") if conf.get("style") in [k for k, _t in BUTTON_STYLES] else "nombre"
     size = conf.get("size")
     if not isinstance(size, int) or not BUTTON_SIZE_MIN <= size <= BUTTON_SIZE_MAX:
@@ -288,7 +321,10 @@ def buttons_conf():
     top = conf.get("arriba")
     if not isinstance(top, int) or not TOP_VISOR_SIDE <= top <= TOP_VISOR_MAX:
         top = TOP_VISOR_SIDE
-    return {"order": order, "hidden": hidden, "style": style, "size": size, "arriba": top}
+    out = {"style": style, "size": size, "arriba": top, "visores": visors}
+    if visor is not None:
+        out.update(visors[visor])
+    return out
 
 
 def top_visor_sizes(side):
@@ -298,8 +334,10 @@ def top_visor_sizes(side):
 
 
 def buttons_save(conf):
-    data = {"order": conf["order"], "hidden": sorted(conf["hidden"]), "style": conf["style"], "size": conf["size"],
-            "arriba": conf.get("arriba", TOP_VISOR_SIDE)}
+    v = conf["visores"]
+    data = {"order": v["proyectos"]["order"], "hidden": sorted(v["proyectos"]["hidden"]), "style": conf["style"],
+            "size": conf["size"], "arriba": conf.get("arriba", TOP_VISOR_SIDE),
+            "visores": {k: {"order": v[k]["order"], "hidden": sorted(v[k]["hidden"])} for k, _n in VISORS if k != "proyectos"}}
     if SIMULATE:
         _buttons_sim.clear()
         _buttons_sim.update(data)
@@ -468,7 +506,8 @@ def filezilla_guess(project, sites):
 
 
 # Nombres que no caben debajo del icono en los botones cuadrados: su forma corta
-SQUARE_SHORT_NAMES = {"phpMyAdmin": "PMA", "Imágenes de producción": "Imágenes"}
+SQUARE_SHORT_NAMES = {"phpMyAdmin": "PMA", "Imágenes de producción": "Imágenes", "Abrir carpeta": "Carpeta",
+                      "Limpiar caché": "Caché"}
 
 
 def square_name(name, avail, max_chars, *classes):
@@ -498,6 +537,16 @@ for _tint, _names in (
     for _n in _names:
         ICON_TINTS[_n + "-symbolic"] = _tint
 _nexum_tints = {}
+
+
+def php_tint(php, installed):
+    """(1.60.19) El color de la etiqueta de una versión de PHP en Proyectos: uno de los 5 del logotipo de Nexum, por
+    su puesto entre las versiones que tienen algún proyecto (installed), de menor a mayor (la misma versión, siempre
+    el mismo color; con 5 o menos, cada una el suyo)."""
+    def key(v):
+        return tuple(int(p) if p.isdigit() else 0 for p in v.split("."))
+    order = sorted(set(installed) | {php}, key=key)
+    return "nv-php-%d" % (order.index(php) % 5)
 
 
 def tint_icon(img, name):
@@ -1127,11 +1176,10 @@ class Console:
             self.row -= 1
         live = "\n".join(self.lines)
         self.buf.delete(self.buf.get_iter_at_offset(self.fixed), self.buf.get_end_iter())
+        # (los números con su lista ⟦ruta⟧ se escriben solo con el número, que lleva la ruta en su etiqueta)
         if frozen:
-            fixed = "\n".join(frozen) + "\n"
-            self.buf.insert(self.buf.get_end_iter(), fixed)
-            self.fixed += len(fixed)
-        self.buf.insert(self.buf.get_end_iter(), live)
+            self.fixed += lists_insert(self.buf, self.buf.get_end_iter(), "\n".join(frozen) + "\n")
+        lists_insert(self.buf, self.buf.get_end_iter(), live)
 
     def text(self):
         return self.buf.get_text(self.buf.get_start_iter(), self.buf.get_end_iter(), False)

@@ -99,17 +99,22 @@ class NvActualizarProyecto:
             update()
             return why
 
-        # Sin BBDD: se dice y se puede crear desde aquí (vacía, o con el volcado que se elija debajo)
+        # Sin BBDD: se dice y se puede crear desde aquí (vacía, o con el volcado que se elija debajo), con su
+        # nombre al lado (se propone uno)
         create = Gtk.CheckButton(label="Crear la BBDD para este proyecto")
+        # (el último tramo de su carpeta: dob-wordpress-panaderia → panaderia)
+        guess = known_db or db_name_guess(folder)
+        db_entry = Gtk.Entry(text=guess if no_db else known_db, width_chars=28, max_length=64,
+                             placeholder_text="nombre de la bbdd")
         if no_db:
             nodb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             nodb.pack_start(label("Este proyecto no tiene base de datos" if not known_db else
                                   "La BBDD de este proyecto, %s, no existe en la versión activa" % known_db,
                                   "aviso", halign=Gtk.Align.START, wrap=True), False, False, 0)
-            nodb.pack_start(create, False, False, 0)
-            nodb.pack_start(label("Se crea vacía o, si eliges un volcado debajo, con él, y queda como la suya (su "
-                                  "configuración pasa a usarla).", "dim-label", wrap=True,
-                                  halign=Gtk.Align.START), False, False, 0)
+            row = Gtk.Box(spacing=12)
+            row.pack_start(create, False, False, 0)
+            row.pack_start(db_entry, False, False, 0)
+            nodb.pack_start(row, False, False, 0)
             box.pack_start(nodb, False, False, 0)
             create.set_active(True)
         zone, _put = self.nv_drop_zone("Base de datos de producción", ".sql, .gz o .zip", "drive-multidisk-symbolic",
@@ -118,11 +123,9 @@ class NvActualizarProyecto:
         line = Gtk.Box(spacing=8)
         db_text = label("", "dim-label")
         line.pack_start(db_text, False, False, 0)
-        # (su nombre, como texto; si el proyecto no tiene ninguna hay que escribirlo: se propone uno)
-        base = re.sub(r"[^a-z0-9_]", "_", folder.lower()).strip("_")[:40]
-        guess = known_db or (("wp_" if x.get("kind") == "wp" else "ps_" if x.get("kind") == "ps" else "") + base)
-        db_entry = Gtk.Entry(text=guess if no_db else known_db, width_chars=28, max_length=64)
-        line.pack_start(db_entry if no_db else label(known_db, "nv-bbdd", selectable=True), False, False, 0)
+        # (su nombre, como texto; si el proyecto no tiene ninguna, se escribe arriba)
+        if not no_db:
+            line.pack_start(label(known_db, "nv-bbdd", selectable=True), False, False, 0)
         db_copy = label("(al confirmar, puedes guardar antes una copia de la actual)", "dim-label")
         line.pack_start(db_copy, False, False, 0)
         box.pack_start(line, False, False, 0)
@@ -151,8 +154,9 @@ class NvActualizarProyecto:
             go.set_label("Crear la BBDD…" if making and not (state["sql"] or state["code"]) else "Actualizar…")
             modes.set_sensitive(bool(state["code"]))
             # (sin fichero de BBDD no se toca: se sigue usando la misma)
-            db_text.set_label("Se crea la BBDD y se carga en ella" if making and state["sql"] else
-                              "Se crea la BBDD, vacía" if making else
+            db_text.set_label("Se crea la BBDD de arriba y se carga en ella" if making and state["sql"] else
+                              "Se crea la BBDD de arriba, vacía" if making else
+                              "Se carga en la BBDD de arriba" if state["sql"] and no_db else
                               "Se carga en la BBDD" if state["sql"] else "Se sigue usando la BBDD")
             db_copy.set_visible(bool(state["sql"]) and not making)
             line.set_visible(bool((known_db and not no_db) or state["sql"] or making))
@@ -352,8 +356,9 @@ class NvActualizarProyecto:
         # (se llena al abrirlo: con muchos proyectos, hacer el de cada fila al rehacer la lista costaba)
         return self.nv_menu_button(None, "view-more-symbolic", items)
 
-    def nv_more_menu(self, x):
-        items = self.nv_more_items(x)
+    def nv_more_menu(self, x, visor="proyectos"):
+        """⋮ del proyecto cargado (o del elegido) en un visor: «Personalizar los botones…» abre los de ese visor."""
+        items = self.nv_more_items(x, visor)
         loaded = self.loaded_project_folder()
         if loaded is not None and os.path.basename(loaded) == x["name"]:
             # (las imágenes de producción del cargado ya tienen su botón en el visor)
@@ -363,7 +368,7 @@ class NvActualizarProyecto:
             items.insert(2, ("Exportar proyecto…", lambda: self.nv_export_project(x)))
         return self.nv_menu_button(None, "view-more-symbolic", items)
 
-    def nv_more_items(self, x):
+    def nv_more_items(self, x, visor="proyectos"):
         items = [("Opciones de la BBDD…", lambda: self.on_link_project(x)),
                  ("Abrir la carpeta", lambda: self.open_uri("file://%s/%s" % (HTDOCS, x["name"])))]
         for dp in self.nv_docker_of(x["name"]):
@@ -377,14 +382,14 @@ class NvActualizarProyecto:
                 done_text="Caché vaciada", auto_close=True)))
         items.append(("Sitio de FileZilla…", lambda: self.nv_filezilla(x["name"], os.path.join(HTDOCS, x["name"]),
                                                                        choose=True)))
-        items.append(("Limpiar proyecto…", lambda: self.nv_clean_project(x)))
+        items.append(("Limpiar caché…", lambda: self.nv_clean_project(x)))
         if x["kind"] in ("ps", "wp"):
             items.append(("Imágenes de producción…", lambda: self.nv_wp_media(x)))
         if x["kind"] == "ps":
             items.append(("Descargar de producción las imágenes que faltan…", lambda: self.nv_ps_images(x)))
         if self.project_hosts(x["name"]):
             items.append(("Vaciar la caché de Chrome…", lambda: self.nv_browser_cache()))
-        items.append(("Personalizar los botones…", lambda: self.nv_buttons_dialog()))
+        items.append(("Personalizar los botones…", lambda: self.nv_buttons_dialog(visor)))
         items.append(("Borrar el proyecto…", lambda: self.nv_delete_project(x)))
         return items
 
@@ -576,7 +581,8 @@ class NvActualizarProyecto:
 
     def nv_wp_media(self, x):
         """media-proyecto: las imágenes que le falten a un WordPress (wp-content/uploads) o a una tienda (img) se
-        traen de su web real al pedirlas la página, por el intermediario de imágenes, y se quedan en su carpeta.
+        traen de su web real al pedirlas la página, por el intermediario de imágenes, reducidas y a una caché de la
+        sesión del navegador (no a su carpeta).
         Se propone el dominio de su base (home o siteurl; en una tienda, su shop_url). En una tienda, además,
         «Descargar todas…» (ps-imagenes)."""
         name = x["name"]
@@ -584,19 +590,21 @@ class NvActualizarProyecto:
 
         def got(rc, out):
             f = {l[0]: l[1] for l in parse_lines(out) if len(l) >= 2}
-            saved, guess = f.get("G", ""), f.get("D", "")
+            saved, guess, was_paused = f.get("G", ""), f.get("D", ""), f.get("P", "") == "1"
             dlg = Gtk.Dialog(title="Imágenes de producción", transient_for=self.win, modal=True, use_header_bar=True)
             dlg.set_default_size(520, -1)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
             box.pack_start(label("Imágenes de producción de %s" % name, "nv-titulo", wrap=True), False, False, 0)
             text = ("No se descarga nada por adelantado. Cuando la tienda pide una imagen que no está en su carpeta img, "
-                    "Nexum la trae en ese momento de su web real, te la enseña y la deja guardada en img: solo se trae "
-                    "lo que ves, y la siguiente vez ya sale de tu equipo. Funciona aunque su dominio esté falseado en "
+                    "Nexum la trae en ese momento de su web real, reducida, y te la enseña. No va a tu carpeta: se queda "
+                    "en una caché que se pierde al cerrar el navegador. Mientras siga abierto, cada imagen se pide una sola "
+                    "vez. Funciona aunque su dominio esté falseado en "
                     "este equipo (pregunta su dirección al DNS cifrado y comprueba su certificado real). Con LAMPP; en "
                     "el Apache de Docker, no." if shop else
                     "No se descarga nada por adelantado. Cuando la web pide una imagen de wp-content/uploads que no "
-                    "está en tu carpeta, Nexum la trae en ese momento de su web real, te la enseña y la deja guardada: "
-                    "solo se trae lo que ves, y la siguiente vez ya sale de tu equipo. Funciona aunque su dominio esté "
+                    "está en tu carpeta, Nexum la trae en ese momento de su web real, reducida, y te la enseña. No va a tu "
+                    "carpeta: se queda en una caché que se pierde al cerrar el navegador. Mientras siga abierto, cada "
+                    "imagen se pide una sola vez. Funciona aunque su dominio esté "
                     "falseado en este equipo. Los vídeos y los PDF no se guardan: se piden a la web real con una "
                     "redirección (mientras esté cargado y en el Apache de Docker, donde las imágenes también van así).")
             box.pack_start(label(text, "nv-tenue", wrap=True, max_width_chars=60), False, False, 0)
@@ -606,6 +614,16 @@ class NvActualizarProyecto:
             if guess and not saved:
                 box.pack_start(label("Es el dominio de su BBDD: compruébalo antes de guardar.", "nv-chico", "nv-tenue"),
                                False, False, 0)
+            # (el interruptor: apagado, no se pide nada a producción, ni una imagen, sin olvidar el dominio; el
+            # intermediario lo corta al momento)
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, margin_top=6)
+            row.pack_start(label("Traer de producción las imágenes que falten", wrap=True, xalign=0), True, True, 0)
+            switch = Gtk.Switch(active=not was_paused, valign=Gtk.Align.CENTER)
+            row.pack_end(switch, False, False, 0)
+            box.pack_start(row, False, False, 0)
+            off_note = label("Apagado: no se pide nada a la web real. Lo que ya está en tu carpeta se sigue viendo; "
+                             "lo que falte, no.", "nv-chico", "nv-tenue", wrap=True, max_width_chars=60, xalign=0)
+            box.pack_start(off_note, False, False, 0)
             dlg.get_content_area().add(box)
             if saved:
                 css(dlg.add_button("Quitar", Gtk.ResponseType.REJECT), "destructive-action")
@@ -623,19 +641,28 @@ class NvActualizarProyecto:
                 d = clean()
                 ok.set_sensitive(bool(DOMAIN_RX.match(d)) and not d.endswith((".local", ".test")))
             entry.connect("changed", update)
+            switch.connect("notify::active", lambda *_: off_note.set_visible(not switch.get_active()))
             dlg.show_all()
+            off_note.set_visible(was_paused)
             update()
             resp = run_dialog(dlg)
-            prod = clean()
+            prod, on = clean(), switch.get_active()
             dlg.destroy()
             if resp == Gtk.ResponseType.APPLY:
                 self.nv_ps_images(x)
             elif resp == Gtk.ResponseType.REJECT:
                 self.run_task("Quitando las imágenes de producción de %s" % name, ["media-proyecto", name, "quitar"],
                               done_text="%s ya no pide nada a producción" % name, auto_close=True)
+            elif resp == Gtk.ResponseType.OK and saved and prod == saved and on != (not was_paused):
+                # (solo el interruptor)
+                self.run_task("Imágenes de producción de %s" % name, ["media-proyecto", name, "reanudar" if on else "pausar"],
+                              done_text=("%s vuelve a traer de %s las imágenes que le faltan" % (name, prod)) if on
+                              else "%s no pide nada a producción (en pausa)" % name, auto_close=True)
             elif resp == Gtk.ResponseType.OK:
-                self.run_task("Imágenes de producción de %s" % name, ["media-proyecto", name, prod],
-                              done_text="%s trae de %s las imágenes que le faltan" % (name, prod), auto_close=True)
+                self.run_task("Imágenes de producción de %s" % name,
+                              ["media-proyecto", name, prod, "activo" if on else "pausado"],
+                              done_text=("%s trae de %s las imágenes que le faltan" % (name, prod)) if on
+                              else "%s guarda %s, en pausa: no pide nada a producción" % (name, prod), auto_close=True)
             return False
         run_quick(["gui-wp-produccion", name], got, env=self.db_env())
 
@@ -656,13 +683,13 @@ class NvActualizarProyecto:
             "Descargando las imágenes de %s" % name, ["ps-imagenes", name], env=self.db_env(),
             done_text="Imágenes de %s descargadas" % name))
 
-    # Limpiar proyecto (gui-limpiar-proyecto y limpiar-proyecto): cada clave, con su título y lo que se hace
+    # Limpiar caché (gui-limpiar-proyecto y limpiar-proyecto): cada clave, con su título y lo que se hace
     PROJECT_CLEAN_ITEMS = [("cache", "Caché", "se vacía su caché"),
                            ("registros", "Registros", "se borran sus registros"),
                            ("actualizaciones", "Restos de actualizaciones", "se vacían los restos de las actualizaciones")]
 
     def nv_clean_project(self, x):
-        """⋮, Limpiar proyecto…: lo que tiene de caché, registros y restos de actualizaciones (gui-limpiar-proyecto),
+        """⋮ o su botón del visor, Limpiar caché…: lo que tiene de caché, registros y restos de actualizaciones (gui-limpiar-proyecto),
         cada cosa con sus carpetas, lo que ocupa y su casilla (marcada); se confirma con lo que se va a hacer y se
         lanza limpiar-proyecto con lo marcado. Si no tiene nada, se dice."""
         name = x["name"]
@@ -680,7 +707,7 @@ class NvActualizarProyecto:
     def nv_clean_project_dialog(self, name, found):
         info = {k: (t, step) for k, t, step in self.PROJECT_CLEAN_ITEMS}
         dlg = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.QUESTION,
-                                buttons=Gtk.ButtonsType.NONE, text="Limpiar «%s»" % name)
+                                buttons=Gtk.ButtonsType.NONE, text="Limpiar la caché de «%s»" % name)
         dlg.format_secondary_text("Marca lo que quieres limpiar. Las carpetas se quedan, vacías; nada de las "
                                   "imágenes ni de lo que se sube a la web.")
         widen(dlg)
@@ -717,7 +744,7 @@ class NvActualizarProyecto:
                  for k, b, n, paths in chosen]
         warn = label("Lo que se limpia no se puede recuperar: no se hacen copias.", "aviso-rojo", wrap=True,
                      max_width_chars=60, xalign=0)
-        if not confirm(self.win, "¿Limpiar «%s»?" % name, "Si algo es del administrador (lo que creó Apache), se "
+        if not confirm(self.win, "¿Limpiar la caché de «%s»?" % name, "Si algo es del administrador (lo que creó Apache), se "
                        "pide su contraseña.", "Limpiar", destructive=True, extra=warn, steps=steps):
             return
         self.run_task("Limpiando %s" % name, ["limpiar-proyecto", name] + [k for k, *_r in chosen],

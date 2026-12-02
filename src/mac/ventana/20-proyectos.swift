@@ -44,7 +44,9 @@ struct UpdateProjectSheet: View {
         var warn: String = "Este proyecto no tiene base de datos"
         if !model.upDbGone.isEmpty { warn = "La BBDD de este proyecto, " + model.upDbGone + ", no existe en la versión activa" }
         var dbLine: String = hasSql ? "Se carga en la BBDD" : "Se sigue usando la BBDD"
-        if making { dbLine = hasSql ? "Se crea la BBDD y se carga en ella" : "Se crea la BBDD, vacía" }
+        // (sin BBDD, su nombre se escribe arriba, junto a «Crear la BBDD para este proyecto»)
+        if !model.upDbKnown && hasSql { dbLine = "Se carga en la BBDD de arriba" }
+        if making { dbLine = hasSql ? "Se crea la BBDD de arriba y se carga en ella" : "Se crea la BBDD de arriba, vacía" }
         let goTitle: String = making && !hasSql && !hasCode ? "Crear la BBDD…" : "Actualizar…"
         return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
@@ -62,9 +64,12 @@ struct UpdateProjectSheet: View {
                         Text(verbatim: warn)
                     }
                     .foregroundColor(.orange).font(.system(size: 13, weight: .semibold))
-                    Toggle("Crear la BBDD para este proyecto", isOn: $model.upCreateDb)
-                    Text("Se crea vacía o, si eliges un volcado debajo, con él, y queda como la suya (su configuración pasa a usarla).")
-                        .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    // (el nombre, al lado: se crea vacía o, con un volcado debajo, con él, y queda como la suya)
+                    HStack(spacing: 10) {
+                        Toggle("Crear la BBDD para este proyecto", isOn: $model.upCreateDb)
+                        TextField("nombre de la bbdd", text: $model.upDb).frame(width: 220)
+                            .disabled(!(hasSql || making))
+                    }
                 }
             }
             if !only {
@@ -75,11 +80,9 @@ struct UpdateProjectSheet: View {
             if !only && (model.upDbKnown || hasSql || making) {
                 HStack(spacing: 8) {
                     Text(verbatim: dbLine).foregroundColor(.secondary)
-                    // (su nombre, como texto; solo si el proyecto no tiene ninguna hay que escribirlo)
+                    // (su nombre, como texto; si el proyecto no tiene ninguna, se escribe arriba)
                     if model.upDbKnown {
                         Text(model.upDb).fontWeight(.bold).foregroundColor(.blue)
-                    } else {
-                        TextField("", text: $model.upDb).frame(width: 220)
                     }
                     if hasSql && !making {
                         Text("(al confirmar, puedes guardar antes una copia de la actual)").font(.caption).foregroundColor(.secondary)
@@ -223,7 +226,7 @@ struct ProjectsView: View {
     }
 
     func mailHint(_ x: Project?, _ m: MailState) -> String {
-        let base = "Se ve en Correo, arriba"
+        let base = "Se ve en Correo, abajo del menú lateral"
         return base
     }
 
@@ -328,10 +331,9 @@ struct ProjectsView: View {
 
     func actions(_ x: Project, _ isLoaded: Bool, _ p: ProjectsData) -> some View {
         HStack(spacing: 8) {
-            if isLoaded && model.look.visor != "clasico" {
-                // (con el visor arriba, sus botones ya están en la barra de arriba; otra versión, con «+ Nueva versión»)
-                EmptyView()
-            } else if isLoaded {
+            if isLoaded {
+                // (los elegidos para este visor en Personalizar los botones, también con el visor arriba: cada visor,
+                // los suyos)
                 loadedButtons(x, p)
             } else {
                 Button(action: { model.loadFolder(x) }) { Label { Text("Cargar") } icon: { TintIcon("play.fill") } }
@@ -345,19 +347,18 @@ struct ProjectsView: View {
             if isLoaded {
                 hostSwitches(x)
             }
-            // (⋮, pegado a la derecha)
-            // (con el visor arriba, con su aspecto normal: sin el estilo de los botones del visor)
-            moreMenu(x, square: isLoaded && model.look.visor == "clasico")
+            // (⋮, pegado a la derecha; con el proyecto cargado, con el estilo de los botones del visor)
+            moreMenu(x, square: isLoaded)
         }
     }
 
-    /// Botones del proyecto cargado, con sus logotipos (los que se ven, en su orden y con su estilo:
+    /// Botones del proyecto cargado, con sus logotipos (los que se ven en este visor, en su orden y con su estilo:
     /// Botones del proyecto), Unlink (desmontar) entre ellos
     @ViewBuilder
     func loadedButtons(_ x: Project, _ p: ProjectsData) -> some View {
-        let c = model.visorConf
+        let c = model.visorConf.of("proyectos")
         let items = model.loadedItems(x, p, c)
-        // (Unlink, uno más, con su nombre; Correo y Terminal siguen en la cabecera: aquí no hay)
+        // (Unlink, uno más, con su nombre)
         ForEach(c.order.filter { !c.hidden.contains($0) && items[$0] != nil }, id: \.self) { k in
             items[k]!
         }
@@ -405,7 +406,7 @@ struct ProjectsView: View {
         HStack(spacing: 10) {
             PageTitle(title: "Proyectos", sub: "")
             Spacer(minLength: 8)
-            SearchField(text: $model.projQuery, placeholder: "Buscar proyecto o BBDD").frame(width: 220)
+            SearchField(text: $model.projQuery, placeholder: "Buscar proyecto o BBDD", strong: true).frame(width: 340)
             SearchPicker(selection: $model.projKind,
                          items: [("all", "Todos"), ("wp", "WordPress"), ("ps", "PrestaShop"), ("", "Otros")], width: 120)
             // (en azul, como «Nueva BBDD…»: el asistente de clonar de git, con su versión y su BBDD)
@@ -432,12 +433,15 @@ struct ProjectsView: View {
         let rows = p.list.filter { shows($0, q) }
         // (la columna Proyecto, tan ancha como el nombre más largo: se ve entero)
         let nameW = model.projectNameWidth()
+        // (los colores de las versiones: por su orden entre las que tienen algún proyecto, para que se repitan lo menos
+        // posible; la misma versión, siempre el mismo color)
+        let phpUsed = Array(Set(p.list.flatMap { model.projectPairs($0).map { $0.0.php } }))
         return TableBox {
             TableHead(cols: [("", 20), ("Proyecto", nameW), ("Tamaño", 80), ("BBDD", 190), ("Versiones", 0), ("", 90)])
             LazyVStack(spacing: 0) {
                 ForEach(rows, id: \.name) { x in
                     Divider()
-                    projectRow(x, x.name == loaded, nameW)
+                    projectRow(x, x.name == loaded, nameW, phpUsed)
                 }
             }
             if rows.isEmpty {
@@ -448,7 +452,7 @@ struct ProjectsView: View {
         }
     }
 
-    func projectRow(_ x: Project, _ isLoaded: Bool, _ nameW: CGFloat) -> some View {
+    func projectRow(_ x: Project, _ isLoaded: Bool, _ nameW: CGFloat, _ phpUsed: [String]) -> some View {
         let pairs = model.projectPairs(x)
         let db = pairs.first?.1 ?? model.projectBase(x)
         let dockers = model.dockerOf(x.name)
@@ -465,7 +469,8 @@ struct ProjectsView: View {
                 .lineLimit(1).truncationMode(.middle).col(190)
             HStack(spacing: 4) {
                 ForEach(Array(pairs.enumerated()), id: \.offset) { _, pr in
-                    Chip(text: shortPhp(pr.0.php)).tip("XAMPP-\(pr.0.folder) · \(pr.1)")
+                    Chip(text: pr.0.php, tint: phpTint(pr.0.php, phpUsed))
+                        .tip("XAMPP-\(pr.0.folder) · \(pr.1)")  // (la versión entera: 1.60.18; con su color: 1.60.19)
                 }
                 ForEach(dockers) { dp in
                     Chip(text: "Docker \(dp.php)", docker: true).tip("https://\(dp.domain) · \(dp.db)")
@@ -520,7 +525,7 @@ struct ProjectsView: View {
                             if x.kind == "ps" && !model.projectBase(x).isEmpty {
                                 Button("Vaciar la caché de la tienda") { model.clearCache(folder: x.name, db: model.projectBase(x)) }
                             }
-                            Button("Limpiar proyecto…") { model.cleanProject(x) }
+                            Button("Limpiar caché…") { model.cleanProject(x) }
                             if x.kind == "ps" || x.kind == "wp" {
                                 Button("Imágenes de producción…") { model.wpMedia(x) }
                             }
@@ -643,11 +648,24 @@ extension AppModel {
                 self.importImages(x)
             }.busyGuard(self.busy))
         }
+        // (los que se añaden en Personalizar los botones: abrir su carpeta, exportarlo y limpiar su caché)
+        items["carpeta"] = AnyView(VisorButton(conf: c, name: "Abrir carpeta", icon: visorIcon("carpeta"),
+                                               tip: "Abrir la carpeta del proyecto") {
+            showFolder(HTDOCS + "/" + x.name)
+        })
+        items["exportar"] = AnyView(VisorButton(conf: c, name: "Exportar", icon: visorIcon("exportar"),
+                                                tip: "Exportar proyecto: su código y su BBDD en un zip, para llevarlo a otro sitio") {
+            self.exportProject(x)
+        }.busyGuard(self.busy))
+        items["limpiar"] = AnyView(VisorButton(conf: c, name: "Limpiar caché", icon: visorIcon("limpiar"),
+                                               tip: "Limpiar caché: la caché, los registros y los restos de actualizaciones del proyecto") {
+            self.cleanProject(x)
+        }.busyGuard(self.busy))
         return items
     }
 
-    /// Opciones del menú ⋮ de un proyecto
-    func moreItems(_ x: Project) -> [(String, () -> Void)] {
+    /// Opciones del menú ⋮ de un proyecto en un visor: «Personalizar los botones…» abre los de ese visor
+    func moreItems(_ x: Project, visor: String = "proyectos") -> [(String, () -> Void)] {
         let db = self.projectBase(x)
         var items: [(String, () -> Void)] = [("Opciones de la BBDD…", { self.linkProject(x) }),
                                              ("Abrir la carpeta", { showFolder(HTDOCS + "/" + x.name) })]
@@ -663,7 +681,7 @@ extension AppModel {
             items.append(("Vaciar la caché de la tienda", { self.clearCache(folder: x.name, db: db) }))
         }
         items.append(("Sitio de FileZilla…", { self.filezilla(x.name, folder: HTDOCS + "/" + x.name, choose: true) }))
-        items.append(("Limpiar proyecto…", { self.cleanProject(x) }))
+        items.append(("Limpiar caché…", { self.cleanProject(x) }))
         // (las imágenes de producción del cargado ya tienen su botón en el visor)
         let loaded = self.loadedEntry()?.name == x.name
         if !loaded && (x.kind == "ps" || x.kind == "wp") {
@@ -675,7 +693,10 @@ extension AppModel {
         if !self.projectHosts(x.name).isEmpty {
             items.append(("Vaciar la caché de Chrome…", { self.browserCacheHelp() }))
         }
-        items.append(("Personalizar los botones…", { self.panel = .buttons }))
+        items.append(("Personalizar los botones…", {
+            self.buttonsVisor = visor
+            self.panel = .buttons
+        }))
         items.append(("Borrar el proyecto…", { self.deleteProject(x) }))
         return items
     }

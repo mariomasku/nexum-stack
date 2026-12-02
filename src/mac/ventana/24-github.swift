@@ -737,6 +737,12 @@ struct ReposView: View {
                     .tip("Incluir los que no tienen prefijo")
                     Spacer()
                     if let e = r?.error { Text("⚠ " + e).font(.caption).foregroundColor(.secondary).lineLimit(2) }
+                    // (buscar plugins, módulos o ficheros en todos los repositorios, en GitHub, sin clonarlos)
+                    Button(action: { model.reposSearchDialog() }) {
+                        Label { Text("Buscar en los repositorios…") } icon: { TintIcon("magnifyingglass") }
+                    }
+                    .buttonStyle(OutlineButton(kind: "primary"))
+                    .tip("Buscar un plugin de WordPress, un módulo de PrestaShop o un fichero en todos los repositorios, con su versión, y exportar la lista")
                     if model.reposLoading || r == nil {
                         ProgressView().scaleEffect(0.6)
                     } else {
@@ -819,3 +825,184 @@ struct ReposView: View {
 /// El ancho de «Traer cambios» con la letra de los botones (OutlineButton: 12,5; la de «Clonar», en negrita), para que
 /// «Clonar» sea igual de ancho en todas las filas
 let CLONE_WIDTH: CGFloat = ceil(("Traer cambios" as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12.5)]).width) + 2
+
+// MARK: - Buscar en los repositorios
+
+/// Lo último que se ha buscado en los repositorios: se propone al volver a abrir el diálogo
+private var reposFindLast: (q: String, files: Bool, all: Bool) = ("", false, false)
+
+extension AppModel {
+    /// «Buscar en los repositorios…»: un plugin de WordPress o un módulo de PrestaShop (por su nombre) o un fichero (por
+    /// su nombre o su ruta), en todos los repositorios de la cuenta, en GitHub y sin clonarlos. Va como una tarea (con su
+    /// avance) y, al acabar, sale la lista de lo encontrado, con su versión, para exportarla (como en Linux)
+    func reposSearchDialog() {
+        let alert = NSAlert()
+        alert.messageText = "Buscar en los repositorios de GitHub"
+        alert.informativeText = "Se mira cada repositorio en GitHub (su rama principal), sin clonarlo. Sirve para saber en qué proyectos está un plugin o un módulo con una vulnerabilidad, y con qué versión."
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Buscar")
+        let cancel = alert.addButton(withTitle: "Cancelar")
+        cancel.keyEquivalent = "\u{1b}"
+        let validator = DialogValidator()
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        let field = NSTextField(string: reposFindLast.q)
+        field.placeholderString = "contact-form-7, wp-file-manager, *.ico…"
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(equalToConstant: DIALOG_WIDTH).isActive = true
+        stack.addArrangedSubview(field)
+        let plug = NSButton(radioButtonWithTitle: "Plugins de WordPress y módulos de PrestaShop", target: validator,
+                            action: #selector(DialogValidator.changed(_:)))
+        let files = NSButton(radioButtonWithTitle: "Ficheros (por su nombre o, con /, su ruta)", target: validator,
+                             action: #selector(DialogValidator.changed(_:)))
+        plug.state = reposFindLast.files ? .off : .on
+        files.state = reposFindLast.files ? .on : .off
+        stack.addArrangedSubview(plug)
+        stack.addArrangedSubview(files)
+        let hint = NSTextField(wrappingLabelWithString: "")
+        hint.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        hint.textColor = .secondaryLabelColor
+        hint.preferredMaxLayoutWidth = DIALOG_WIDTH
+        stack.addArrangedSubview(hint)
+        let every = NSButton(checkboxWithTitle: "Todos los repositorios (no solo los de sus prefijos)", target: nil, action: nil)
+        every.state = reposFindLast.all ? .on : .off
+        stack.addArrangedSubview(every)
+        validator.update = {
+            hint.stringValue = files.state == .on
+                ? "Los ficheros cuyo nombre lleva ese texto, en todo el repositorio. Con /, su ruta entera: */uploads/*.php busca PHP dentro de uploads."
+                : "Lo que lleva ese texto en su nombre (* y ?, como en la terminal): busca las carpetas de wp-content/plugins y los módulos de PrestaShop, y lee la versión de cada uno."
+        }
+        validator.update()
+        stack.layoutSubtreeIfNeeded()
+        stack.frame = NSRect(x: 0, y: 0, width: DIALOG_WIDTH, height: max(stack.fittingSize.height, 24))
+        alert.accessoryView = stack
+        alert.window.initialFirstResponder = field
+        let resp = withExtendedLifetime(validator) { alert.runStyled() }
+        let q: String = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard resp == .alertFirstButtonReturn, !q.isEmpty else { return }
+        reposFindLast = (q, files.state == .on, every.state == .on)
+        try? FileManager.default.createDirectory(atPath: LOG_DIR + "/temporal", withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let out: String = LOG_DIR + "/temporal/busqueda-repositorios-\(ProcessInfo.processInfo.processIdentifier).txt"
+        var args: [String] = ["github", "buscar", q, "--salida", out]
+        if files.state == .on { args.append("--ficheros") }
+        if every.state == .on { args.append("--todos") }
+        _ = runTask("Buscando «\(q)» en los repositorios", args) { ok, _, _ in
+            if ok { self.reposSearchResults(out) }
+        }
+    }
+
+    /// La lista de lo encontrado (lo que ha escrito «nexum github buscar … --salida»): proyecto, tipo, nombre (al
+    /// pulsarlo, se abre en GitHub), versión y ruta. Con «Exportar CSV…» y «Nueva búsqueda…»
+    func reposSearchResults(_ path: String) {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
+            message("No se ha podido leer el resultado de la búsqueda", path, error: true)
+            return
+        }
+        try? FileManager.default.removeItem(atPath: path)
+        let lines: [[String]] = text.components(separatedBy: "\n").map { $0.components(separatedBy: "|") }
+        let head: [String] = lines.first(where: { $0.first == "T" && $0.count >= 5 }) ?? ["T", "", "plugins", "0", ""]
+        let rows: [[String]] = lines.filter { $0.first == "B" && $0.count >= 8 }.map { Array($0[1...7]) }
+        let notes: [[String]] = lines.filter { $0.first == "N" && $0.count >= 3 }.map { Array($0[1...2]) }
+        let names: [String: String] = ["plugin": "Plugin", "plugin-fichero": "Plugin", "modulo": "Módulo", "fichero": "Fichero"]
+        let projects: Int = Set(rows.map { $0[0] }).count
+        while true {
+            let alert = NSAlert()
+            alert.messageText = "«\(head[1])»: \(plural(rows.count, "resultado", "resultados")) en \(plural(projects, "proyecto", "proyectos"))"
+            alert.informativeText = (head[2] == "ficheros" ? "Ficheros" : "Plugins de WordPress y módulos de PrestaShop")
+                + " · \(head[3]) repositorios mirados · \(head[4]). Pulsa un nombre para abrirlo en GitHub."
+            alert.addButton(withTitle: "Cerrar")
+            let export = alert.addButton(withTitle: "Exportar CSV…")
+            export.isEnabled = !rows.isEmpty
+            alert.addButton(withTitle: "Nueva búsqueda…")
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: dialogWidth(900) - 40, height: dialogHeight(480, extra: 200)))
+            scroll.hasVerticalScroller = true
+            let tv = NSTextView(frame: scroll.bounds)
+            tv.isEditable = false
+            tv.isSelectable = true
+            tv.textContainerInset = NSSize(width: 8, height: 8)
+            tv.autoresizingMask = [.width]
+            tv.textStorage?.setAttributedString(reposSearchText(rows, notes, names))
+            scroll.documentView = tv
+            alert.accessoryView = scroll
+            let resp = alert.runStyled()
+            if resp == .alertSecondButtonReturn {
+                reposSearchCSV(head[1], rows, names)
+                continue
+            }
+            if resp == .alertThirdButtonReturn { reposSearchDialog() }
+            return
+        }
+    }
+
+    /// Las filas de la búsqueda, en columnas (letra de ancho fijo), con el nombre de cada una como enlace a GitHub
+    func reposSearchText(_ rows: [[String]], _ notes: [[String]], _ names: [String: String]) -> NSAttributedString {
+        let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.textColor]
+        let out = NSMutableAttributedString()
+        func pad(_ s: String, _ n: Int) -> String {
+            return s.count >= n ? s : s + String(repeating: " ", count: n - s.count)
+        }
+        func project(_ full: String) -> String { return full.components(separatedBy: "/").last ?? full }
+        let wProject: Int = min(40, max(8, rows.map { project($0[0]).count }.max() ?? 8))
+        let wName: Int = min(40, max(6, rows.map { $0[3].count }.max() ?? 6))
+        let wVer: Int = min(16, max(7, rows.map { $0[4].count }.max() ?? 7))
+        out.append(NSAttributedString(string: pad("PROYECTO", wProject) + "  " + pad("TIPO", 7) + "  " + pad("NOMBRE", wName) + "  "
+                                      + pad("VERSIÓN", wVer) + "  RUTA\n", attributes: base))
+        for r in rows {
+            out.append(NSAttributedString(string: pad(project(r[0]), wProject) + "  " + pad(names[r[2]] ?? r[2], 7) + "  ",
+                                          attributes: base))
+            var link: [NSAttributedString.Key: Any] = base
+            if let u = URL(string: r[6]) { link[.link] = u }
+            out.append(NSAttributedString(string: r[3], attributes: link))
+            out.append(NSAttributedString(string: String(repeating: " ", count: max(0, wName - r[3].count)) + "  "
+                                          + pad(r[4].isEmpty ? "—" : r[4], wVer) + "  " + r[5] + "\n", attributes: base))
+        }
+        if rows.isEmpty {
+            out.append(NSAttributedString(string: "No está en ningún repositorio.\n", attributes: base))
+        }
+        if !notes.isEmpty {
+            out.append(NSAttributedString(string: "\nNo se han podido mirar del todo:\n", attributes: base))
+            for n in notes {
+                out.append(NSAttributedString(string: "  \(n[0]): \(n[1])\n", attributes: base))
+            }
+        }
+        return out
+    }
+
+    /// «Exportar CSV…»: la lista en una hoja de cálculo (separada por ;, con su marca de UTF-8 para Excel), en
+    /// Descargas de partida, con las mismas columnas que en Linux
+    func reposSearchCSV(_ query: String, _ rows: [[String]], _ names: [String: String]) {
+        let panel = NSSavePanel()
+        panel.title = "Exportar la búsqueda"
+        panel.prompt = "Exportar"
+        panel.allowedContentTypes = fileTypes(["csv"])
+        panel.canCreateDirectories = true
+        let slug: String = query.replacingOccurrences(of: "[^A-Za-z0-9._-]+", with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        let f = DateFormatter()
+        f.dateFormat = "yyyyMMdd-HHmm"
+        panel.nameFieldStringValue = "busqueda-\(slug.isEmpty ? "busqueda" : String(slug.prefix(40)))-\(f.string(from: Date())).csv"
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Downloads", isDirectory: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        func cell(_ v: String) -> String {
+            if v.contains(";") || v.contains("\"") || v.contains("\n") {
+                return "\"" + v.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+            }
+            return v
+        }
+        var text: String = "\u{FEFF}Proyecto;Repositorio;Rama;Tipo;Nombre;Versión;Ruta;Enlace\r\n"
+        for r in rows {
+            let cells: [String] = [r[0].components(separatedBy: "/").last ?? r[0], r[0], r[1], names[r[2]] ?? r[2], r[3], r[4], r[5], r[6]]
+            text += cells.map { cell($0) }.joined(separator: ";") + "\r\n"
+        }
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            toast("Exportada: \(url.lastPathComponent)")
+        } catch {
+            message("No se ha podido guardar la hoja de cálculo", error.localizedDescription, error: true)
+        }
+    }
+}

@@ -164,6 +164,8 @@ final class AppModel: ObservableObject {
     @Published var mailUnread: Int? = nil
     /// Botones del visor de los proyectos (cuáles, en qué orden y cómo)
     @Published var visorConf = loadVisorConf()
+    /// El visor que se elige al abrir «Botones del proyecto»: el de donde se pide («arriba», «proyectos» o «docker»)
+    @Published var buttonsVisor = "proyectos"
     /// Lo que gastan Nexum y sus servicios (cada 3 s), aparte del modelo: al cambiar, solo se redibuja su texto, no
     /// toda la ventana
     let usageMeter = UsageMeter()

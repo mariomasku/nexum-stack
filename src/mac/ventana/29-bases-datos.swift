@@ -11,7 +11,7 @@ struct DatabasesView: View {
                 // Subir o actualizar una BBDD: antes de la tabla, en un visor hundido
                 importCard(d)
                 HStack(spacing: 10) {
-                    SearchField(text: $model.dbQuery, placeholder: "Buscar una BBDD o su proyecto").frame(width: 300)
+                    SearchField(text: $model.dbQuery, placeholder: "Buscar una BBDD o su proyecto", strong: true).frame(width: 420)
                     Spacer(minLength: 8)
                     Text("Solo la versión activa").font(.caption).foregroundColor(.secondary)
                     Toggle("", isOn: $model.dbOnlyActive).toggleStyle(SwitchToggleStyle()).labelsHidden().controlSize(.small)

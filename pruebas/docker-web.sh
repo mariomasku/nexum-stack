@@ -24,11 +24,13 @@ extract "$SRC" docker_sock dk docker_config_dir docker_ready docker_slug docker_
 grep -q '^function cross_site_fill() {' "$SRC" && { extract "$SRC" cross_site_fill cross_site_allow_regex cross_site_allowed || exit 1
     eval "$(grep -E '^CROSS_SITE_ALLOW_(SLOT|RE)=' "$SRC")"; CROSS_SITE_ALLOW=$W/sin-lista; }
 grep -q '^function docker_web_media() {' "$SRC" && { extract "$SRC" docker_web_media media_saved || exit 1; }
+grep -q '^function media_paused() {' "$SRC" && { extract "$SRC" media_paused media_saved_domain || exit 1; }
 # (1.57.46: tiendas en vivo y la BBDD de cada proyecto, la comun o la de su version en vivo)
 grep -q '^function docker_web_ps_live() {' "$SRC" && { extract "$SRC" docker_web_ps_live docker_web_db_up valid_domain || exit 1; }
 # (Docker sin las BBDD de sus proyectos, en gui-docker: aqui no falta ninguna)
 grep -q '^function docker_lost() {' "$SRC" && docker_lost() { :; }
 MEDIA_PROJECTS_FILE=$W/media-produccion
+MEDIA_PAUSED_FILE=$MEDIA_PROJECTS_FILE-pausa
 docker_idle_ensure() { :; }
 custom_domain() { [ "$1" == blog ] && echo blog.test; }
 PROJECT_VHOST=web.local
@@ -260,8 +262,10 @@ check "borrar: sus dominios fuera de hosts, su vhost y su carpeta del gestor (la
 # --- Imagenes de produccion (1.56.4) ---
 if grep -q '^function docker_web_media() {' "$SRC"; then
     extract "$SRC" media_project ps_images || exit 1
+    grep -q "^function media_project_apply() {" "$SRC" && { extract "$SRC" media_project_apply media_pause_set || exit 1; }
     eval "$(grep -m1 '^MEDIA_EXT=' "$SRC")"
     MEDIA_PROJECTS_FILE=$LOG_DIR/media-produccion
+    MEDIA_PAUSED_FILE=$MEDIA_PROJECTS_FILE-pausa
     media_sync() { :; }
     check "imagenes: la tienda guarda su dominio de produccion al pasar a Docker" 'grep -qx PRODUCCION=tienda.es "$T/proyecto.conf"'
     mkdir -p "$HTDOCS_DIR/wpmedia/wp-includes" && printf "<?php\ndefine( 'DB_NAME', 'wp_m' );\n" > "$HTDOCS_DIR/wpmedia/wp-config.php"
@@ -271,6 +275,12 @@ if grep -q '^function docker_web_media() {' "$SRC"; then
     o=$(media_project wpmedia ejemplo.es 2>&1)
     check "imagenes: el dominio de media-proyecto vale tambien en el Apache de Docker (al momento)" 'grep -q "nexum-media ejemplo.es" "$DOCKER_WEB_DIR/conf/sitios/wpmedia.conf" && grep -qF "RewriteCond /opt/lampp/htdocs/wpmedia%{REQUEST_URI} !-f" "$DOCKER_WEB_DIR/conf/sitios/wpmedia.conf" && grep -qF "RewriteRule ^/(wp-content/uploads/.+\.(" "$DOCKER_WEB_DIR/conf/sitios/wpmedia.conf" && grep -qF " https://ejemplo.es/\$1 [NC,R=302,L]" "$DOCKER_WEB_DIR/conf/sitios/wpmedia.conf"'
     check "imagenes: solo GET y HEAD" 'grep -qF "RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)\$" "$DOCKER_WEB_DIR/conf/sitios/wpmedia.conf"'
+    if grep -q "^function media_pause_set() {" "$SRC"; then
+        o=$(media_project wpmedia pausar 2>&1)
+        check "imagenes: en pausa, fuera del Apache de Docker; el dominio se queda (1.60.7)" '! grep -q "nexum-media" "$DOCKER_WEB_DIR/conf/sitios/wpmedia.conf" && grep -qx "wpmedia|ejemplo.es" "$MEDIA_PROJECTS_FILE"'
+        o=$(media_project wpmedia reanudar 2>&1)
+        check "imagenes: al reanudar, otra vez (1.60.7)" 'grep -q "nexum-media ejemplo.es" "$DOCKER_WEB_DIR/conf/sitios/wpmedia.conf"'
+    fi
     check "imagenes: en la tienda, no (sus imagenes se descargan: ps-imagenes)" '! grep -q "nexum-media" "$DOCKER_WEB_DIR/conf/sitios/tienda.conf"'
     o=$(media_project wpmedia quitar 2>&1)
     check "imagenes: quitarlo, fuera tambien del Apache de Docker" '! grep -q "nexum-media" "$DOCKER_WEB_DIR/conf/sitios/wpmedia.conf"'

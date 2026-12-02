@@ -9,7 +9,9 @@ class NvProyectos:
         t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         t.pack_start(label("Proyectos", "nv-titulo"), False, False, 0)
         head.pack_start(t, True, True, 0)
-        self.nv_search = Gtk.SearchEntry(placeholder_text="Buscar proyecto", width_chars=22, valign=Gtk.Align.CENTER)
+        # (ancho y algo más claro: que se vea dónde se escribe)
+        self.nv_search = css(Gtk.SearchEntry(placeholder_text="Buscar proyecto", width_chars=40, valign=Gtk.Align.CENTER),
+                             "nv-buscador")
         self.nv_search.connect("search-changed", lambda *_: self.nv_list.invalidate_filter())
         self.nv_kind = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
         for k, v in [("all", "Todos"), ("wp", "WordPress"), ("ps", "PrestaShop"), ("", "Otros")]:
@@ -436,6 +438,9 @@ class NvProyectos:
             hb.pack_start(lbl, not w, True, 0)
         head.add(hb)
         self.nv_list.add(head)
+        # (los colores de las versiones: por su orden entre las que tienen algún proyecto, para que se repitan lo menos
+        # posible; la misma versión, siempre el mismo color)
+        self.nv_php_used = sorted({i["php"] for x in p["list"] for i, _db in self.project_pairs(x)})
         for x in p["list"]:
             self.nv_list.add(self.nv_row(x, loaded))
         self.nv_list.show_all()
@@ -501,8 +506,8 @@ class NvProyectos:
         box.pack_start(dbl, False, False, 0)
         chips = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
         for inst, _db in pairs:
-            chips.pack_start(label(inst["php"].rsplit(".", 1)[0] if inst["php"].count(".") == 2 else inst["php"],
-                                   "nv-chip", "nv-mono", tooltip_text="lampp-%s · %s" % (inst["folder"], _db)), False, False, 0)
+            # (la versión entera, 8.2.36, no solo 8.2: 1.60.18; con el color de esa versión: 1.60.19)
+            chips.pack_start(label(inst["php"], "nv-chip", php_tint(inst["php"], getattr(self, "nv_php_used", [])), "nv-mono", tooltip_text="lampp-%s · %s" % (inst["folder"], _db)), False, False, 0)
         for dp in self.nv_docker_of(x["name"]):
             chip = css(Gtk.Box(spacing=5, tooltip_text="Docker · %s" % dp["db"]), "nv-chip", "nv-chip-docker")
             chip.pack_start(logo("docker", 13), False, False, 0)
@@ -624,6 +629,18 @@ class NvProyectos:
         busy_guard(btns["actualizar"], self.busy).set_sensitive(True)
         if x["kind"] in ("wp", "ps"):
             btns["imagenes"] = self.nv_images_button(x)
+        # (los que se añaden en Personalizar los botones: abrir su carpeta, exportarlo y limpiar su caché)
+        folder = os.path.join(HTDOCS, x["name"])
+        btns["carpeta"] = nv_button(icon("nexum-carpeta-symbolic", 18), "Abrir carpeta", "Abrir la carpeta del proyecto",
+                                    lambda *_: self.open_uri(GLib.filename_to_uri(folder)), "nv-proyecto-btn")
+        btns["exportar"] = nv_button(icon("nexum-exportar-symbolic", 18), "Exportar",
+                                     "Exportar proyecto: su código y su BBDD en un zip, para llevarlo a otro sitio",
+                                     lambda *_: self.nv_export_project(x), "nv-proyecto-btn")
+        busy_guard(btns["exportar"], self.busy).set_sensitive(True)
+        btns["limpiar"] = nv_button(icon("nexum-limpiar-symbolic", 18), "Limpiar caché",
+                                    "Limpiar caché: la caché, los registros y los restos de actualizaciones del proyecto",
+                                    lambda *_: self.nv_clean_project(x), "nv-proyecto-btn")
+        busy_guard(btns["limpiar"], self.busy).set_sensitive(True)
         eject = nv_button(visor_icon("unlink"), "Unlink", "Unlink: desmontar el proyecto (web.local deja de apuntar a él)",
                           lambda *_: self.on_unload_project(), "nv-proyecto-btn")
         btns["unlink"] = eject
@@ -646,7 +663,7 @@ class NvProyectos:
             mail = Gtk.Box(spacing=5)
             mail.pack_start(MonoLogo("mailpit", 13), False, False, 0)
             mail.pack_start(label("su correo va a Mailpit", "nv-chico", "nv-tenue"), False, False, 0)
-            mail.set_tooltip_text("Se ve en Correo, arriba")
+            mail.set_tooltip_text("Se ve en Correo, abajo del menú lateral")
             head.pack_end(mail, False, False, 12)
         self.hero_box.pack_start(head, False, False, 0)
         card = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16), "nv-tarjeta")
@@ -721,22 +738,21 @@ class NvProyectos:
         card.pack_start(top, False, False, 0)
         card.pack_start(css(Gtk.Box(), "nv-pie"), False, False, 0)
         acts = Gtk.Box(spacing=8)
-        if is_loaded and getattr(self, "visor_mode", None) == "arriba":
-            # (con el visor arriba, sus botones ya están en la barra de arriba; otra versión, con «+ Nueva versión»)
-            pass
-        elif is_loaded:
+        if is_loaded:
+            # (los elegidos para este visor en Personalizar los botones, también con el visor arriba: cada visor, los
+            # suyos)
             btns, _eject = self.nv_project_buttons(x)
             # (en varias líneas si no caben: con los botones grandes, la fila pedía más que la ventana)
             flow = nv_button_flow()
-            self.nv_place_buttons(flow, btns)
+            self.nv_place_buttons(flow, btns, visor="proyectos")
             acts.pack_start(flow, True, True, 0)
         else:
             acts.pack_start(nv_button("media-playback-start-symbolic", "Cargar", None,
                                       lambda *_: self.on_load_folder(x), "nv-azul"), False, False, 0)
         # (⋮, pegado a la derecha; con un proyecto cargado, del tamaño de los demás botones)
-        more = self.nv_more_menu(x)
-        if is_loaded and getattr(self, "visor_mode", None) != "arriba":
-            self.nv_restyle(more, buttons_conf(), ("icono", "view-more-symbolic"), "Más")
+        more = self.nv_more_menu(x, visor="proyectos")
+        if is_loaded:
+            self.nv_restyle(more, buttons_conf("proyectos"), ("icono", "view-more-symbolic"), "Más")
         acts.pack_end(more, False, False, 0)
         # Si su carpeta tiene un dominio en los vhosts: falsearlo o dejar de falsearlo desde aquí, como
         # en Dominios y hosts

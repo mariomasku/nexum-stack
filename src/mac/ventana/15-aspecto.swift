@@ -232,7 +232,14 @@ struct SmallTag: View {
 struct Chip: View {
     let text: String
     var docker = false
+    /// (1.60.19) una versión de PHP: su puesto (0-4) en los colores del logotipo de Nexum (phpTint)
+    var tint: Int? = nil
+    @Environment(\.colorScheme) var scheme
     var body: some View {
+        let dark = scheme == .dark
+        let fg: Color = docker ? brand("docker") : tint.map { hexColor((dark ? PHP_TINT_TEXT_DARK : PHP_TINT_TEXT_LIGHT)[$0]) } ?? Color.primary
+        let bg: Color = docker ? brand("docker").opacity(0.08)
+            : tint.map { hexColor(NEXUM_TINTS[$0]).opacity((dark ? PHP_TINT_BG_DARK : PHP_TINT_BG_LIGHT)[$0]) } ?? Color.primary.opacity(0.08)
         HStack(spacing: 4) {
             if docker {
                 BrandLogo(name: "docker", size: 11)
@@ -240,11 +247,26 @@ struct Chip: View {
             Text(text)
         }
             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-            .foregroundColor(docker ? brand("docker") : Color.primary)
+            .foregroundColor(fg)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 5).fill((docker ? brand("docker") : Color.primary).opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 5).fill(bg))
     }
+}
+
+/// (1.60.19) Las etiquetas de versión de PHP en Proyectos, con los colores del logotipo de Nexum (como .nv-php-N de
+/// Linux): el fondo, el color muy suave; la letra, un tono que se lea sobre él (más claro en oscuro, más oscuro en claro)
+let PHP_TINT_TEXT_DARK: [UInt32] = [0x5AAEF0, 0xA8D84A, 0xFFC94A, 0xFF7A7A, 0xFF5CBE]
+let PHP_TINT_TEXT_LIGHT: [UInt32] = [0x005A99, 0x4F7300, 0x8F6200, 0xC21818, 0xB0006B]
+let PHP_TINT_BG_DARK: [Double] = [0.22, 0.20, 0.18, 0.18, 0.18]
+let PHP_TINT_BG_LIGHT: [Double] = [0.13, 0.18, 0.22, 0.13, 0.12]
+
+/// El puesto del color de una versión de PHP: por su orden entre las que tienen algún proyecto, de menor a mayor (la misma versión,
+/// siempre el mismo color; con 5 o menos, cada una el suyo)
+func phpTint(_ php: String, _ installed: [String]) -> Int {
+    func key(_ v: String) -> [Int] { v.split(separator: ".").map { Int($0) ?? 0 } }
+    let order = Array(Set(installed + [php])).sorted { key($0).lexicographicallyPrecedes(key($1)) }
+    return (order.firstIndex(of: php) ?? 0) % 5
 }
 
 /// «En marcha» en verde con su punto latiendo, o «Parado» en gris
@@ -307,10 +329,12 @@ struct StatCard: View {
     }
 }
 
-/// Buscador con lupa y botón de borrar
+/// Buscador con lupa y botón de borrar. strong: el de Proyectos y el de Bases de datos, algo más claro y con el borde
+/// más marcado, para que se vea dónde se escribe
 struct SearchField: View {
     @Binding var text: String
     let placeholder: String
+    var strong = false
     var body: some View {
         HStack(spacing: 6) {
             UIIcon("magnifyingglass").foregroundColor(.secondary)
@@ -325,8 +349,13 @@ struct SearchField: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.textBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.15), lineWidth: 1))
+        .padding(.vertical, strong ? 8 : 6)
+        .background(ZStack {
+            RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.textBackgroundColor))
+            // (strong: un poco más claro en el tema oscuro, un poco más marcado en el claro)
+            RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(strong ? 0.08 : 0))
+        })
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(strong ? 0.30 : 0.15), lineWidth: 1))
     }
 }
 

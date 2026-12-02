@@ -52,7 +52,7 @@ hs = [dict(name='a.es', folder='x', fake=True), dict(name='bb.local', folder='',
 print(hosts_view_text(hs, '/etc/hosts', '/v.conf', '127.0.0.1 a.es'))")
     check "Linux: el visor enseña los dominios falseables, con su estado, y el fichero tal cual" 'grep -q "^#   falseado  a.es      ->  x$" <<< "$HV" && grep -q "^#   apagado   bb.local  ->  sin carpeta$" <<< "$HV" && grep -q "tienen vhost en /v.conf" <<< "$HV" && [ "$(tail -1 <<< "$HV")" == "127.0.0.1 a.es" ]'
     check "Linux: falsear su dominio despues de montarlo" 'grep -q "\[\"nuevo-dominio\", domain, folder\]" "$SRC"'
-    check "Linux: la caja de la terminal, con el mismo margen arriba que abajo" 'grep -q "margin: 12px 14px 12px 14px;" "$SRC" && grep -q "padding: 10px 10px 10px 10px; }" "$SRC"'
+    check "Linux: la terminal, sin margen alrededor (1.60.10); su cabecera, con el suyo" 'grep -qF "margin: 0; padding: 0; }" "$SRC" && grep -qF "head = Gtk.Box(spacing=8, margin_start=12, margin_end=12, margin_top=6)" "$SRC"'
 fi
 # (1.57.12) nuevo-dominio con un vhost del dominio: si lleva a esa carpeta, se usa y sigue; si lleva a otra,
 # se para antes de cambiar nada. El asistente lo dice en el paso 4, antes de empezar

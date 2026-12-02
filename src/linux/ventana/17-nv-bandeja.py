@@ -339,9 +339,9 @@ class NvBandeja:
         center.pack_start(self.menu_btn, False, False, 0)
         hb.set_custom_title(center)
         self.header = hb
-        # Visor arriba: el proyecto cargado en web.local y sus botones, cuadrados y con su nombre, y Correo y
-        # Terminal igual que ellos. Todo el ancho que deje la barra; si no caben, se desplazan (rueda del ratón)
-        # sin ensanchar la ventana. Su alto, el de los botones: sin él, la barra los recortaba por abajo
+        # Visor arriba: el proyecto cargado en web.local y sus botones, cuadrados y con su nombre. Todo el ancho que
+        # deje la barra; si no caben, se desplazan (rueda del ratón) sin ensanchar la ventana. Su alto, el de los
+        # botones: sin él, la barra los recortaba por abajo
         self.top_wrap = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
                                            vscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_width=True,
                                            valign=Gtk.Align.CENTER)
@@ -350,23 +350,23 @@ class NvBandeja:
         self.top_btns = css(Gtk.Box(spacing=4, valign=Gtk.Align.CENTER), "nv-visor-arriba")
         self.top_wrap.add(self.top_btns)
         self.top_wrap.show_all()
-        # Terminal: la de abajo de la ventana, que se enseña y se esconde (en lugar de Localhost; phpMyAdmin
-        # ya está en la pestaña Bases de datos)
-        self.term_btn = Gtk.ToggleButton(relief=Gtk.ReliefStyle.NONE, valign=Gtk.Align.CENTER,
-                                         tooltip_text="Mostrar u ocultar la terminal")
-        tbox = Gtk.Box(spacing=6)
-        tbox.pack_start(icon("utilities-terminal-symbolic", 16), False, False, 0)
-        tbox.pack_start(Gtk.Label(label="Terminal"), False, False, 0)
+        # Correo y Terminal son del programa, no de un proyecto: abajo del menú lateral (nv_sidebar), como sus
+        # apartados. Terminal enseña y esconde la de abajo de la ventana (marcado mientras se ve)
+        self.term_btn = css(Gtk.ToggleButton(relief=Gtk.ReliefStyle.NONE, tooltip_text="Mostrar u ocultar la terminal"),
+                            "nv-lateral-boton")
+        tbox = Gtk.Box(spacing=12)
+        tbox.pack_start(symbol("utilities-terminal-symbolic", 20), False, False, 0)
+        tbox.pack_start(label("Terminal"), False, False, 0)
         self.term_btn.add(tbox)
         self.term_btn.connect("toggled", lambda b: self.nv_term_show(b.get_active()))
-        # Correo de pruebas: la bandeja de Mailpit, plano como Terminal y con los correos sin leer (se
-        # pregunta solo con la ventana activa). Con el correo de pruebas apagado no sale
-        self.mail_btn = Gtk.Button(relief=Gtk.ReliefStyle.NONE, valign=Gtk.Align.CENTER)
-        mbox = Gtk.Box(spacing=6)
-        mbox.pack_start(logo("mailpit", 18), False, False, 0)
-        mbox.pack_start(Gtk.Label(label="Correo"), False, False, 0)
+        # Correo de pruebas: la bandeja de Mailpit, con los correos sin leer a la derecha (se pregunta solo con la
+        # ventana activa). Con el correo de pruebas apagado no sale
+        self.mail_btn = css(Gtk.Button(relief=Gtk.ReliefStyle.NONE), "nv-lateral-boton")
+        mbox = Gtk.Box(spacing=12)
+        mbox.pack_start(logo("mailpit", 20), False, False, 0)
+        mbox.pack_start(label("Correo"), False, False, 0)
         self.mail_num = label("0", "nv-correo-num", valign=Gtk.Align.CENTER)
-        mbox.pack_start(self.mail_num, False, False, 0)
+        mbox.pack_end(self.mail_num, False, False, 0)
         mbox.show_all()
         self.mail_num.set_no_show_all(True)
         self.mail_num.hide()
@@ -421,19 +421,18 @@ class NvBandeja:
 
     def nv_visor_layout(self):
         """Coloca la barra de arriba como diga Apariencia (visor arriba o clásico). Arriba: los botones del
-        proyecto cargado (con Correo y Terminal iguales que ellos) donde iba el recuadro de la versión, y lo de
-        la versión, sin recuadro, en la barra de estado. Clásico: como siempre. Mueve los mismos elementos (lo
-        que los actualiza no cambia) y rehace el visor de Proyectos."""
+        proyecto cargado donde iba el recuadro de la versión, y lo de la versión, sin recuadro, en la barra de
+        estado. Clásico: como siempre. Mueve los mismos elementos (lo que los actualiza no cambia) y rehace el
+        visor de Proyectos."""
         mode = look_conf()["visor"]
         if mode == self.visor_mode:
             return
         self.visor_mode = mode
-        for w in (self.php_group, self.mail_btn, self.term_btn, self.pill, self.top_wrap, self.menu_btn, self.warn_btn):
+        for w in (self.php_group, self.pill, self.top_wrap, self.menu_btn, self.warn_btn):
             parent = w.get_parent()
             if parent is not None:
                 parent.remove(w)
         top = mode == "arriba"
-        self.nv_mail_term_look(top)
         self.services_pop.set_position(Gtk.PositionType.TOP if top else Gtk.PositionType.BOTTOM)
         if top:
             self.center_slot.pack_start(self.top_wrap, False, False, 0)
@@ -449,10 +448,7 @@ class NvBandeja:
             # (los avisos, justo a la izquierda de ☰)
             self.center_slot.get_parent().pack_start(self.warn_btn, False, False, 0)
             self.center_slot.get_parent().pack_start(self.menu_btn, False, False, 0)
-            self.header.pack_end(self.term_btn)
-            self.header.pack_end(self.mail_btn)
         self.menu_btn.show_all()
-        self.term_btn.show()
         self.php_group.show_all()
         self.pill.show_all()
         self.center_slot.show_all()
@@ -461,100 +457,56 @@ class NvBandeja:
             self.nv_build_projects()
         self.nv_top_visor_fill()
 
-    def nv_mail_term_look(self, square, named=True, side=TOP_VISOR_SIDE):
-        """Correo y Terminal: planos, con el icono y el nombre al lado (clásico) o cuadrados, con el nombre
-        debajo, como los botones del visor de arriba. El número de correos sin leer va con ellos."""
-        unread = self.mail_num.get_visible()
-        for b in (self.mail_btn, self.term_btn):
-            old = b.get_child()
-            if old is not None:
-                if self.mail_num.get_parent() is not None:
-                    self.mail_num.get_parent().remove(self.mail_num)
-                b.remove(old)
-        ctx_m, ctx_t = self.mail_btn.get_style_context(), self.term_btn.get_style_context()
-        top_icon, chars = top_visor_sizes(side)
-        for b, ctx, ic, name in ((self.mail_btn, ctx_m, logo("mailpit", 18 if not square else top_icon), "Correo"),
-                                 (self.term_btn, ctx_t, tint_icon(icon("utilities-terminal-symbolic", 16 if not square else top_icon),
-                                                                  "utilities-terminal-symbolic"), "Terminal")):
-            if square:
-                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
-                row = Gtk.Box(spacing=3, halign=Gtk.Align.CENTER)
-                row.pack_start(ic, False, False, 0)
-                if b is self.mail_btn:
-                    row.pack_start(self.mail_num, False, False, 0)
-                box.pack_start(row, False, False, 0)
-                if named:
-                    box.pack_start(label(name, "nv-visor-nombre", xalign=0.5, ellipsize=3, max_width_chars=chars), False, False, 0)
-                b.set_relief(Gtk.ReliefStyle.NORMAL)
-                for c in ("nv-proyecto-btn", "nv-boton-cuadrado", "nv-visor-btn"):
-                    ctx.add_class(c)
-                b.set_size_request(side, side)
-            else:
-                box = Gtk.Box(spacing=6)
-                box.pack_start(ic, False, False, 0)
-                box.pack_start(Gtk.Label(label=name), False, False, 0)
-                if b is self.mail_btn:
-                    box.pack_start(self.mail_num, False, False, 0)
-                b.set_relief(Gtk.ReliefStyle.NONE)
-                for c in ("nv-proyecto-btn", "nv-boton-cuadrado", "nv-visor-btn"):
-                    ctx.remove_class(c)
-                b.set_size_request(-1, -1)
-            b.add(box)
-            for w in box.get_children():
-                w.show_all()
-            box.show()
-        # (el número, solo con correos sin leer: lo enseña o lo esconde nv_mail_poll)
-        self.mail_num.set_visible(unread)
-
     def nv_top_visor_fill(self):
-        """Visor arriba: el proyecto cargado y, como en Personalizar los botones (cuáles se ven y en qué orden), sus
-        botones, Unlink, Correo y Terminal; ⋮, el último de todos. Sin proyecto cargado, solo Correo y Terminal."""
+        """Visor arriba: el proyecto cargado y, como en Personalizar los botones (cuáles se ven en este visor y en qué
+        orden), sus botones y Unlink; ⋮, el último de todos, sin recuadro."""
         if self.visor_mode != "arriba":
             return
         for w in list(self.top_btns.get_children()):
             self.top_btns.remove(w)
-            if w not in (self.mail_btn, self.term_btn):
-                w.destroy()
+            w.destroy()
         x = self.loaded_project_entry() if self.projects and self.data else None
         # (delante, el proyecto cargado, con el logotipo de su tipo y sin recuadro: al pulsarlo, Proyectos. A dónde
-        # apunta web.local ya lo dice la barra de abajo. Su nombre entero, sin cortar y sin el prefijo de su tipo)
+        # apunta web.local ya lo dice la barra de abajo. Su nombre entero, sin cortar, sin el prefijo de su tipo y en
+        # mayúsculas)
         who = Gtk.Button(relief=Gtk.ReliefStyle.NONE, valign=Gtk.Align.CENTER,
                          tooltip_text=x["name"] if x else "Ningún proyecto cargado: elige uno en Proyectos")
         css(who, "nv-visor-proyecto")
         wb = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
         brand = project_brand(x["name"], x["kind"]) if x else None
         wb.pack_start(logo(brand, 24) if brand else icon("folder-symbolic", 22), False, False, 0)
-        wb.pack_start(label(short_project_name(x["name"]) if x else "Sin proyecto",
+        wb.pack_start(label(short_project_name(x["name"]).upper() if x else "Sin proyecto",
                             "nv-visor-cargado" if x else "nv-tenue"), False, False, 0)
         who.add(wb)
         who.connect("clicked", lambda *_: self.show_tab("proyectos"))
         self.top_btns.pack_start(who, False, False, 0)
-        self.top_btns.pack_start(css(Gtk.Box(), "nv-sep"), False, False, 4)
         # (siempre cuadrados y del mismo tamaño; con «Solo el icono», sin el nombre)
-        own = buttons_conf()
-        self.nv_mail_term_look(True, named=own["style"] != "icono", side=own["arriba"])
+        own = buttons_conf("arriba")
         # (la barra, del alto de los botones: con ellos más grandes, más alta)
         self.top_wrap.set_size_request(-1, own["arriba"] + 2)
+        if x is None:
+            self.top_btns.show_all()
+            return
+        # (unos 100 px entre el nombre y los botones, con la raya en medio)
+        self.top_btns.pack_start(css(Gtk.Box(), "nv-sep"), False, False, 46)
         conf = dict(own, style="grande", size=own["arriba"], compacto=True, sin_nombre=own["style"] == "icono")
-        btns = self.nv_project_buttons(x)[0] if x is not None else {}
+        btns = self.nv_project_buttons(x)[0]
         for key in conf["order"]:
-            if key in conf["hidden"]:
-                continue
-            if key == "correo":
-                self.top_btns.pack_start(self.mail_btn, False, False, 0)
-            elif key == "terminal":
-                self.top_btns.pack_start(self.term_btn, False, False, 0)
-            elif key in btns:
+            if key in btns and key not in conf["hidden"]:
                 b = btns[key]
                 self.nv_restyle(b, conf, ("logo", b.nv_logo) if getattr(b, "nv_logo", None) else visor_spec(key),
                                 dict((k, n) for k, n, _i in VISOR_BUTTONS)[key])
                 b.get_style_context().add_class("nv-visor-btn")
                 self.top_btns.pack_start(b, False, False, 0)
-        if x is not None:
-            more = self.nv_more_menu(x)
-            self.nv_restyle(more, conf, ("icono", "view-more-symbolic"), "Más")
-            more.get_style_context().add_class("nv-visor-btn")
-            self.top_btns.pack_start(more, False, False, 0)
-        for w in self.top_btns.get_children():
-            if w is not self.mail_btn:
-                w.show_all() if w is not self.term_btn else w.show()
+        # (⋮, sin recuadro: tres puntos blancos rellenos, del alto de los botones)
+        more = self.nv_more_menu(x, visor="arriba")
+        more.remove(more.get_child())
+        more.add(MoreDots())
+        more.set_relief(Gtk.ReliefStyle.NONE)
+        more.get_style_context().remove_class("nv-proyecto-btn")
+        more.set_tooltip_text(None)
+        more.set_valign(Gtk.Align.CENTER)
+        more.set_size_request(-1, own["arriba"])
+        css(more, "nv-mas-arriba")
+        self.top_btns.pack_start(more, False, False, 0)
+        self.top_btns.show_all()

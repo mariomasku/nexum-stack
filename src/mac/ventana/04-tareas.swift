@@ -137,25 +137,53 @@ func taskLogs() -> [TaskLogEntry] {
 // MARK: listas que se pueden pulsar
 
 /// Las rutas de las listas que dejan las tareas (las de Actualizar proyecto: «La lista entera, fichero a fichero»,
-/// «Todos los cambiados», «Solo los de git»), en ~/.nexum/listas: en los registros, subrayadas y en azul, y al
-/// pulsarlas se abren (como LISTS_LINK_RE y link_lists de Linux)
-let LISTS_DIR = LOG_DIR + "/listas"
-let LISTS_LINK_RX = try! NSRegularExpression(pattern: NSRegularExpression.escapedPattern(for: LISTS_DIR) + "/[^\\s/]+\\.txt")
+/// «Todos los cambiados», «Solo los de git»), en ~/nexum-listas (LISTS_DIR del script; a la vista desde la 1.60.20):
+/// en los registros, subrayadas y en azul, y al pulsarlas se abren (como LISTS_LINK_RE y link_lists de Linux)
+let LISTS_DIR = NSHomeDirectory() + "/nexum-listas"
+let LISTS_LINK_PATTERN: String = NSRegularExpression.escapedPattern(for: LISTS_DIR) + "/[^\\s/\u{27E6}\u{27E7}]+\\.txt"
+let LISTS_LINK_RX = try! NSRegularExpression(pattern: LISTS_LINK_PATTERN)
+/// (desde la 1.60.10, en la ventana cada número, o el nombre de su lista (nuevos-ignorados, se_quedan-git…), lleva
+/// detrás la ruta de su lista entre ⟦ y ⟧: la ruta no se enseña y el enlace es el número o el nombre, como
+/// LISTS_NUM_RE de Linux)
+let LISTS_NUM_RX = try! NSRegularExpression(pattern: "(\\d[\\d.]*(?: ficheros?)?|[a-z]+(?:[-_][a-z]+)+)\u{27E6}(" + LISTS_LINK_PATTERN + ")\u{27E7}")
 
-/// El texto de un registro con las rutas de las listas como enlaces (file://), con su letra y su color
+/// Si el texto acaba con la ruta de una lista a medias (un ⟦ sin su ⟧): lo que sigue no se puede añadir suelto
+func listsMarkOpen(_ text: String) -> Bool {
+    guard let open = text.range(of: "\u{27E6}", options: .backwards) else { return false }
+    return text.range(of: "\u{27E7}", range: open.upperBound..<text.endIndex) == nil
+}
+
+/// El texto de un registro con las rutas de las listas como enlaces (file://), con su letra y su color. Los números
+/// con su lista detrás, sin la ruta y como enlace
 func listsAttributed(_ text: String, font: NSFont, color: NSColor, lineSpacing: CGFloat = 0) -> NSAttributedString {
     let para = NSMutableParagraphStyle()
     para.lineSpacing = lineSpacing
-    let out = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: color,
-                                                                     .paragraphStyle: para])
-    let ns = text as NSString
-    for m in LISTS_LINK_RX.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+    let src = text as NSString
+    let plain = NSMutableString()
+    var numLinks: [(NSRange, String)] = []
+    var last: Int = 0
+    for m in LISTS_NUM_RX.matches(in: text, range: NSRange(location: 0, length: src.length)) {
+        plain.append(src.substring(with: NSRange(location: last, length: m.range.location - last)))
+        let numRange: NSRange = m.range(at: 1)
+        numLinks.append((NSRange(location: plain.length, length: numRange.length), src.substring(with: m.range(at: 2))))
+        plain.append(src.substring(with: numRange))
+        last = m.range.location + m.range.length
+    }
+    plain.append(src.substring(from: last))
+    let shown: String = plain as String
+    let out = NSMutableAttributedString(string: shown, attributes: [.font: font, .foregroundColor: color,
+                                                                      .paragraphStyle: para])
+    let ns = shown as NSString
+    for m in LISTS_LINK_RX.matches(in: shown, range: NSRange(location: 0, length: ns.length)) {
         out.addAttribute(.link, value: URL(fileURLWithPath: ns.substring(with: m.range)), range: m.range)
+    }
+    for (range, path) in numLinks {
+        out.addAttribute(.link, value: URL(fileURLWithPath: path), range: range)
     }
     return out
 }
 
-/// Abre una lista pulsada en un registro: solo si es un fichero de verdad dentro de ~/.nexum/listas (su ruta real,
+/// Abre una lista pulsada en un registro: solo si es un fichero de verdad dentro de ~/nexum-listas (su ruta real,
 /// sin enlaces que lleven fuera)
 func openListFile(_ url: URL) -> Bool {
     guard url.isFileURL else { return false }
@@ -246,28 +274,33 @@ func showTaskLog(_ path: String) {
 /// Contraseña de administrador recordada (SUDO_KEEP): solo en la memoria de la ventana (sin depuradores:
 /// PT_DENY_ATTACH), nunca en un fichero, en UserDefaults ni en el llavero. Se usa sola únicamente cuando la pide el
 /// sudo de verdad de una tarea (las mismas comprobaciones que al escribirla: sudoAsking). Se olvida al pasar el plazo
-/// sin usarla (cada uso lo renueva; se mira al usarla y cada medio minuto), si deja de valer, al bloquear la
-/// pantalla, al dormir el Mac, al cerrar la ventana o con «Olvidarla». En la simulación no se recuerda
+/// sin usarla (cada uso lo renueva; se mira al usarla y cada medio minuto), si deja de valer, al salir del programa o
+/// con «Olvidarla»; con un plazo, también al bloquear la pantalla y al dormir el Mac. «Mientras el programa esté
+/// abierto»: aunque se bloquee la pantalla o la ventana esté escondida, hasta salir. En la simulación no se recuerda
+/// Lo que dice sudo cuando la contraseña no vale (en inglés y en español), como SUDO_FAILED_RE de Linux
+let SUDO_FAILED_RX = try! NSRegularExpression(pattern: "(?im)^\\s*(sorry, try again|lo siento, (pruebe|inténtelo|intente)[^\\n]*otra vez|sudo: \\d+ incorrect password|sudo: \\d+ intentos? de contraseña incorrectos?)")
+
 final class SudoKeep: ObservableObject {
     static let shared = SudoKeep()
     /// ¿Hay una recordada? («Olvidarla» en Ajustes)
     @Published private(set) var kept = false
     private var secret: String? = nil
-    /// Hasta cuándo vale (nil: mientras la ventana esté abierta)
+    /// Hasta cuándo vale (nil: mientras el programa esté abierto)
     private var until: Date? = nil
     private var timer: Timer? = nil
     private var observers: [Any] = []
 
     init() {
-        // Al bloquear la pantalla (y al dormir el Mac), se olvida. Con la ventana escondida en la barra de menús se
-        // sigue recordando (como en Linux con el icono junto al reloj); al salir del programa, se pierde con él
+        // Al bloquear la pantalla (y al dormir el Mac), con un plazo, se olvida; «mientras el programa esté abierto»,
+        // no (como en Linux). Con la ventana escondida en la barra de menús se sigue recordando; al salir del
+        // programa, se pierde con él
         let locked = NSNotification.Name("com.apple.screenIsLocked")
         observers.append(DistributedNotificationCenter.default().addObserver(forName: locked, object: nil, queue: .main) {
-            [weak self] (_: Notification) in self?.forget()
+            [weak self] (_: Notification) in self?.forgetIfTimed()
         })
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification,
                                                                             object: nil, queue: .main) {
-            [weak self] (_: Notification) in self?.forget()
+            [weak self] (_: Notification) in self?.forgetIfTimed()
         })
     }
 
@@ -305,6 +338,11 @@ final class SudoKeep: ObservableObject {
         }
     }
 
+    /// (al bloquear la pantalla o dormir el Mac: solo si se recuerda con un plazo)
+    func forgetIfTimed() {
+        if until != nil { forget() }
+    }
+
     func forget() {
         secret = nil
         until = nil
@@ -317,7 +355,7 @@ final class SudoKeep: ObservableObject {
     static func note(minutes: Int) -> String {
         if minutes == 0 || SIMULATE { return "" }
         let hours: String = minutes == 60 ? "1 hora" : "\(minutes) minutos"
-        let when: String = minutes < 0 ? "mientras la ventana esté abierta" : hours + " sin usarla"
+        let when: String = minutes < 0 ? "mientras el programa esté abierto" : hours + " sin usarla"
         return "Nexum la recordará " + when + " para no pedírtela en cada tarea (Ajustes → General)."
     }
 }
@@ -566,9 +604,10 @@ final class TaskRunner: ObservableObject, Identifiable {
         if askingPassword { return }
         askingPassword = true
         defer { askingPassword = false }
-        let lower = sincePrompt.lowercased()
-        let retry = prompts > 0 && (lower.contains("sorry") || lower.contains("lo siento")
-            || lower.contains("incorrect") || lower.contains("try again"))
+        // (la anterior ha fallado solo si lo dice el propio sudo, como en Linux: un texto de la tarea con «incorrect»
+        // no es un fallo y hacía olvidar la contraseña recordada y pedirla otra vez)
+        let ns = sincePrompt as NSString
+        let retry = prompts > 0 && SUDO_FAILED_RX.firstMatch(in: sincePrompt, range: NSRange(location: 0, length: ns.length)) != nil
         prompts += 1
         sincePrompt = ""
         // La marca la puede escribir cualquier programa de la tarea: la contraseña solo se envía si

@@ -14,7 +14,7 @@ let NAV: [(String, [(String, String, String)])] = [
 /// que hay que configurar para que funcionen otras partes del programa) y Sistema (el resto: registros, aspecto,
 /// limpieza, información). Los apartados de Sistema, por su clave de ToolsView.sections; los demás, de Ajustes
 let CONFIG_TABS: Set<String> = ["ajustes", "sistema"]
-let CONFIG_SYSTEM: Set<String> = ["general", "tareas", "apariencia", "limpieza", "oficial", "info"]
+let CONFIG_SYSTEM: Set<String> = ["mantenimiento", "tareas", "apariencia", "limpieza", "oficial", "info"]
 
 /// La pestaña (ajustes o sistema) de un apartado de Configuración (su clave de ToolsView.sections)
 func configTabOf(_ section: String) -> String {
@@ -50,10 +50,10 @@ struct LookConf: Equatable {
 
 let LOOK_ZOOMS = [80, 90, 100, 110]
 
-/// Contraseña de administrador (Ajustes → General → Programa): cuánto la recuerda la ventana sin usarla, en minutos
+/// Contraseña de administrador (Ajustes → General): cuánto la recuerda el programa sin usarla, en minutos
 /// (-1: mientras esté abierta; 0: no se recuerda, se pide en cada tarea), como en Linux
 let SUDO_KEEP: [(Int, String)] = [(15, "15 minutos sin usarla"), (60, "1 hora sin usarla"),
-                                  (-1, "Mientras la ventana esté abierta"), (0, "No recordarla (pedirla en cada tarea)")]
+                                  (-1, "Mientras el programa esté abierto"), (0, "No recordarla (pedirla en cada tarea)")]
 let SUDO_KEEP_DEFAULT = 15
 
 func loadLook() -> LookConf {
@@ -221,7 +221,10 @@ struct AppearanceCard: View {
                     }
                 }
                 Tile("Botones", buttonsSummary()) {
-                    Button("Personalizar…") { model.panel = .buttons }
+                    Button("Personalizar…") {
+                        model.buttonsVisor = "proyectos"
+                        model.panel = .buttons
+                    }
                 }
             }
         }
@@ -268,12 +271,17 @@ struct AppearanceCard: View {
         }
     }
 
+    /// Cuántos se ven en cada visor (el de arriba, solo con el visor arriba) y el estilo
     func buttonsSummary() -> String {
         let c = model.visorConf
-        let names = Dictionary(uniqueKeysWithValues: VISOR_BUTTONS)
-        let shown = c.order.filter { !c.hidden.contains($0) }.map { names[$0] ?? $0 }
+        var counts: [String] = []
+        for (k, name) in VISORS where k != "arriba" || model.look.visor != "clasico" {
+            let v: VisorConf = c.of(k)
+            let n: Int = v.order.filter { !v.hidden.contains($0) && (k != "docker" || !LOADED_ONLY.contains($0)) }.count
+            counts.append(name + ": " + String(n))
+        }
         let style = (VISOR_STYLES.first(where: { $0.0 == c.style })?.1 ?? "").lowercased()
-        return (shown.isEmpty ? "ninguno" : shown.joined(separator: ", ")) + " · " + style + (c.square ? " de \(Int(c.side)) px" : "")
+        return counts.joined(separator: " · ") + " · " + style + (c.square ? " de \(Int(c.side)) px" : "")
     }
 }
 
@@ -318,6 +326,15 @@ struct Sidebar: View {
                 }
             }
             Spacer()
+            // Abajo del todo, Correo y Terminal: son del programa, no de un proyecto (como en Linux)
+            Divider().padding(.bottom, 4)
+            if let m = model.data?.mail, m.on {
+                SideToolRow(text: "Correo", on: false, tip: model.mailTip(m), action: { model.openMail() },
+                            icon: AnyView(BrandLogo(name: "mailpit", size: 18)), badge: model.mailUnread)
+            }
+            SideToolRow(text: "Terminal", on: model.termOpen, tip: "Mostrar u ocultar la terminal",
+                        action: { model.termOpen.toggle() },
+                        icon: AnyView(TintIcon("terminal", size: 17)))
             Text(footer())
                 .font(.caption)
                 .foregroundColor(.secondary)
@@ -334,6 +351,40 @@ struct Sidebar: View {
     /// Docker», y la firma en Acerca de
     func footer() -> String {
         return SIMULATE ? "SIMULACIÓN: no se cambia nada" : ""
+    }
+}
+
+/// Correo y Terminal, abajo del menú lateral: como los apartados (Terminal, marcado mientras se ve; Correo, con los
+/// correos sin leer a la derecha)
+struct SideToolRow: View {
+    let text: String
+    let on: Bool
+    let tip: String
+    let action: () -> Void
+    let icon: AnyView
+    var badge: Int? = nil
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                icon.frame(width: 21, height: 21)
+                Text(text).font(.system(size: 13, weight: on ? .semibold : .regular))
+                Spacer(minLength: 0)
+                if let n = badge, n > 0 {
+                    MailBadge(n: n)
+                }
+            }
+            .foregroundColor(on ? ACCENT : Color.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 7).fill(on ? ACCENT.opacity(0.13) : Color.primary.opacity(hover ? 0.06 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+        .onHover { hover = $0 }
+        .hoverPointer()
+        .tip(tip)
     }
 }
 

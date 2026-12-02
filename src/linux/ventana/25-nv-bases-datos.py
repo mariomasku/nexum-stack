@@ -75,8 +75,9 @@ class NvBasesDatos:
         only.connect("notify::active", lambda w, _p: (setattr(self, "db_only_active", w.get_active()), self.nv_db_table()))
         tools.pack_end(only, False, False, 0)
         tools.pack_end(label("Solo la versión activa", "nv-chico", "nv-tenue", valign=Gtk.Align.CENTER), False, False, 0)
-        search = Gtk.SearchEntry(placeholder_text="Buscar una BBDD o su proyecto", width_chars=30,
-                                 valign=Gtk.Align.CENTER, text=self.db_query)
+        # (ancho y algo más claro: que se vea dónde se escribe)
+        search = css(Gtk.SearchEntry(placeholder_text="Buscar una BBDD o su proyecto", width_chars=48,
+                                     valign=Gtk.Align.CENTER, text=self.db_query), "nv-buscador")
         search.connect("search-changed", lambda e: (setattr(self, "db_query", e.get_text().strip().lower()), self.nv_db_table()))
         tools.pack_start(search, False, False, 0)
         box.pack_start(tools, False, False, 0)

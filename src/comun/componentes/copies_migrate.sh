@@ -2,6 +2,7 @@
 # ~/nexum-backups (COPIES_DIR). Solo si es una carpeta tuya (no un enlace) y aun no hay ninguna
 # ~/nexum-backups: si estan las dos, no se toca ninguna
 function copies_migrate() {
+    lists_migrate
     local old=$HOME/lvm-copias
     [ -d "$old" ] && [ ! -L "$old" ] && [ -O "$old" ] || { copies_sort; return 0; }
     if [ -e "$COPIES_DIR" ] || [ -L "$COPIES_DIR" ]; then
@@ -10,6 +11,21 @@ function copies_migrate() {
     fi
     mv "$old" "$COPIES_DIR" 2> /dev/null && chmod 700 "$COPIES_DIR" 2> /dev/null
     copies_sort
+    return 0
+}
+
+# Hasta la 1.60.20 las listas de ficheros iban en ~/.nexum/listas, escondidas: se pasan a ~/nexum-listas (LISTS_DIR),
+# a la vista. Solo si es una carpeta tuya (no un enlace); las que ya esten alli no se pisan. Vacia, se quita
+function lists_migrate() {
+    local old=$LOG_DIR/listas f
+    [ -d "$old" ] && [ ! -L "$old" ] && [ -O "$old" ] || return 0
+    [ -L "$LISTS_DIR" ] && return 0
+    mkdir -p -m 700 "$LISTS_DIR" 2> /dev/null || return 0
+    for f in "$old"/*; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        [ -e "$LISTS_DIR/${f##*/}" ] || mv "$f" "$LISTS_DIR/" 2> /dev/null
+    done
+    rmdir "$old" 2> /dev/null
     return 0
 }
 
@@ -98,7 +114,7 @@ function copies_sort() {
     [ -d "$COPIES_DIR" ] && [ ! -L "$COPIES_DIR" ] && [ -O "$COPIES_DIR" ] && [ "$(id -u)" -ne 0 ] || return 0
     [ -f "$stamp" ] && [ ! "$COPIES_DIR" -nt "$stamp" ] && return 0
     mkdir -p -m 700 "$LOG_DIR" || return 0
-    ( umask 077; python3 -I -c "$COPIES_SORT_PY" "$COPIES_DIR" "$LOG_DIR/listas" < /dev/null > /dev/null 2>&1 )
+    ( umask 077; python3 -I -c "$COPIES_SORT_PY" "$COPIES_DIR" "$LISTS_DIR" < /dev/null > /dev/null 2>&1 )
     touch "$stamp" 2> /dev/null
     return 0
 }

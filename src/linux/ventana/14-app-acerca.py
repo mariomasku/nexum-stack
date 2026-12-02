@@ -56,7 +56,7 @@ class AppAcerca:
     # El capítulo del manual de cada pestaña y de cada apartado de Configuración (los id de ayuda/index.html)
     HELP_TABS = {"proyectos": "proyectos", "repos": "repositorios", "versiones": "versiones", "bbdd": "bbdd",
                  "docker": "docker", "node": "node", "nginx": "nginx", "dominios": "dominios", "config": "configuracion"}
-    HELP_SECTIONS = {"General": "general", "Configuración": "vhosts", "Seguridad entre webs": "seguridad-webs",
+    HELP_SECTIONS = {"General": "general", "Mantenimiento": "general", "Configuración": "vhosts", "Seguridad entre webs": "seguridad-webs",
                      "Correo de pruebas (Mailpit)": "correo", "Administrador de pruebas": "admin-pruebas-config",
                      "Docker": "docker-config",
                      "Túnel de Cloudflare": "tunel-config", "GitHub (Repositorios)": "github-config",
@@ -112,11 +112,59 @@ class AppAcerca:
         front(widget)
         widget.check_resize()
         w, h = widget.get_allocated_width(), widget.get_allocated_height()
+        # (una ventana con su barra propia: solo la ventana, sin el margen de la sombra que el tema dibuja alrededor; su
+        # alto, el de la barra y el contenido: el de la ventana se quedaba corto y cortaba la barra de abajo)
+        bar = widget.get_titlebar() if isinstance(widget, Gtk.Window) else None
+        box = None
+        if bar is not None and widget.get_child() is not None:
+            t, c = bar.get_allocation(), widget.get_child().get_allocation()
+            box = (min(t.x, c.x), min(t.y, c.y), max(t.x + t.width, c.x + c.width), max(t.y + t.height, c.y + c.height))
+            w, h = max(w, box[2]), max(h, box[3])
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
         cr = cairo.Context(surf)
         Gtk.render_background(widget.get_style_context(), cr, 0, 0, w, h)
         widget.draw(cr)
+        # (la bandeja de Mailpit, un WebKit dentro de la ventana, así no se pinta entera: le falta la franja de arriba.
+        # Se pide su propia imagen, que tarda un momento (mientras, esta captura no vale), y se pone en su sitio)
+        kit = getattr(self, "mail_webkit", None)
+        for v in self.nv_walk(widget) if kit is not None and hasattr(self, "nv_walk") else []:
+            xy = v.translate_coordinates(widget, 0, 0) if isinstance(v, kit.WebView) and v.get_mapped() else None
+            if not xy:
+                continue
+            snap = getattr(v, "nv_snap", None)
+            if (snap is None or getattr(v, "nv_snap_name", "") != name) and not last:
+                if not getattr(v, "nv_snapping", False):
+                    v.nv_snapping = True
+
+                    def got(view, res, n=name):
+                        try:
+                            view.nv_snap = view.get_snapshot_finish(res)
+                        except GLib.Error:
+                            view.nv_snap = None
+                        view.nv_snap_name, view.nv_snapping = n, False
+                    v.get_snapshot(kit.SnapshotRegion.VISIBLE, kit.SnapshotOptions.NONE, None, got)
+                return False
+            if snap is not None and getattr(v, "nv_snap_name", "") == name:
+                cr.save()
+                cr.rectangle(xy[0], xy[1], v.get_allocated_width(), v.get_allocated_height())
+                cr.clip()
+                # (y a lo que se ve de la página, que se desplaza: la bandeja es más alta y tapaba la barra de abajo)
+                page = v.get_ancestor(Gtk.ScrolledWindow)
+                pxy = page.translate_coordinates(widget, 0, 0) if page is not None else None
+                if pxy:
+                    cr.rectangle(pxy[0], pxy[1], page.get_allocated_width(), page.get_allocated_height())
+                    cr.clip()
+                cr.set_source_surface(snap, xy[0], xy[1])
+                cr.paint()
+                cr.restore()
         surf.flush()
+        if box is not None and box[2] > box[0] and box[3] > box[1]:
+            crop = cairo.ImageSurface(cairo.FORMAT_ARGB32, box[2] - box[0], box[3] - box[1])
+            cc = cairo.Context(crop)
+            cc.set_source_surface(surf, -box[0], -box[1])
+            cc.paint()
+            crop.flush()
+            surf = crop
         # (de un solo color: aún no se ha dibujado; mejor otro intento, salvo que sea el último)
         data = bytes(surf.get_data())
         if not last and len(set(data[i:i + 4] for i in range(0, len(data), 4 * 997))) <= 2:

@@ -433,7 +433,7 @@ case "$1" in
     procesos) lampp_processes | awk -F'|' '{ printf "%-8s %-8s %-12s %-10s %s\n", $2, $3, $4, ($5 == "?" ? "anterior" : $5), $7 ($6 == 1 ? "  <- sobra" : "") }' ;;
     hosts-falsear) hosts_fake_one "$2" "$3" ;;
     media-produccion) media_proxy "$2" "$3" ;;
-    media-proyecto) media_project "$2" "$3" ;;
+    media-proyecto) media_project "$2" "$3" "$4" ;;
     gui-wp-produccion) gui_wp_prod "$2" ;;
     ps-imagenes) ps_images "$2" "$3" ;;
     hosts-enlace) hosts_fix_link ;;

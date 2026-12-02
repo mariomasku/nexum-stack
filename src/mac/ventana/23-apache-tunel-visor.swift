@@ -114,16 +114,25 @@ func clockTime(_ t: Int) -> String {
 
 /// Botones del visor de un proyecto (el cargado y los de Docker) que se pueden ocultar y ordenar: clave y
 /// nombre. ⋮ (el último) y los propios de Docker (Versiones de PHP, Arrancar o Parar) se ven siempre. Unlink es solo
-/// del proyecto cargado, y Correo y Terminal, del visor de arriba (en el clásico siguen en la cabecera)
+/// del proyecto cargado. Correo y Terminal no son de ningún proyecto: van abajo del menú lateral
 let VISOR_BUTTONS: [(String, String)] = [("web", "Abrir web"), ("vscode", "VS Code"), ("repo", "Repositorio"),
                                          ("filezilla", "FileZilla"),
                                          ("pma", "phpMyAdmin"),
                                          ("panel", "Panel"), ("docker", "Docker"), ("compartir", "Compartir"),
                                          ("log", "Log"), ("actualizar", "Actualizar"),
                                          ("imagenes", "Imágenes de producción"),
-                                         ("unlink", "Unlink"), ("correo", "Correo"), ("terminal", "Terminal")]
+                                         ("carpeta", "Abrir carpeta"), ("exportar", "Exportar"), ("limpiar", "Limpiar caché"),
+                                         ("unlink", "Unlink")]
+/// (los que de partida no se ven: se añaden al visor en Personalizar los botones, como VISOR_HIDDEN_NEW de Linux)
+let VISOR_HIDDEN_NEW: Set<String> = ["carpeta", "exportar", "limpiar"]
 /// (los que antes no se elegían e iban al final: en una configuración guardada sin ellos, al final)
-let VISOR_LATE_KEYS: Set<String> = ["unlink", "correo", "terminal"]
+let VISOR_LATE_KEYS: Set<String> = ["unlink"]
+/// Los visores, cada uno con sus botones (cuáles se ven y en qué orden), como VISORS de Linux: el de la barra de
+/// arriba (con el visor arriba de Apariencia), el de Proyectos y el de cada proyecto de Docker. El estilo y los
+/// tamaños son de todos
+let VISORS: [(String, String)] = [("arriba", "Arriba"), ("proyectos", "Proyectos"), ("docker", "Docker")]
+/// (los que solo tiene el proyecto cargado: el visor de Docker no los lleva)
+let LOADED_ONLY: Set<String> = ["docker", "actualizar", "unlink", "exportar"]
 let VISOR_STYLES: [(String, String)] = [("nombre", "Icono y nombre en horizontal (solo en el visor clásico)"),
                                         ("icono", "Solo el icono (cuadrado)"), ("grande", "Icono y nombre (cuadrado)")]
 /// Apariencia: dos iconos a elegir (de Reicon) para Actualizar, Log y Unlink (~/.nexum/apariencia, «iconos»)
@@ -162,9 +171,17 @@ func topVisorSizes(_ side: CGFloat) -> (icon: CGFloat, chars: Int) {
 /// «Unlink»: el botón de desmontar el proyecto cargado (el de expulsar)
 let UNLINK_TIP = "Unlink: desmontar el proyecto (web.local deja de apuntar a él)"
 
-struct VisorConf: Equatable {
+/// Los botones de un visor: todos, en su orden, y los que no se ven
+struct VisorPick: Equatable {
     var order: [String] = VISOR_BUTTONS.map { $0.0 }
-    var hidden: Set<String> = []
+    var hidden: Set<String> = VISOR_HIDDEN_NEW
+}
+
+struct VisorConf: Equatable {
+    /// Los botones del visor de of(_:) (lo que leen los visores); los de cada uno, en visores
+    var order: [String] = VISOR_BUTTONS.map { $0.0 }
+    var hidden: Set<String> = VISOR_HIDDEN_NEW
+    var visores: [String: VisorPick] = Dictionary(uniqueKeysWithValues: VISORS.map { ($0.0, VisorPick()) })
     var style = "nombre"
     var size = 44
     /// Lado de los botones del visor de arriba («Tamaño arriba»: de TOP_VISOR_SIDE a TOP_VISOR_MAX), con la clave
@@ -179,13 +196,21 @@ struct VisorConf: Equatable {
         if compact { return CGFloat(top) }
         return CGFloat(style == "grande" ? Swift.max(size, VISOR_SIZE_NAMED) : size)
     }
+
+    /// Lo de un visor («arriba», «proyectos» o «docker»): sus botones, con el estilo y los tamaños de todos
+    func of(_ visor: String) -> VisorConf {
+        var c: VisorConf = self
+        let p: VisorPick = visores[visor] ?? VisorPick()
+        c.order = p.order
+        c.hidden = p.hidden
+        return c
+    }
 }
 
-func loadVisorConf() -> VisorConf {
-    var c = VisorConf()
+/// Los botones de un visor, de lo guardado (su order y su hidden), como _buttons_pick de Linux
+func visorPick(_ o: [String: Any]) -> VisorPick {
+    var p = VisorPick()
     let keys = VISOR_BUTTONS.map { $0.0 }
-    guard let data = FileManager.default.contents(atPath: VISOR_FILE),
-          let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return c }
     var seen = Set<String>()
     var order: [String] = []
     for k in (o["order"] as? [String] ?? []) where keys.contains(k) && !seen.contains(k) {
@@ -193,7 +218,8 @@ func loadVisorConf() -> VisorConf {
         order.append(k)
     }
     // (los que no estaban en lo guardado, como un botón nuevo: detrás del que les precede en VISOR_BUTTONS; Unlink,
-    // Correo y Terminal, que antes no se elegían e iban al final, al final)
+    // que antes no se elegía e iba al final, al final. Los de VISOR_HIDDEN_NEW, nuevos, sin verse: se añaden si se quiere)
+    let hiddenNew: Set<String> = VISOR_HIDDEN_NEW.subtracting(seen)
     for (i, k) in keys.enumerated() where !seen.contains(k) {
         if VISOR_LATE_KEYS.contains(k) {
             order.append(k)
@@ -204,8 +230,25 @@ func loadVisorConf() -> VisorConf {
         }
         seen.insert(k)
     }
-    c.order = order
-    c.hidden = Set((o["hidden"] as? [String] ?? []).filter { keys.contains($0) })
+    p.order = order
+    p.hidden = Set((o["hidden"] as? [String] ?? []).filter { keys.contains($0) }).union(hiddenNew)
+    return p
+}
+
+/// order y hidden de arriba del todo son los de Proyectos (los de antes, que valían para todos: son los de partida
+/// de los demás); los del visor de arriba y los de Docker, en «visores», como en Linux
+func loadVisorConf() -> VisorConf {
+    var c = VisorConf()
+    guard let data = FileManager.default.contents(atPath: VISOR_FILE),
+          let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return c }
+    let saved: [String: Any] = o["visores"] as? [String: Any] ?? [:]
+    for (k, _) in VISORS {
+        let own: [String: Any]? = k == "proyectos" ? nil : saved[k] as? [String: Any]
+        c.visores[k] = visorPick(own ?? o)
+    }
+    let mine: VisorPick = c.visores["proyectos"] ?? VisorPick()
+    c.order = mine.order
+    c.hidden = mine.hidden
     if let s = o["style"] as? String, VISOR_STYLES.contains(where: { $0.0 == s }) { c.style = s }
     if let n = o["size"] as? Int, n >= VISOR_SIZE_MIN, n <= VISOR_SIZE_MAX {
         c.size = n
@@ -222,8 +265,14 @@ func loadVisorConf() -> VisorConf {
 /// Guarda los botones (en la simulación no se escribe nada: valen mientras la ventana siga abierta)
 func saveVisorConf(_ c: VisorConf) -> Bool {
     if SIMULATE { return true }
-    let o: [String: Any] = ["order": c.order, "hidden": c.hidden.sorted(), "style": c.style, "size": c.size,
-                            "arriba": c.top]
+    let mine: VisorPick = c.visores["proyectos"] ?? VisorPick()
+    var others: [String: Any] = [:]
+    for (k, _) in VISORS where k != "proyectos" {
+        let v: VisorPick = c.visores[k] ?? VisorPick()
+        others[k] = ["order": v.order, "hidden": v.hidden.sorted()] as [String: Any]
+    }
+    let o: [String: Any] = ["order": mine.order, "hidden": mine.hidden.sorted(), "style": c.style, "size": c.size,
+                            "arriba": c.top, "visores": others]
     guard let data = try? JSONSerialization.data(withJSONObject: o) else { return false }
     try? FileManager.default.createDirectory(atPath: LOG_DIR, withIntermediateDirectories: true,
                                              attributes: [.posixPermissions: 0o700])
@@ -487,8 +536,9 @@ enum VisorIcon {
 func visorIcon(_ key: String, _ iconos: [String: Int] = [:]) -> VisorIcon {
     switch key {
     case "actualizar", "log", "unlink": return visorChoice(key, iconos)
-    case "correo": return .logo("mailpit")
-    case "terminal": return .symbol("terminal", Color.primary)
+    case "carpeta": return .reicon("folder", Color.primary)
+    case "exportar": return .reicon("download", Color.primary)
+    case "limpiar": return .reicon("broom", Color.primary)
     case "web": return .symbol("globe", Color.blue)
     case "vscode":
         if let code = vscodeURL() { return .image(vscodeIcon(code)) }
@@ -589,13 +639,10 @@ struct SquareBody: View {
     var body: some View {
         let on = hover && enabled
         let share = kind == "compartiendo"
-        // («marcado»: Terminal con la terminal abierta, en el visor de arriba)
-        let marked = kind == "marcado"
         let tint: Color = kind == "stop" ? RED : (kind == "play" ? GREEN : (share ? CLOUDFLARE : ACCENT))
         let shape = RoundedRectangle(cornerRadius: 12)
-        let fill: Color = share ? CLOUDFLARE.opacity(0.10) : (marked ? ACCENT.opacity(0.13)
-                                                                     : Color.primary.opacity(configuration.isPressed ? 0.10 : 0.03))
-        let border: Color = on ? tint : (share ? CLOUDFLARE : (marked ? ACCENT : Color.primary.opacity(0.16)))
+        let fill: Color = share ? CLOUDFLARE.opacity(0.10) : Color.primary.opacity(configuration.isPressed ? 0.10 : 0.03)
+        let border: Color = on ? tint : (share ? CLOUDFLARE : Color.primary.opacity(0.16))
         return configuration.label
             .foregroundColor(on ? ACCENT : Color.primary)
             .frame(width: side, height: side)
@@ -647,11 +694,14 @@ struct VisorButton: View {
     }
 }
 
-/// «Botones del proyecto»: cuáles se ven, en qué orden y cómo. En la vista previa salen todos (los ocultos,
+/// «Botones del proyecto»: cuáles se ven en cada visor (el de arriba, el de Proyectos y el de Docker) y en qué orden, y
+/// cómo (el estilo y los tamaños, de todos). En la vista previa salen todos los del visor elegido (los ocultos,
 /// apagados): el orden se cambia arrastrándolos y, al pulsar uno, se oculta o se vuelve a ver (como en Linux)
 struct ButtonsPanel: View {
     @EnvironmentObject var model: AppModel
     @State private var conf = VisorConf()
+    /// El visor que se está eligiendo (al abrir, el de donde se ha pedido)
+    @State private var visor = "proyectos"
     @State private var loaded = false
     @State private var sizeTouched = false
     /// Arrastre en la vista previa: el botón que se arrastra, sobre cuál caería ("" es ⋮) y si detrás de él
@@ -664,14 +714,27 @@ struct ButtonsPanel: View {
 
     var body: some View {
         let names: [String: String] = Dictionary(uniqueKeysWithValues: VISOR_BUTTONS)
-        // (con el visor arriba, la vista previa como en la barra de arriba y dos tamaños: el de arriba y el de los
-        // botones de Docker y de los demás proyectos)
+        // (con el visor arriba, dos tamaños: el de arriba y el de los botones de Proyectos y Docker; la vista previa del
+        // de arriba, como en la barra)
         let up: Bool = model.look.visor != "clasico"
+        let top: Bool = visor == "arriba"
         let labelWidth: CGFloat = up ? 200 : 70
-        let hint: String = "Así quedan" + (up ? " arriba" : "") + ". Arrastra un botón para cambiarlo de sitio; púlsalo para ocultarlo o volver a verlo (los ocultos, apagados)."
+        let wheres: [String: String] = ["arriba": "en el visor de arriba", "proyectos": "en Proyectos", "docker": "en Docker"]
+        let hint: String = "Así quedan " + (wheres[visor] ?? "") + ". Arrastra un botón para cambiarlo de sitio; púlsalo para ocultarlo o volver a verlo (los ocultos, apagados)."
+        let intro: String = "Cada visor, con los suyos: el " + (up ? "de arriba, el " : "") + "de Proyectos (el proyecto cargado) y el de cada proyecto de Docker. ⋮, el último, y los propios de Docker (Versiones de PHP, Arrancar o Parar) se ven siempre; Docker, Actualizar y Unlink son solo del proyecto cargado. El estilo y los tamaños valen para todos. «Icono y nombre en horizontal», solo en Proyectos y Docker: arriba van siempre cuadrados."
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Para el proyecto cargado y el de Docker. ⋮, el último, y los propios de Docker (Versiones de PHP, Arrancar o Parar) se ven siempre. Unlink es solo del proyecto cargado, y Correo y Terminal, del visor de arriba. «Icono y nombre en horizontal», solo en el visor clásico: en el de arriba van siempre cuadrados.")
+            Text(intro)
                 .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            // (qué visor se está eligiendo: los botones de uno no cambian los de los otros)
+            HStack(spacing: 12) {
+                Text("Visor").frame(width: labelWidth, alignment: .leading)
+                HStack(spacing: 6) {
+                    ForEach(VISORS.filter { $0.0 != "arriba" || up }, id: \.0) { (v: (String, String)) in
+                        Button(v.1) { visor = v.0 }
+                            .buttonStyle(OutlineButton(kind: visor == v.0 ? "primary" : ""))
+                    }
+                }
+            }
             HStack(spacing: 12) {
                 Text("Estilo").frame(width: labelWidth, alignment: .leading)
                 SearchPicker(selection: Binding(get: { conf.style }, set: { (s: String) in
@@ -687,10 +750,11 @@ struct ButtonsPanel: View {
             }
             Text(hint)
                 .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-            preview(names, up)
+            preview(names, top)
             HStack {
                     Button("Como al principio") {
-                        // (también el tamaño de arriba, el de siempre)
+                        // (todos los visores con todos sus botones, en el orden de siempre, y el tamaño de arriba, el de
+                        // siempre)
                         conf = VisorConf()
                         sizeTouched = false
                     }
@@ -704,9 +768,23 @@ struct ButtonsPanel: View {
         .onAppear {
             if !loaded {
                 conf = model.visorConf
+                visor = (model.buttonsVisor == "arriba" && !up) ? "proyectos" : model.buttonsVisor
                 loaded = true
             }
         }
+    }
+
+    /// Los botones del visor elegido: todos, en su orden (Docker, Actualizar y Unlink, solo en el del proyecto cargado)
+    var keys: [String] {
+        let order: [String] = conf.visores[visor]?.order ?? VISOR_BUTTONS.map { $0.0 }
+        return order.filter { !LOADED_ONLY.contains($0) || visor != "docker" }
+    }
+
+    /// El orden del visor elegido, para el arrastre
+    var orderBinding: Binding<[String]> {
+        let v: String = visor
+        return Binding(get: { conf.visores[v]?.order ?? VISOR_BUTTONS.map { $0.0 } },
+                       set: { (o: [String]) in conf.visores[v, default: VisorPick()].order = o })
     }
 
     /// El tamaño de los botones cuadrados de Proyectos y Docker (y, en el visor clásico, también el del cargado)
@@ -739,10 +817,11 @@ struct ButtonsPanel: View {
         }
     }
 
-    /// Todos los botones, como quedarán (los ocultos, apagados; ⋮, el último), en varias filas si no caben
-    func preview(_ names: [String: String], _ up: Bool) -> some View {
+    /// Todos los botones del visor elegido, como quedarán (los ocultos, apagados; ⋮, el último), en varias filas si
+    /// no caben
+    func preview(_ names: [String: String], _ top: Bool) -> some View {
         var look: VisorConf = conf
-        look.compact = up
+        look.compact = top
         // (salen todos, también los ocultos: apagados, para poder volver a verlos)
         look.hidden = []
         let shown: VisorConf = look
@@ -750,7 +829,7 @@ struct ButtonsPanel: View {
         let widest: CGFloat = shown.square ? width : width + 40
         let columns: [GridItem] = [GridItem(.adaptive(minimum: width, maximum: widest), spacing: 8, alignment: .leading)]
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-            ForEach(conf.order, id: \.self) { (k: String) in
+            ForEach(keys, id: \.self) { (k: String) in
                 previewItem(k, names[k] ?? k, shown)
             }
             moreItem(shown)
@@ -761,10 +840,10 @@ struct ButtonsPanel: View {
     /// Un botón de la vista previa: el de verdad, pero sin hacer nada; la pulsación (ocultarlo o volver a verlo) y el
     /// arrastre son del recuadro que lo envuelve (un Button de macOS se queda con el ratón y no deja arrastrar)
     func previewItem(_ k: String, _ name: String, _ look: VisorConf) -> some View {
-        let hidden: Bool = conf.hidden.contains(k)
+        let hidden: Bool = conf.visores[visor]?.hidden.contains(k) ?? false
         let tip: String = hidden ? name + " (oculto): púlsalo para verlo; arrástralo para cambiarlo de sitio"
                                  : name + ": arrástralo para cambiarlo de sitio; púlsalo para ocultarlo"
-        let delegate: ButtonDrop = ButtonDrop(key: k, width: widths[k] ?? look.side, order: $conf.order,
+        let delegate: ButtonDrop = ButtonDrop(key: k, width: widths[k] ?? look.side, order: orderBinding,
                                               dragging: $dragging, dropOn: $dropOn, dropAfter: $dropAfter)
         return VisorButton(conf: look, name: name, icon: visorIcon(k, model.look.iconos), tip: "", action: {})
             .allowsHitTesting(false)
@@ -790,9 +869,16 @@ struct ButtonsPanel: View {
 
     /// ⋮, siempre el último: soltar encima de él lleva al final
     func moreItem(_ look: VisorConf) -> some View {
-        let delegate: ButtonDrop = ButtonDrop(key: "", width: look.side, order: $conf.order,
+        let delegate: ButtonDrop = ButtonDrop(key: "", width: look.side, order: orderBinding,
                                               dragging: $dragging, dropOn: $dropOn, dropAfter: $dropAfter)
-        return VisorButton(conf: look, name: "Más", icon: .symbol("ellipsis", Color.primary), tip: "", action: {})
+        // (arriba, como en la barra: sin recuadro, con los tres puntos blancos)
+        return Group {
+            if look.compact {
+                TopMoreDots(side: look.side)
+            } else {
+                VisorButton(conf: look, name: "Más", icon: .symbol("ellipsis", Color.primary), tip: "", action: {})
+            }
+        }
             .allowsHitTesting(false)
             .overlay(dropMark(""))
             // (una capa casi transparente recoge el ratón: el botón de debajo no lo recibe)
@@ -819,10 +905,10 @@ struct ButtonsPanel: View {
 
     /// Al pulsar un botón de la vista previa: se oculta o se vuelve a ver
     func toggle(_ k: String) {
-        if conf.hidden.contains(k) {
-            conf.hidden.remove(k)
+        if conf.visores[visor, default: VisorPick()].hidden.contains(k) {
+            conf.visores[visor, default: VisorPick()].hidden.remove(k)
         } else {
-            conf.hidden.insert(k)
+            conf.visores[visor, default: VisorPick()].hidden.insert(k)
         }
     }
 }

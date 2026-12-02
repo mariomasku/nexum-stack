@@ -418,6 +418,195 @@ QUE HACE
 
 VERSIONES
 
+1.60.20 (2 dic 2026)
+- Actualizar proyecto: lo que va «en git» y «fuera de git» se mira
+  antes de copiar nada, con el .gitignore de tu proyecto. Si el código
+  de producción traía su propio .gitignore (sin wp-content/cache/*, por
+  ejemplo), al copiarlo cambiaba las reglas y la caché que solo estaba
+  en tu carpeta salía «en git» aunque tu .gitignore la deja fuera.
+- Las listas de ficheros de Actualizar proyecto (y las de los borrados
+  de un git pull) van en ~/nexum-listas, a la vista, en lugar de en
+  ~/.nexum/listas (escondida). Las que había se pasan solas.
+- Registro de tareas: botón «Abrir las listas de ficheros», que abre
+  esa carpeta.
+
+1.60.19 (2 dic 2026)
+- Proyectos: cada versión de PHP con su color, de los del logotipo de
+  Nexum (la misma versión, siempre el mismo), con el fondo suave y la
+  letra en un tono que se lee bien en el tema claro y en el oscuro.
+
+1.60.18 (2 dic 2026)
+- Proyectos: las etiquetas de la versión de cada BBDD llevan la versión
+  entera (8.2.36, no solo 8.2).
+
+1.60.17 (2 dic 2026)
+- Registro de Actualizar proyecto: debajo del recuadro ya no salen los
+  iguales (no se tocan) ni «Nuevos y modificados» juntos. Tampoco se
+  guarda la lista de nuevos y modificados juntos: cada uno tiene la suya.
+
+1.60.16 (2 dic 2026)
+- Ventana de Linux: ya no se cierra de golpe al pasar el ratón por el
+  registro de Actualizar proyecto. La ruta de cada lista iba escondida
+  detrás de su número, y GTK fallaba con ese texto invisible en las
+  líneas largas del recuadro. Ahora la ruta va dentro del propio
+  enlace: los números y nombres se ven y se pulsan igual que antes.
+  En el Mac no pasaba.
+
+1.60.15 (2 dic 2026)
+- Actualizar proyecto, más rápido: lo que el .gitignore deja fuera se
+  sabe preguntándole a git una sola vez, en lugar de ruta a ruta
+  (belloterra: de 34 a 15 segundos en total). Mismos números y listas.
+- Registro de Actualizar proyecto, en la ventana: debajo del recuadro,
+  cada línea lleva el nombre de sus listas como enlace
+  (nuevos-ignorados, modificados-ignorados, se_quedan-git,
+  se_quedan-ignorados…), más fácil de pulsar que un número de una
+  cifra.
+- Solo en tu carpeta: hasta 7 líneas, con los que comparten carpeta
+  juntos, tanto de los de git como de los ignorados.
+
+1.60.14 (2 dic 2026)
+- Contraseña de administrador: con «Mientras el programa esté abierto»
+  (antes, «Mientras la ventana esté abierta») ya no se olvida al
+  bloquear la pantalla ni con la ventana en la bandeja: hasta salir del
+  programa. Con un plazo, sí se olvida al bloquear.
+- Ya no se pide otra vez sin motivo: se daba por equivocada si la tarea
+  decía algo como «Intentando…» entre dos peticiones de sudo. Ahora solo
+  si lo dice el propio sudo.
+- Ajustes → General, nuevo: la contraseña de administrador, dejar en
+  la bandeja al cerrar y abrir al iniciar sesión. El General de Sistema
+  pasa a llamarse Mantenimiento (registros de errores, parches nuevos,
+  versión nueva del programa e icono del menú).
+- Actualizar proyecto, más rápido: un .zip de código ya no se saca
+  entero a una carpeta temporal. Lo que está igual en el proyecto se
+  reconoce por su tamaño y su huella (la que trae el zip de cada
+  fichero), y solo se sacan lo nuevo y lo modificado (belloterra, de
+  1:08 a 0:34).
+- Cargar una BBDD, más rápido: las tablas de un volcado de mysqldump o
+  mariadb-dump se cargan de 4 en 4, cada una por su conexión, con el
+  mismo usuario y los mismos filtros (asvarta, 579 MB: de 2:38 a 1:25).
+  Vale para Actualizar proyecto y para Bases de datos. Otros volcados
+  (phpMyAdmin), como siempre.
+- El git pull de Actualizar proyecto ya no escribe la lista de cada
+  fichero cambiado (miles de líneas): queda el resumen.
+- Registro de Actualizar proyecto: el recuadro, sin los totales de VIENEN
+  EN EL CÓDIGO ni la fila de los iguales, y SOLO EN TU CARPETA con sus
+  números solo en su fila. Listas, solo las que sirven: de lo que viene,
+  la de fuera de git; de lo que no viene, en git y fuera de git; de los
+  iguales, ninguna.
+- Fichero de hosts: al falsear o dejar de falsear un dominio se respeta
+  cómo comenta: con # o con ;, el que use la mayoría de las líneas
+  comentadas (antes, siempre #). Las comentadas con ; se reconocen y no
+  se tocan.
+
+1.60.13 (2 dic 2026)
+- GitHub, conectar con un token: si no vale, se dice lo que ha
+  contestado GitHub (que no lo reconoce, que no deja usarlo o que no se
+  ha podido llegar), en lugar de «no acepta ese token» para todo. Si
+  es el límite de peticiones de tu usuario (5.000 por hora, con todos
+  sus tokens), se dice eso y a qué hora se renueva: el token está bien.
+- Buscar en los repositorios: antes de empezar mira cuántas peticiones
+  quedan y, si no llegan, no empieza y dice a qué hora se renueva. Si
+  llega al límite a medias, se para (no sigue pidiendo), da lo que ha
+  encontrado y dice cuántos repositorios ha mirado. Gasta menos: como
+  mucho 4 ficheros por plugin para leer su versión. Al acabar, dice las
+  peticiones que quedan.
+
+1.60.12 (2 dic 2026)
+- El mismo número que la de Linux, que da «Seguir en segundo plano» a
+  Buscar en los repositorios (en el Mac ya lo tenía).
+
+1.60.11 (2 dic 2026)
+- Visor: tres botones más, para añadirlos en «Personalizar los
+  botones» (de partida no se ven): Abrir carpeta, Exportar (el proyecto
+  cargado) y Limpiar caché. «Limpiar proyecto…» del menú ⋮ pasa a
+  llamarse «Limpiar caché…».
+- Repositorios: «Buscar en los repositorios…» busca un plugin de
+  WordPress o un módulo de PrestaShop (por su nombre, con * y ?) en
+  todos los repositorios de la cuenta, en GitHub y sin clonarlos, con
+  la versión de cada uno; o un fichero, por su nombre o su ruta. Mira
+  la lista entera de ficheros de cada repositorio: no depende del
+  buscador de GitHub, que deja fuera ramas, ficheros grandes y
+  repositorios sin indexar. Al acabar, la lista (al pulsar, se abre en
+  GitHub) y «Exportar CSV…» para Excel o LibreOffice. En la terminal,
+  nexum github buscar <texto> [--ficheros] [--todos] [--csv <fichero>].
+- Actualizar proyecto, registro: cada número (en el recuadro y debajo)
+  es el enlace a su lista entera; ya no sale la ruta de cada una. En
+  la terminal, las rutas siguen en su línea.
+- Los ficheros de cada caso, en 7 líneas como mucho y analizados: los
+  que comparten carpeta van juntos, con lo que tienen en común y
+  cuántos son («wp-content/plugins/... (12)»), en lugar de los 5
+  primeros tal cual.
+- La ventana de una tarea, más ancha: su registro se lee mejor.
+- Registro de tareas: se ven 10 tareas (antes 4); las demás, bajando.
+- Los buscadores de Proyectos y Bases de datos, más anchos y algo más
+  claros, para que se vea dónde se escribe.
+- Visor de arriba: el nombre del proyecto, en mayúsculas y separado de
+  sus botones.
+- BBDD nueva (Nuevo proyecto y Actualizar proyecto sin BBDD): se
+  propone el último tramo del nombre de la carpeta
+  (dob-wordpress-panaderia, panaderia), sin wp_ ni ps_.
+
+1.60.10 (1 dic 2026)
+- Correo y Terminal, abajo del menú lateral: son del programa, no de un
+  proyecto, y ya no van en la barra de arriba (ni con el visor arriba ni
+  con el clásico). Terminal se queda marcado mientras la terminal se ve;
+  Correo lleva los correos sin leer y no sale con el correo de pruebas
+  apagado.
+- Botones de cada visor: el de arriba, el de Proyectos y el de Docker
+  tienen cada uno los suyos (cuáles se ven y en qué orden). Se eligen en
+  «Personalizar los botones…», en el ⋮ de cada visor (el de Docker
+  estrena el suyo), que se abre con el de donde lo pides. El estilo y
+  los tamaños valen para todos, y lo que tenías elegido es el punto de
+  partida de los tres.
+- Con el visor arriba, Proyectos vuelve a enseñar los botones del
+  proyecto cargado: los que elijas para ese visor.
+- El ⋮ del visor de arriba, sin recuadro: tres puntos blancos
+  rellenos.
+
+1.60.9 (1 dic 2026)
+- Imágenes de producción al navegar: ya no se guardan en la carpeta del
+  proyecto. Cada una se pide una sola vez a la web real, reducida (como
+  mucho 1200 píxeles de lado), y se queda en una caché de la sesión del
+  navegador: mientras siga abierto, sale de ahí sin pedir nada. Al
+  cerrarlo, esa caché se pierde (y se borra), y al parar la versión
+  activa, todas.
+- Se reducen con la librería de imágenes de Python (python3-pil) en
+  Linux y con sips en el Mac (viene con el sistema).
+
+1.60.8 (1 dic 2026)
+- Registro de Actualizar proyecto: el recuadro del código tiene una
+  columna nueva, «Fuera de git» (lo que su .gitignore deja fuera, que
+  git no te enseña). Debajo, lo de cada línea con sus mismos títulos
+  (VIENEN EN EL CÓDIGO: nuevos, modificados, iguales y nuevos y
+  modificados; SOLO EN TU CARPETA): cuántos en git y fuera de git, los 5
+  primeros fuera de git (de lo que no viene, los de git) y la lista
+  entera de cada número (todos, en git y fuera de git), que se puede
+  pulsar.
+- La lista de los «cambiados» pasa a llamarse «nuevos y modificados».
+- Actualizar proyecto, sin BBDD: el nombre de la que se crea se
+  escribe al lado de «Crear la BBDD para este proyecto» («nombre de la
+  bbdd»), sin el texto de explicación.
+
+1.60.7 (1 dic 2026)
+- Imágenes de producción: casilla «Traer de producción las imágenes que
+  falten» en su diálogo. Sin marcar, no se pide nada a la web real (ni
+  una imagen, ni las redirecciones de vídeos y PDF), y se nota al
+  momento; el dominio se queda guardado. También con «nexum
+  media-proyecto <carpeta> pausar» y «reanudar».
+- El intermediario de imágenes carga menos la web real: como mucho 4
+  peticiones a la vez (antes 8); lo que no tiene, 30 minutos sin volver
+  a pedirlo, aunque se reinicie; y si la web real falla o no contesta,
+  2 minutos sin pedirle nada.
+
+1.60.6 (30 nov 2026)
+- Instalación desde el .dmg: la barra ya no se queda casi un minuto
+  parada en el 90 % mientras se compila la ventana. Avanza poco a poco
+  hasta el 98 % y el texto cuenta los segundos que lleva (la primera vez
+  calcula un minuto; luego, lo que tardó la última).
+- PHP 8.6: el GD de PHP incluye las cabeceras de FreeType como pide la
+  propia librería (en Linux, con una FreeType antigua, la compilación se
+  paraba). En el Mac no cambia nada de lo que se instala.
+
 1.60.5 (27 nov 2026)
 - FileZilla en cada proyecto: botón «FileZilla» en el visor (el del
   proyecto cargado y el de Docker) que lo abre conectado al sitio del

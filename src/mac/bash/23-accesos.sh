@@ -1953,8 +1953,27 @@ function build_native_app() {
     command -v xcrun > /dev/null || return 1
 
     echo "Preparando la ventana del gestor (solo cuando cambia; tarda menos de un minuto)..." >&2
-    if xcrun --sdk macosx swiftc -O -parse-as-library -target arm64-apple-macos12.0 \
-        -o "$bin.tmp" "$src" > "$APP_SRC_DIR/compilar.log" 2>&1; then
+    # swiftc no dice cuánto lleva (un solo fichero con -O: casi un minuto sin escribir nada). Desde
+    # el instalador del .dmg, la barra avanza del 90 al 98 % con el tiempo que tardó la última vez
+    # (compilar.segundos; 60 s la primera) y el texto cuenta los segundos, para que no parezca parada
+    local t0=$SECONDS pid rc=0 secs expected p
+    expected=$(tr -dc '0-9' < "$APP_SRC_DIR/compilar.segundos" 2> /dev/null)
+    [ -n "$expected" ] && [ "$expected" -ge 10 ] && [ "$expected" -le 600 ] || expected=60
+    xcrun --sdk macosx swiftc -O -parse-as-library -target arm64-apple-macos12.0 \
+        -o "$bin.tmp" "$src" > "$APP_SRC_DIR/compilar.log" 2>&1 &
+    pid=$!
+    if boot_installer; then
+        while kill -0 "$pid" 2> /dev/null; do
+            sleep 2
+            secs=$(( SECONDS - t0 ))
+            p=$(( 90 + 8 * secs / expected ))
+            (( p > 98 )) && p=98
+            boot_step "$p" "Compilando la ventana de «$APP_NAME» (solo cuando cambia, unos $expected s): $secs s"
+        done
+    fi
+    wait "$pid" || rc=$?
+    if [ $rc -eq 0 ]; then
+        echo $(( SECONDS - t0 )) > "$APP_SRC_DIR/compilar.segundos"
         mv -f "$bin.tmp" "$bin"
         rm -f "$APP_SRC_DIR/fallo.swift"
 

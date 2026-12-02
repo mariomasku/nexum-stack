@@ -22,6 +22,16 @@ check "hosts: web.local no se toca" 'grep -q "^127.0.0.1 web.local$" "$W/h"'
 cp "$W/h" "$W/h0"; hosts_fake locales > /dev/null
 check "hosts locales: segunda vez sin cambios" 'cmp -s "$W/h" "$W/h0"'
 
+# (1.60.14) Un hosts que comenta con ; (no todos usan #): se reconoce y, al comentar, se usa el suyo; lo demás, tal cual
+printf '127.0.0.1 localhost\n127.0.0.1 web.local\n; 192.168.1.5 servidor-viejo\n;127.0.0.1 nueva.com www.nueva.com\n127.0.0.1 tienda.com www.tienda.com\n127.0.0.1 otra.local\n127.0.0.1 ejemplo.local\n' > "$W/h"
+hosts_fake cargar nueva.com > /dev/null
+check "hosts con ;: el comentado con ; se vuelve a falsear (sin repetirlo)" 'grep -q "^127.0.0.1 nueva.com www.nueva.com$" "$W/h" && [ "$(grep -c "127.0.0.1 nueva.com" "$W/h")" -eq 1 ]'
+check "hosts con ;: el que se deja de falsear se comenta con ;, como el resto del fichero" 'grep -q "^;127.0.0.1 tienda.com www.tienda.com$" "$W/h" && ! grep -q "^#" "$W/h"'
+check "hosts con ;: las demás líneas comentadas con ; no se tocan" 'grep -qx "; 192.168.1.5 servidor-viejo" "$W/h"'
+printf '127.0.0.1 localhost\n# 10.0.0.1 a\n# 10.0.0.2 b\n; 10.0.0.3 c\n127.0.0.1 tienda.com www.tienda.com\n127.0.0.1 otra.local\n127.0.0.1 ejemplo.local\n' > "$W/h"
+hosts_fake cargar nueva.com > /dev/null
+check "hosts con # y ;: el que usa la mayoría (#)" 'grep -q "^#127.0.0.1 tienda.com" "$W/h" && grep -qx "; 10.0.0.3 c" "$W/h"'
+
 # Linea con un dominio de verdad y un .local (vhost con los dos, el .local en mayusculas)
 printf '127.0.0.1 localhost\n127.0.0.1 web.local\n127.0.0.1 tienda.com www.tienda.com tienda.local\n' > "$W/h"
 vhosts_info() { printf '80|x|web.local||\n80|t|tienda.com|www.tienda.com Tienda.Local|\n80|n|nueva.com||\n'; }
@@ -167,5 +177,25 @@ print(project_db("bueno"), project_db("fifo") or "-", project_db("cero") or "-")
 PY
 )
     check "ventana: FIFO y /dev/zero no la cuelgan (y el normal se lee)" '[ "$res" = "wp_bueno - -" ]'
+fi
+# (1.60.18-19) Proyectos: la versión de PHP entera en su etiqueta, con uno de los 5 colores del logotipo de Nexum por
+# su orden entre las versiones con proyectos (la misma versión, el mismo color), legible en tema claro y oscuro
+if grep -q "^let ERROR_LOG = " "$SRC"; then
+    check "Proyectos (Mac): versión entera y su color" 'grep -qF "Chip(text: pr.0.php, tint: phpTint(pr.0.php, phpUsed))" "$SRC" && grep -qF "let PHP_TINT_TEXT_DARK: [UInt32] = [0x5AAEF0, 0xA8D84A, 0xFFC94A, 0xFF7A7A, 0xFF5CBE]" "$SRC" && grep -qF "return (order.firstIndex(of: php) ?? 0) % 5" "$SRC"'
+else
+    check "Proyectos (Linux): versión entera y su color, en claro y en oscuro" 'grep -qF "chips.pack_start(label(inst[\"php\"], \"nv-chip\", php_tint(inst[\"php\"], getattr(self, \"nv_php_used\", []))," "$SRC" && [ "$(grep -c "^\.nv-chip\.nv-php-[0-4] {" "$SRC")" = 5 ] && [ "$(grep -c "^\.nv-claro \.nv-chip\.nv-php-[0-4] {" "$SRC")" = 5 ]'
+    awk '/cat <<.LVM_GUI_PY.$/{f=1;next} /^LVM_GUI_PY$/{f=0} f' "$SRC" > "$TMPBASE/tinte.$$"
+    res=$(python3 -I - "$TMPBASE/tinte.$$" << 'PY'
+import re, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+g = {}
+exec(re.search(r"^def php_tint\(.*?(?=^\S)", src, re.S | re.M).group(0), g)
+t = g["php_tint"]
+used = ["8.2.36", "7.4.33", "8.10.1", "8.2.4"]
+print(t("7.4.33", used), t("8.2.4", used), t("8.2.36", used), t("8.10.1", used), t("8.2.36", used[::-1]))
+PY
+)
+    rm -f "$TMPBASE/tinte.$$"
+    check "Proyectos (Linux): el color, por orden de versión (8.10 después de 8.2) y siempre el mismo ($res)" '[ "$res" = "nv-php-0 nv-php-1 nv-php-2 nv-php-3 nv-php-2" ]'
 fi
 exit $fail

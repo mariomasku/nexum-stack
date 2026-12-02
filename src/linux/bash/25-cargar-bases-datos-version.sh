@@ -7,6 +7,9 @@
 DB_SYSTEM="information_schema|mysql|performance_schema|phpmyadmin|sys|test"
 # Para pruebas se puede usar otro cliente (por ejemplo uno contra un MariaDB temporal)
 DB_CLIENT=${LVM_BD_CLIENTE:-/opt/lampp/bin/mysql}
+# Conexiones a la vez al cargar un volcado (SQL_PARALLEL_PY): 4 cargan asvarta (579 MB) en 1 min 31 s en lugar de
+# 2 min 43 s. Con 1, por una sola, como antes
+IMPORT_CONNECTIONS=4
 # El cliente y mysqldump de XAMPP leen tambien ~/.my.cnf y $MYSQL_HOME/my.cnf, que cualquier programa
 # tuyo puede preparar (plugin-dir/default-auth les hacen cargar una biblioteca) y se ejecutan en la
 # terminal de la tarea, con el permiso de sudo recordado: siempre sin esos ficheros
@@ -1254,6 +1257,9 @@ function import_database() {
         gz) source=(gzip -dc) ;;
         zip) source=(python3 -I -c "$ZIP_SQL_PY" extraer -) ;;
     esac
+    # (varias tablas a la vez, cada una por su conexion: SQL_PARALLEL_PY, con IMPORT_CONNECTIONS; un volcado que no
+    # sea de mysqldump o mariadb-dump va por una sola, como siempre)
+    local par=(python3 -I -c "$SQL_PARALLEL_PY" "$IMPORT_CONNECTIONS")
     local start=$(date +%s)
 
     exec 3< "$file"
@@ -1269,13 +1275,13 @@ function import_database() {
         # sobre el .sql ya descomprimido)
         if [ $kind == zip ]; then
             ( set -o pipefail; python3 -I -c "$ZIP_SQL_PY" extraer "$file" | pv -s "$inner_size" \
-                | "${filter[@]}" | "${definer[@]}" | "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
+                | "${filter[@]}" | "${definer[@]}" | "${par[@]}" "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
         else
             ( set -o pipefail; pv -s "$size" <&3 | "${source[@]}" | "${filter[@]}" \
-                | "${definer[@]}" | "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
+                | "${definer[@]}" | "${par[@]}" "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
         fi
     else
-        ( set -o pipefail; "${source[@]}" <&3 | "${filter[@]}" | "${definer[@]}" | "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
+        ( set -o pipefail; "${source[@]}" <&3 | "${filter[@]}" | "${definer[@]}" | "${par[@]}" "${imp[@]}" --max-allowed-packet=1G "$db" 2> "$errf" )
     fi
     rc=$?
     exec 3<&-
@@ -1335,6 +1341,7 @@ function import_database() {
 #@incluir comun/cargar-bases-datos-version/import_need_root.sh
 #@incluir comun/cargar-bases-datos-version/db_lock_import_user.sh
 #@incluir comun/cargar-bases-datos-version/db_import_checks.sh
+#@incluir comun/cargar-bases-datos-version/sql_parallel.sh
 # MariaDB de XAMPP trae un usuario anonimo (sin nombre ni contraseña) y permisos para cualquiera
 # sobre las bases test y test_*: se quitan (las pilas propias ya se crean sin ellos). Con la version
 # montada en marcha; si root tiene contraseña, con MYSQL_PWD.
