@@ -49,3 +49,11 @@ dist/
 windows/installation.json
 windows/verification.json
 ayuda/windows-audit/
+
+# Tauri / frontend
+desktop/node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/icons/android/
+desktop/src-tauri/icons/ios/

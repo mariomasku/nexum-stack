@@ -8,6 +8,10 @@ Preview para **Windows 11 con WSL2** en [`windows/`](windows/README.md): instala
 ventana GTK, motor Linux compartido e integración de hosts y certificados. Mantiene
 los proyectos y las bases dentro del disco Linux; la paridad completa sigue en validación.
 
+Migración **Tauri multiplataforma** en [`desktop/`](desktop/README.md): interfaz
+React/TypeScript, backend Rust y motor Windows nativo en desarrollo. Es una preview
+sin paridad completa; [estado y pendientes](desktop/PARITY.md).
+
 **Versión actual: 1.57.51** · [Novedades de todas las versiones](CHANGELOG.md)
 
 ## Por qué existe
