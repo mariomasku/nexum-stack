@@ -93,7 +93,7 @@ o=$(docker_nginx_command puertos 9443 9444); check "puertos: los del Apache de D
 o=$(docker_nginx_command puertos 80 9444); check "puertos: los de menos de 1024, no" '[[ "$o" == *"no válido"* ]]'
 o=$(docker_nginx_command puertos 9081 9444); check "puertos: se guardan (solo tuyos)" '[ "$(docker_nginx_get HTTP)" == 9081 ] && [ "$(docker_nginx_get HTTPS)" == 9444 ] && [ "$(perm "$DOCKER_NGINX_FILE")" == 600 ]'
 o=$(RUNNING=1 docker_nginx_command estado); check "estado: cómo está y cada proyecto, con sus direcciones" '[[ "$o" == *"X|marcha|$(docker_web_get IP)|9081|9444"* ]] && [[ "$o" == *"Y|blog|1|https://blog-php83.$(docker_web_tld):9444 https://blog-php84.$(docker_web_tld):9444"* ]] && [[ "$o" == *"Y|tienda|0|"* ]] && [[ "$o" != *"Y|viejo"* ]]'
-check "las órdenes, sin contraseña de administrador" 'grep -qxF "        docker-postgres) ;;" "$SRC" && grep -qxF "        docker-nginx) ;;" "$SRC" && grep -qxF "    docker-postgres) shift; docker_pg_command \"\$@\" ;;" "$SRC" && grep -qxF "    docker-nginx) shift; docker_nginx_command \"\$@\" ;;" "$SRC"'
+check "las órdenes, sin contraseña de administrador" '! asks_password "$SRC" docker-postgres on && ! asks_password "$SRC" docker-nginx on && grep -qxF "    docker-postgres) shift; docker_pg_command \"\$@\" ;;" "$SRC" && grep -qxF "    docker-nginx) shift; docker_nginx_command \"\$@\" ;;" "$SRC"'
 if [ $MAC -eq 1 ]; then
     check "Mac: en Configuración, Docker" 'grep -qxF "          PgCard()" "$SRC" && grep -qxF "          DockerNginxCard()" "$SRC" && grep -qF "runQuick([\"docker-postgres\"])" "$SRC" && grep -qF "runQuick([\"docker-nginx\"])" "$SRC"'
 else

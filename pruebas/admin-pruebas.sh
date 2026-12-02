@@ -196,7 +196,7 @@ if declare -F test_admin_config > /dev/null; then
         check "ventana: ninguna tarea (registro de tareas) con admin-pruebas" '! grep -qE "run_task\(.*\"admin-pruebas\"" "$SRC"'
     fi
     check "ventana: en simulación no guarda (lo avisa)" '[ "$(grep -c "Simulación: no se guarda nada (el administrador de pruebas sigue igual)" "$SRC")" -ge 2 ]'
-    check "orden admin-pruebas, sin contraseña de administrador" 'grep -q "^    admin-pruebas) shift; test_admin_config \"\$@\" ;;" "$SRC" && grep -q "^        admin-pruebas) ;;" "$SRC"'
+    check "orden admin-pruebas, sin contraseña de administrador" 'grep -q "^    admin-pruebas) shift; test_admin_config \"\$@\" ;;" "$SRC" && ! asks_password "$SRC" admin-pruebas'
 fi
 check "el gestor lo llama al acabar de cargar un volcado" 'sed -n "/^function import_database() {/,/^}/p" "$SRC" | grep -q "admin=\$(test_admin \"\$db\" \"\$project\")"'
 check "orden usuario-pruebas" 'grep -q "^    usuario-pruebas) test_admin \"\$2\" \"\$3\" ;;" "$SRC"'

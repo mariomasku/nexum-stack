@@ -40,7 +40,93 @@ root, mode, out_file = sys.argv[1:4]
 TARGETS = [("src/linux", "lvm-instalador.sh"), ("src/mac", "macos/lvm-instalador.sh")]
 INCLUDE = re.compile(r"#@incluir ((?:comun/[A-Za-z0-9_-]+/)?[A-Za-z0-9_.-]+/?)")
 MANUAL = re.compile(r"#@manual (linux|mac)")
+ORDERS_LINE = "#@ordenes"
+ORDERS_FILE = "src/comun/ordenes/ordenes.txt"
 common_used = {}  # comun/… -> sistemas que lo incluyen
+
+
+def orders_table():
+    """Las filas de src/comun/ordenes/ordenes.txt: (nombres, sistemas, contraseña, líneas de lo que hace)."""
+    rows = []
+    for n, line in enumerate(read(os.path.join(root, ORDERS_FILE))[:-1].split("\n"), 1):
+        if line.startswith("#") or not line.strip():
+            if rows and not line.strip():
+                rows[-1][3].append("")
+            continue
+        if line.startswith("    "):
+            if not rows:
+                sys.exit("construir: %s:%d: lo que hace, sin orden encima" % (ORDERS_FILE, n))
+            rows[-1][3].append(line[4:])
+            continue
+        parts = line.split(None, 2)
+        if len(parts) != 3 or parts[1] not in ("ambos", "linux", "mac") \
+                or not re.fullmatch(r"no|si|(cuando|salvo) .+", parts[2]):
+            sys.exit("construir: %s:%d: no se entiende la orden: %s" % (ORDERS_FILE, n, line))
+        rows.append((parts[0], parts[1], parts[2], []))
+    for r in rows:
+        while r[3] and not r[3][-1]:
+            r[3].pop()
+        if not r[3]:
+            sys.exit("construir: %s: la orden %s no hace nada" % (ORDERS_FILE, r[0]))
+    return rows
+
+
+def orders(so):
+    """Los dos case de ese sistema: el que pide antes la contraseña (tareas de la ventana) y el de las órdenes."""
+    rows = [r for r in orders_table() if r[1] in ("ambos", so)]
+    seen = {}
+    for r in rows:
+        for name in r[0].split("|"):
+            if name in seen:
+                sys.exit("construir: %s: %s está dos veces para %s" % (ORDERS_FILE, name, so))
+            seen[name] = r
+    if rows[-1][0] != "*":
+        sys.exit("construir: %s: la última orden tiene que ser * (la que no se conoce)" % ORDERS_FILE)
+    sudo = "{ sudo_first || exit 130; }"
+    out = ["# Tareas de la ventana (LVM_TAREA=1): lo que cambia algo pide la contraseña de administrador antes de",
+           "# empezar, no a mitad (si se cancela, no se ha hecho nada). Lo que nunca la necesita, sin pedirla.",
+           "# (los dos case salen de src/comun/ordenes/ordenes.txt, con construir.sh: se cambian allí)",
+           'if [ "${LVM_TAREA:-}" == 1 ]; then', '    case "$1" in']
+    free = [name for r in rows if r[2] == "no" for name in r[0].split("|")]
+    line = ""
+    for name in free:
+        if line and len(line) + len(name) > 100:
+            out.append("        %s) ;;" % line)
+            line = ""
+        line += ("|" if line else "") + name
+    if line:
+        out.append("        %s) ;;" % line)
+    for r in rows:
+        if r[2].startswith("cuando "):
+            out.append("        %s) %s && %s ;;" % (r[0], r[2][7:], sudo))
+        elif r[2].startswith("salvo "):
+            out.append("        %s) %s || %s ;;" % (r[0], r[2][6:], sudo))
+    out += ["        *) sudo_first || exit 130 ;;", "    esac", "fi", "", 'case "$1" in']
+    for r in rows:
+        if len(r[3]) == 1:
+            out.append("    %s) %s ;;" % (r[0], r[3][0]))
+        else:
+            out.append("    %s)" % r[0])
+            out += [("        " + b) if b else "" for b in r[3]]
+            out.append("        ;;")
+    out.append("esac")
+    return "\n".join(out)
+
+
+def orders_check(so, text):
+    """Cada función que llama una orden de ese sistema tiene que estar en su script."""
+    defined = set(re.findall(r"^\s*function ([A-Za-z_][A-Za-z0-9_]*)\(\)", text, re.M))
+    missing = set()
+    for r in orders_table():
+        if r[1] not in ("ambos", so):
+            continue
+        for b in r[3]:
+            if b.lstrip().startswith("#"):
+                continue
+            code = re.sub(r"\"[^\"]*\"|'[^']*'", " ", b)
+            missing |= {w for w in re.findall(r"(?<![\w$.-])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![\w-])", code) if w not in defined}
+    if missing:
+        sys.exit("construir: en %s, órdenes de %s llaman a lo que no hay: %s" % (ORDERS_FILE, so, ", ".join(sorted(missing))))
 
 
 def read(path):
@@ -104,6 +190,9 @@ def build(src):
         if not text.endswith("\n"):
             sys.exit("construir: %s no acaba en salto de línea" % path)
         for line in text[:-1].split("\n"):
+            if line == ORDERS_LINE:
+                out.append(orders(os.path.basename(src)))
+                continue
             mm = MANUAL.fullmatch(line)
             if mm:
                 out.append(manual(mm.group(1)))
@@ -144,6 +233,9 @@ for name in sorted(common | set(common_used)):
     if len(users) != len(TARGETS):
         sys.exit("construir: %s se usa en %s: lo común tiene que ir en Linux y en Mac"
                  % (name, " y ".join(sorted(users)) or "ningún sistema"))
+# (después de lo común: si falta una pieza, ese es el aviso que sirve)
+for src, dst in TARGETS:
+    orders_check(os.path.basename(src), built[dst])
 for src, dst in TARGETS:
     text = built[dst]
     path = os.path.join(root, dst)

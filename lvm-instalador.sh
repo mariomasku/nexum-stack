@@ -1011,7 +1011,7 @@ PROGRESS=""
 SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.61.0"
+APP_VERSION="1.62.0"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -17512,6 +17512,13 @@ QUE HACE
   llega a nadie.
 
 VERSIONES
+
+1.62.0 (2 dic 2026)
+- Por dentro: las órdenes del programa (nexum <orden>) están en una sola
+  tabla para Linux y el Mac, con lo que hace cada una y si pide la
+  contraseña de administrador. Al construir el programa se comprueba que
+  cada orden llama a algo que existe en ese sistema y que las ventanas
+  solo piden órdenes que están en la tabla. Lo que haces no cambia.
 
 1.61.0 (2 dic 2026)
 - Por dentro: lo de las BBDD y phpMyAdmin que era igual en Linux y en
@@ -50275,36 +50282,31 @@ function nginx_command() {
         *) echo "Uso: nexum nginx-usar si|no|nginx-instalar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir <carpeta> [subcarpeta]|nginx-quitar <carpeta>|nginx-puertos <http> <https>|nginx-registro|nginx-confiar"; return 1 ;;
     esac
 }
-
+# ===========================================================================
+# Órdenes: lo que se le pide al script (nexum <orden> …). Salen de src/comun/ordenes/ordenes.txt, que
+# construir.sh convierte en los dos case: el de la contraseña de administrador y el de las órdenes
+# ===========================================================================
 # Tareas de la ventana (LVM_TAREA=1): lo que cambia algo pide la contraseña de administrador antes de
-# empezar, no a mitad. Si se cancela, no se ha hecho nada (antes, lo hecho hasta el primer sudo se
-# quedaba: el enlace de un proyecto al desmontarlo, por ejemplo). Lo que nunca la necesita, sin pedirla
+# empezar, no a mitad (si se cancela, no se ha hecho nada). Lo que nunca la necesita, sin pedirla.
+# (los dos case salen de src/comun/ordenes/ordenes.txt, con construir.sh: se cambian allí)
 if [ "${LVM_TAREA:-}" == 1 ]; then
     case "$1" in
-        gui-*|node-*|exportar-bd|descargar-bd|exportar-proyecto|docker-registros|construir-pila|version|--version|-v|acerca|about|novedades|procesos|limpieza|copias-ficheros|manual|nginx-usar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro|nginx-confiar) ;;
-        # (el tunel, los repositorios y la rama de un proyecto, solo con tu usuario; borrar una BBDD, solo con el MariaDB en marcha)
-        tunel-abrir|tunel-instalar|tunel-cerrar|repo-traer|rama-proyecto|borrar-bd|borrar-bd-marcadas|marcar-bd) ;;
-        # (el administrador de pruebas: solo un ajuste de ~/.nexum)
-        admin-pruebas) ;;
-        # (Nginx: con tu usuario; instalarlo, solo si en Linux falta algun paquete para compilarlo)
-        nginx-instalar) nginx_deps_missing && { sudo_first || exit 130; } ;;
-        # (WP-CLI en las imagenes de PHP de Docker: un ajuste de ~/.nexum y las imagenes, con Docker sin root)
-        docker-wp-cli) ;;
-        # (PostgreSQL y Nginx de Docker: Docker sin root y ficheros de ~/.nexum)
-        docker-postgres) ;;
-        # (la copia de las BBDD de Docker: Docker sin root (o Docker Desktop) y ~/nexum-backups)
-        docker-copia) ;;
-        docker-nginx) ;;
-        # (confiar: solo los almacenes de certificados de tus navegadores)
+        gui-datos|gui-vuelta|gui-bandeja|gui-paquete|gui-ramas|gui-fechas|gui-docker|docker-registros) ;;
+        tunel-instalar|tunel-abrir|tunel-cerrar|node-arrancar|node-parar|node-registro|gui-node|gui-nginx) ;;
+        nginx-usar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos) ;;
+        nginx-registro|nginx-confiar|docker-wp-cli|docker-postgres|docker-copia|docker-nginx) ;;
+        gui-docker-estadisticas|gui-bbdd-tamanos|gui-proyectos-tamanos|gui-parches|gui-al-dia) ;;
+        gui-crear-acceso|gui-bd-comprobar|borrar-bd|marcar-bd|borrar-bd-marcadas|exportar-bd|descargar-bd) ;;
+        gui-bd-info|gui-proyectos|gui-proyecto-git|exportar-proyecto|gui-exportar-proyecto|admin-pruebas) ;;
+        rama-proyecto|gui-ramas-proyecto|gui-hosts|gui-servicios|construir-pila|procesos|gui-wp-produccion) ;;
+        repo-traer|version|--version|-v|acerca|about|novedades|copias-ficheros|limpieza|gui-limpieza) ;;
+        gui-limpiar-proyecto|manual) ;;
         docker-web) [ "$2" == confiar ] || { sudo_first || exit 130; } ;;
-        # (importar-bd: solo si va a vaciar la cache de una tienda con ficheros de Apache)
+        nginx-instalar) nginx_deps_missing && { sudo_first || exit 130; } ;;
         importar-bd) import_need_root "${@:4}" && { sudo_first || exit 130; } ;;
-        # (copias: solo vaciar, y solo si hay copias de root que tu usuario no puede borrar)
         copias) [ "$2" == vaciar ] && copies_need_root && { sudo_first || exit 130; } ;;
-        # (limpiar y limpiar-proyecto: solo si algo de lo que se va a limpiar es de root)
         limpiar) clean_need_root "${@:2}" && { sudo_first || exit 130; } ;;
         limpiar-proyecto) clean_project_need_root "${@:2}" && { sudo_first || exit 130; } ;;
-        # (vhosts-sin-carpeta: solo quitar los cambia)
         vhosts-sin-carpeta) [ "$2" == quitar ] && { sudo_first || exit 130; } ;;
         *) sudo_first || exit 130 ;;
     esac
@@ -50339,7 +50341,6 @@ case "$1" in
     status|estado) echo -e "$(status_text)" ;;
     disable) disable_lampp ;;
     remove|desinstalar) cli_remove "$2" "$3" ;;
-    # (--al-iniciar: la abre el acceso de inicio de la sesion; con el icono junto al reloj, se queda en el)
     ventana|gui|ventana-nueva) [ "$2" == --al-iniciar ] && export LVM_AL_INICIAR=1; gui_open ;;
     arrancar|start) control_lampp start ;;
     parar|stop) control_lampp stop ;;
@@ -50353,7 +50354,8 @@ case "$1" in
     gui-docker) gui_docker ;;
     docker-instalar) docker_install ;;
     docker-crear) shift; docker_create "$@" ;;
-    docker-arrancar|docker-parar|docker-registros|docker-borrar) docker_action "${1#docker-}" "$2" "$3" ;;
+    docker-arrancar|docker-parar|docker-borrar) docker_action "${1#docker-}" "$2" "$3" ;;
+    docker-registros) docker_action "${1#docker-}" "$2" "$3" ;;
     docker-nuevo) shift; docker_web_create "$@" ;;
     docker-php-anadir) docker_web_add "$2" "$3" ;;
     docker-php-añadir) docker_web_add "$2" "$3" ;;
@@ -50371,7 +50373,8 @@ case "$1" in
     node-registro) node_log "$2" ;;
     gui-node) gui_node ;;
     gui-nginx) gui_nginx ;;
-    nginx-usar|nginx-instalar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro|nginx-confiar) nginx_command "$@" ;;
+    nginx-usar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro|nginx-confiar) nginx_command "$@" ;;
+    nginx-instalar) nginx_command "$@" ;;
     docker-php) docker_set_php "$2" "$3" ;;
     docker-usuario-pruebas) docker_test_admin "$2" ;;
     docker-imagen) docker_update_image "$2" ;;
@@ -50412,9 +50415,7 @@ case "$1" in
     montar-proyecto) mount_project "$2" "$3" "$4" "$5" "$6" ;;
     rama-proyecto) project_branch "$2" "$3" "$4" ;;
     gui-ramas-proyecto) gui_project_branches "$2" ;;
-    vaciar-cache)
-        if [ "$2" == "--bd" ]; then ps_clear_cache_db "$3"; else ps_clear_cache "$2"; fi
-        ;;
+    vaciar-cache) if [ "$2" == "--bd" ]; then ps_clear_cache_db "$3"; else ps_clear_cache "$2"; fi ;;
     wp-config) wp_config "$2" "$3" ;;
     gui-hosts) gui_hosts ;;
     gui-servicios) gui_services ;;

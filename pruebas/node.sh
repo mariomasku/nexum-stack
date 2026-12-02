@@ -178,7 +178,7 @@ PATH=$PATH_OLD
 hash -r
 
 # --- Sin contraseña y sin root ---
-check "no pide la contraseña en las tareas" 'grep -qE "^ +gui-\*\|node-\*\|exportar-bd" "$SRC"'
+check "no pide la contraseña en las tareas" '! asks_password "$SRC" node-arrancar x && ! asks_password "$SRC" node-parar x && ! asks_password "$SRC" node-registro x && ! asks_password "$SRC" gui-node && asks_password "$SRC" no-es-de-node'
 check "como root no arranca" 'sed -n "/^function node_start()/,/^}/p" "$SRC" | grep -q "no se arrancan como root"'
 check "no usa sudo" '! sed -n "/^function node_find()/,/^function node_log()/p" "$SRC" | grep -qE "\b(sudo|\$SUDO)\b"'
 check "comandos en el programa" 'grep -qF "node-arrancar) shift; node_start \"\$@\" ;;" "$SRC" && grep -qF "node-parar) node_stop \"\$2\" ;;" "$SRC" && grep -qF "gui-node) gui_node ;;" "$SRC"'

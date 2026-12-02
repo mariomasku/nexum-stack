@@ -418,6 +418,13 @@ QUE HACE
 
 VERSIONES
 
+1.62.0 (2 dic 2026)
+- Por dentro: las órdenes del programa (nexum <orden>) están en una sola
+  tabla para Linux y el Mac, con lo que hace cada una y si pide la
+  contraseña de administrador. Al construir el programa se comprueba que
+  cada orden llama a algo que existe en ese sistema y que las ventanas
+  solo piden órdenes que están en la tabla. Lo que haces no cambia.
+
 1.61.0 (2 dic 2026)
 - Por dentro: lo de las BBDD y phpMyAdmin que era igual en Linux y en
   el Mac está ahora una sola vez para los dos, y un arreglo vale para

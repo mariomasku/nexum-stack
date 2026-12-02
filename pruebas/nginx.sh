@@ -76,7 +76,7 @@ else
     check "Linux: el PHP-FPM de la versión activa (/opt/lampp)" '[ "$NGINX_PHP_SOCK" == "$LAMPP_LINK/var/run/php-fpm.sock" ] && [ "$NGINX_BUILD_DEPS" == "gcc make libpcre2-dev libssl-dev zlib1g-dev" ]'
     check "Linux: pide la contraseña solo si falta un paquete para compilarlo" 'grep -qxF "        nginx-instalar) nginx_deps_missing && { sudo_first || exit 130; } ;;" "$SRC"'
 fi
-check "lo demás de Nginx, sin contraseña" 'grep -qF "|copias-ficheros|manual|nginx-usar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro|nginx-confiar) ;;" "$SRC" && grep -qxF "    gui-nginx) gui_nginx ;;" "$SRC" && grep -qxF "    nginx-usar|nginx-instalar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro|nginx-confiar) nginx_command \"\$@\" ;;" "$SRC"'
+check "lo demás de Nginx, sin contraseña" 'for o in nginx-usar nginx-arrancar nginx-parar nginx-reiniciar nginx-anadir nginx-quitar nginx-puertos nginx-registro nginx-confiar gui-nginx; do ! asks_password "$SRC" $o || exit 1; done && grep -qxF "    gui-nginx) gui_nginx ;;" "$SRC" && grep -qxF "    nginx-usar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro|nginx-confiar) nginx_command \"\$@\" ;;" "$SRC" && grep -qxF "    nginx-instalar) nginx_command \"\$@\" ;;" "$SRC"'
 check "nunca sudo ni root en lo común de Nginx" '! sed -n "/^function nginx_get() {/,/^function nginx_command() {/p" "$SRC" | grep -vE "^ *#" | grep -qE "(^|[^_])sudo |\\\$SUDO"'
 
 # Puertos

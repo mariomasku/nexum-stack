@@ -46,7 +46,7 @@ check "una opcion que no es --copia, no" '! drop_marked_databases --otra > /dev/
 
 # Los comandos, sin sudo, y borrar-bd desmarca
 check "marcar-bd y borrar-bd-marcadas en el case" 'grep -q "^    marcar-bd) db_mark_drop" "$SRC" && grep -q "^    borrar-bd-marcadas) drop_marked_databases" "$SRC"'
-check "sin pedir la contraseña de administrador" 'grep -q "borrar-bd|borrar-bd-marcadas|marcar-bd) ;;" "$SRC"'
+check "sin pedir la contraseña de administrador" '! asks_password "$SRC" borrar-bd x && ! asks_password "$SRC" borrar-bd-marcadas && ! asks_password "$SRC" marcar-bd x 1'
 check "borrar-bd le quita la marca" 'awk "/^function drop_database\\(\\)/,/^}/" "$SRC" | grep -q "db_mark_set \"\$DB_FOLDER\" \"\$db\" \"\""'
 check "use avisa de las marcadas" 'grep -q "^    db_marks_notice \"\$version\"" "$SRC"'
 check "gui-datos manda las marcas" 'awk "/^function gui_data\\(\\)/,/^}/" "$SRC" | grep -q "^    gui_db_marks"'

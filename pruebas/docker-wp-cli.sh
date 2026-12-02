@@ -75,7 +75,7 @@ check "no --rehacer: lo quita y rehace las que lo traen, ya sin el" '[ ! -f "$DO
 check "docker-wp-cli: otra cosa, su uso" '! docker_wp_cli_command quizas > "$W/out" && grep -q "^Uso: nexum docker-wp-cli si|no \[--rehacer\]" "$W/out"'
 DRY=1; check "en simulacion no cambia nada" 'docker_wp_cli_command si > "$W/out" && [ ! -f "$DOCKER_DIR/wp-cli" ] && grep -q "\[simulacion\]" "$W/out"'; DRY=0
 check "Componentes ofrece rehacer las imagenes sin WP-CLI, solo con la opcion puesta" 'grep -qF "if docker_php_needs_wp_cli \"\$v\"; then" "$SRC" && grep -qF "(nexum-php:\$v), para que traiga WP-CLI\"" "$SRC"'
-check "la orden, sin la contraseña de administrador" 'grep -qF "    docker-wp-cli) docker_wp_cli_command \"\$2\" \"\$3\" ;;" "$SRC" && grep -qxF "        docker-wp-cli) ;;" "$SRC"'
+check "la orden, sin la contraseña de administrador" 'grep -qF "    docker-wp-cli) docker_wp_cli_command \"\$2\" \"\$3\" ;;" "$SRC" && ! asks_password "$SRC" docker-wp-cli on'
 if grep -q "^import gi" <(sed -n '/^LVM_GUI_PY/,$p' "$SRC" | head -200) || grep -q "gi.require_version" "$SRC"; then
     check "Linux: el interruptor en Configuración > Docker, y pregunta si rehacer ya" 'grep -qF "row = ActionRow(\"WP-CLI en los contenedores de PHP\"" "$SRC" && grep -qF "now = Gtk.CheckButton(label=\"Rehacer ya las imágenes de PHP que tienes (unos minutos cada una)\", active=True)" "$SRC" && grep -qF "args = [\"docker-wp-cli\", \"si\" if on else \"no\"] + ([\"--rehacer\"] if now.get_active() else [])" "$SRC"'
 else

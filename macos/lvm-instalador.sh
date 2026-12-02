@@ -2419,7 +2419,7 @@ PROGRESS=""
 SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.61.0"
+APP_VERSION="1.62.0"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -46826,6 +46826,13 @@ QUE HACE
 
 VERSIONES
 
+1.62.0 (2 dic 2026)
+- Por dentro: las órdenes del programa (nexum <orden>) están en una sola
+  tabla para Linux y el Mac, con lo que hace cada una y si pide la
+  contraseña de administrador. Al construir el programa se comprueba que
+  cada orden llama a algo que existe en ese sistema y que las ventanas
+  solo piden órdenes que están en la tabla. Lo que haces no cambia.
+
 1.61.0 (2 dic 2026)
 - Por dentro: lo de las BBDD y phpMyAdmin que era igual en Linux y en
   el Mac está ahora una sola vez para los dos, y un arreglo vale para
@@ -51901,36 +51908,30 @@ function nginx_command() {
         *) echo "Uso: nexum nginx-usar si|no|nginx-instalar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir <carpeta> [subcarpeta]|nginx-quitar <carpeta>|nginx-puertos <http> <https>|nginx-registro|nginx-confiar"; return 1 ;;
     esac
 }
-
+# ===========================================================================
+# Órdenes: lo que se le pide al script (nexum <orden> …). Salen de src/comun/ordenes/ordenes.txt, que
+# construir.sh convierte en los dos case: el de la contraseña de administrador y el de las órdenes
+# ===========================================================================
 # Tareas de la ventana (LVM_TAREA=1): lo que cambia algo pide la contraseña de administrador antes de
-# empezar, no a mitad. Si se cancela, no se ha hecho nada (antes, lo hecho hasta el primer sudo se
-# quedaba: el enlace de un proyecto al desmontarlo, por ejemplo). Lo que nunca la necesita, sin pedirla
+# empezar, no a mitad (si se cancela, no se ha hecho nada). Lo que nunca la necesita, sin pedirla.
+# (los dos case salen de src/comun/ordenes/ordenes.txt, con construir.sh: se cambian allí)
 if [ "${LVM_TAREA:-}" == 1 ]; then
     case "$1" in
-        gui-*|node-*|exportar-bd|descargar-bd|exportar-proyecto|docker-registros|construir-pila|version|--version|-v|acerca|about|novedades|procesos|limpieza|copias-ficheros|manual|nginx-usar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro|nginx-confiar) ;;
-        # (el tunel, los repositorios y la rama de un proyecto, solo con tu usuario; borrar una BBDD, solo con el MariaDB en marcha)
-        tunel-abrir|tunel-instalar|tunel-cerrar|repo-traer|rama-proyecto|borrar-bd|borrar-bd-marcadas|marcar-bd) ;;
-        # (el administrador de pruebas: solo un ajuste de ~/.nexum)
-        admin-pruebas) ;;
-        # (Nginx: con tu usuario; instalarlo, solo si en Linux falta algun paquete para compilarlo)
-        nginx-instalar) nginx_deps_missing && { sudo_first || exit 130; } ;;
-        # (WP-CLI en las imagenes de PHP de Docker: un ajuste de ~/.nexum y las imagenes, con Docker Desktop)
-        docker-wp-cli) ;;
-        # (PostgreSQL y Nginx de Docker: Docker sin root y ficheros de ~/.nexum)
-        docker-postgres) ;;
-        # (la copia de las BBDD de Docker: Docker sin root (o Docker Desktop) y ~/nexum-backups)
-        docker-copia) ;;
-        docker-nginx) ;;
-        # (confiar: el certificado va a tu llavero, y el Mac pide la contraseña en su propio aviso)
+        gui-datos|gui-vuelta|gui-paquete|gui-ramas|gui-fechas|gui-docker|docker-registros|tunel-instalar) ;;
+        tunel-abrir|tunel-cerrar|node-arrancar|node-parar|node-registro|gui-node|gui-nginx|nginx-usar) ;;
+        nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro) ;;
+        nginx-confiar|docker-wp-cli|docker-postgres|docker-copia|docker-nginx|gui-docker-estadisticas) ;;
+        gui-bbdd-tamanos|gui-proyectos-tamanos|gui-parches|gui-al-dia|gui-bd-comprobar|borrar-bd|marcar-bd) ;;
+        borrar-bd-marcadas|exportar-bd|descargar-bd|gui-bd-info|gui-proyectos|gui-proyecto-git) ;;
+        exportar-proyecto|gui-exportar-proyecto|admin-pruebas|rama-proyecto|gui-ramas-proyecto|gui-hosts) ;;
+        gui-servicios|procesos|gui-wp-produccion|repo-traer|version|--version|-v|acerca|about|novedades) ;;
+        copias-ficheros|limpieza|gui-limpieza|gui-limpiar-proyecto|manual) ;;
         docker-web) [ "$2" == confiar ] || { sudo_first || exit 130; } ;;
-        # (importar-bd: solo si va a vaciar la cache de una tienda con ficheros de Apache)
+        nginx-instalar) nginx_deps_missing && { sudo_first || exit 130; } ;;
         importar-bd) import_need_root "${@:4}" && { sudo_first || exit 130; } ;;
-        # (copias: solo vaciar, y solo si hay copias de root que tu usuario no puede borrar)
         copias) [ "$2" == vaciar ] && copies_need_root && { sudo_first || exit 130; } ;;
-        # (limpiar y limpiar-proyecto: solo si algo de lo que se va a limpiar es de root)
         limpiar) clean_need_root "${@:2}" && { sudo_first || exit 130; } ;;
         limpiar-proyecto) clean_project_need_root "${@:2}" && { sudo_first || exit 130; } ;;
-        # (vhosts-sin-carpeta: solo quitar los cambia)
         vhosts-sin-carpeta) [ "$2" == quitar ] && { sudo_first || exit 130; } ;;
         *) sudo_first || exit 130 ;;
     esac
@@ -51973,25 +51974,28 @@ case "$1" in
     arrancar|start) control_lampp start ;;
     parar|stop) control_lampp stop ;;
     reiniciar|restart) control_lampp restart ;;
-    importar-bd) import_database "$2" "$3" "${@:4}" ;;
-    crear-bd) create_database "$2" ;;
-    borrar-bd) drop_database "$2" "$3" ;;
-    marcar-bd) db_mark_drop "$2" "$3" "$4" ;;
-    borrar-bd-marcadas) drop_marked_databases "$2" ;;
     gui-datos) gui_data ;;
     gui-vuelta) gui_round ;;
+    gui-paquete) gui_package ;;
+    actualizar-gestor) install_update "$2" ;;
+    migrar) gestor_migrate "$2" ;;
+    instalar-gestor) gestor_migrate --ventana ;;
+    preparar-firma) echo "Ya no hace falta gnupg: las firmas las comprueba el propio gestor con el Python del sistema" ;;
     gui-ramas) gui_branches ;;
-    gui-parches) gui_patches "$2" ;;
     gui-fechas) gui_php_dates ;;
-    gui-al-dia) gui_up_to_date "$2" ;;
-    gui-bd-comprobar) gui_db_check ;;
-    gui-bd-info) gui_db_info "$2" ;;
-    gui-bbdd-tamanos) gui_db_sizes ;;
-    gui-proyectos-tamanos) gui_project_sizes "$2" ;;
-    gui-proyectos) gui_projects ;;
     gui-docker) gui_docker ;;
-    gui-docker-estadisticas) gui_docker_stats ;;
     docker-instalar) docker_install ;;
+    docker-crear) shift; docker_create "$@" ;;
+    docker-arrancar|docker-parar|docker-borrar) docker_action "${1#docker-}" "$2" "$3" ;;
+    docker-registros) docker_action "${1#docker-}" "$2" "$3" ;;
+    docker-nuevo) shift; docker_web_create "$@" ;;
+    docker-php-anadir) docker_web_add "$2" "$3" ;;
+    docker-php-añadir) docker_web_add "$2" "$3" ;;
+    docker-php-quitar) docker_web_remove "$2" "$3" ;;
+    docker-php-elegir) docker_web_switch "$2" "$3" ;;
+    docker-pasar) docker_pass "$2" "$3" ;;
+    docker-parar-todo) docker_stop_all ;;
+    docker-web) shift; docker_web_command "$@" ;;
     tunel) tunnel_status ;;
     tunel-instalar) tunnel_install ;;
     tunel-abrir) shift; tunnel_open "$@" ;;
@@ -52001,22 +52005,10 @@ case "$1" in
     node-registro) node_log "$2" ;;
     gui-node) gui_node ;;
     gui-nginx) gui_nginx ;;
-    nginx-usar|nginx-instalar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro|nginx-confiar) nginx_command "$@" ;;
-    docker-crear) shift; docker_create "$@" ;;
-    docker-nuevo) shift; docker_web_create "$@" ;;
-    docker-php-anadir) docker_web_add "$2" "$3" ;;
-    docker-php-añadir) docker_web_add "$2" "$3" ;;
-    docker-php-quitar) docker_web_remove "$2" "$3" ;;
-    docker-php-elegir) docker_web_switch "$2" "$3" ;;
-    docker-pasar) docker_pass "$2" "$3" ;;
-    docker-parar-todo) docker_stop_all ;;
-    docker-web) shift; docker_web_command "$@" ;;
-    docker-arrancar|docker-parar|docker-registros|docker-borrar) docker_action "${1#docker-}" "$2" "$3" ;;
+    nginx-usar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro|nginx-confiar) nginx_command "$@" ;;
+    nginx-instalar) nginx_command "$@" ;;
     docker-php) docker_set_php "$2" "$3" ;;
-    docker-contenedor) docker_container_action "$2" "$3" ;;
-    docker-imagenes) docker_image_action "$2" "$3" ;;
-    docker-volumen-borrar) docker_volume_remove "$2" ;;
-    docker-migrar) docker_migrate_command "$2" ;;
+    docker-usuario-pruebas) docker_test_admin "$2" ;;
     docker-imagen) docker_update_image "$2" ;;
     docker-wp-cli) docker_wp_cli_command "$2" "$3" ;;
     docker-postgres) shift; docker_pg_command "$@" ;;
@@ -52024,7 +52016,27 @@ case "$1" in
     docker-recuperar) shift; docker_recover "$@" ;;
     docker-nginx) shift; docker_nginx_command "$@" ;;
     docker-clave) docker_db_password "$2" ;;
-    docker-usuario-pruebas) docker_test_admin "$2" ;;
+    docker-contenedor) docker_container_action "$2" "$3" ;;
+    docker-imagenes) docker_image_action "$2" "$3" ;;
+    docker-volumen-borrar) docker_volume_remove "$2" ;;
+    docker-migrar) docker_migrate_command "$2" ;;
+    gui-docker-estadisticas) gui_docker_stats ;;
+    gui-bbdd-tamanos) gui_db_sizes ;;
+    gui-proyectos-tamanos) gui_project_sizes "$2" ;;
+    gui-parches) gui_patches "$2" ;;
+    gui-al-dia) gui_up_to_date "$2" ;;
+    gui-bd-comprobar) gui_db_check ;;
+    importar-bd) import_database "$2" "$3" "${@:4}" ;;
+    crear-bd) create_database "$2" ;;
+    borrar-bd) drop_database "$2" "$3" ;;
+    marcar-bd) db_mark_drop "$2" "$3" "$4" ;;
+    borrar-bd-marcadas) drop_marked_databases "$2" ;;
+    exportar-bd|descargar-bd) export_database "$2" "$3" "$4" ;;
+    copiar-bd) shift; copy_database "$@" ;;
+    pasar-version) move_to_version "$2" "$3" ;;
+    gui-bd-info) gui_db_info "$2" ;;
+    gui-proyectos) gui_projects ;;
+    vincular-bd) link_database "$2" "$3" "$4" ;;
     actualizar-proyecto) shift; project_update "$@" ;;
     gui-proyecto-git) gui_project_git "$2" ;;
     exportar-proyecto) shift; project_export "$@" ;;
@@ -52037,24 +52049,20 @@ case "$1" in
     montar-proyecto) mount_project "$2" "$3" "$4" "$5" "$6" ;;
     rama-proyecto) project_branch "$2" "$3" "$4" ;;
     gui-ramas-proyecto) gui_project_branches "$2" ;;
-    vaciar-cache)
-        if [ "$2" == "--bd" ]; then ps_clear_cache_db "$3"; else ps_clear_cache "$2"; fi
-        ;;
+    vaciar-cache) if [ "$2" == "--bd" ]; then ps_clear_cache_db "$3"; else ps_clear_cache "$2"; fi ;;
     wp-config) wp_config "$2" "$3" ;;
     gui-hosts) gui_hosts ;;
     gui-servicios) gui_services ;;
-    gui-paquete) gui_package ;;
-    actualizar-gestor) install_update "$2" ;;
-    migrar) gestor_migrate "$2" ;;
-    instalar-gestor) gestor_migrate --ventana ;;
-    # (desde la 1.39.5 no hace nada: las firmas las comprueba el gestor, sin gnupg)
-    preparar-firma) echo "Ya no hace falta gnupg: las firmas las comprueba el propio gestor con el Python del sistema" ;;
     servicio) service_control "$2" "$3" ;;
     asegurar) secure_command "$2" ;;
+    barrera-web) web_barrier_command "$2" "$3" ;;
+    correo) mail_command "$2" "$3" ;;
     reparar-bd-sistema) repair_db_system "$2" ;;
     arreglar-certificados) fix_certs ;;
     confiar-certificados) browser_trust "$2" ;;
     actualizar-phpmyadmin) update_pma "$2" ;;
+    cerrar-procesos) close_processes "$2" ;;
+    procesos) lampp_processes --sudo | awk -F'|' '{ printf "%-8s %-8s %-12s %-12s %s\n", $2, $3, $4, ($5 == "?" ? "anterior" : $5), $7 ($6 == 1 ? "  <- sobra" : "") }' ;;
     hosts-falsear) hosts_fake_one "$2" "$3" ;;
     media-produccion) media_proxy "$2" "$3" ;;
     media-proyecto) media_project "$2" "$3" "$4" ;;
@@ -52062,24 +52070,16 @@ case "$1" in
     ps-imagenes) ps_images "$2" "$3" ;;
     hosts-enlace) hosts_fix_link ;;
     nuevo-dominio) new_custom_domain "$2" "$3" "$4" ;;
-    cerrar-procesos) close_processes "$2" ;;
-    procesos) lampp_processes --sudo | awk -F'|' '{ printf "%-8s %-8s %-12s %-12s %s\n", $2, $3, $4, ($5 == "?" ? "anterior" : $5), $7 ($6 == 1 ? "  <- sobra" : "") }' ;;
     vhosts|editar-vhosts) edit_vhosts "$2" ;;
     hosts|editar-hosts) edit_hosts "$2" "$3" ;;
-    exportar-bd|descargar-bd) export_database "$2" "$3" "$4" ;;
-    copiar-bd) shift; copy_database "$@" ;;
-    pasar-version) move_to_version "$2" "$3" ;;
-    barrera-web) web_barrier_command "$2" "$3" ;;
-    correo) mail_command "$2" "$3" ;;
-    vincular-bd) link_database "$2" "$3" "$4" ;;
     rehacer|actualizar) cli_rebuild "$2" "$3" ;;
     github) shift; github_command "$@" ;;
     github-conectar) github_connect "$2" ;;
     github-desconectar) github_disconnect ;;
     repos) shift; repos_list "$@" ;;
     repo-traer) repo_fetch "$2" "$3" ;;
-    docker-reposo) shift; docker_idle_command "$@" ;;
     docker-bd) docker_db_mode "$2" "$3" "$4" ;;
+    docker-reposo) shift; docker_idle_command "$@" ;;
     componentes) components_check "$2" ;;
     piezas-danadas) gui_broken ;;
     componentes-actualizar) components_update "$2" ;;

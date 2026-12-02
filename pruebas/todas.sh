@@ -257,6 +257,7 @@ suite "Configuración, General y el registro de tareas" "$HERE/registro-tareas.s
 suite "otro parche concreto de PHP (1.57.5)" "$HERE/parches-mac.sh" "$M"
 suite "fuentes en src/ y construir.sh (1.57.5)" "$HERE/fuentes.sh"
 suite "BBDD y phpMyAdmin comunes, con su plataforma (1.61.0)" "$HERE/plataforma.sh"
+suite "órdenes en una tabla, para Linux y Mac (1.62.0)" "$HERE/ordenes.sh"
 suite "BBDD de XAMPP-X en Docker, en vivo (1.40.1)" "$HERE/bd-vivo-mac.sh" "$M"
 report
 echo "Total: $total pruebas, $bad fallos"

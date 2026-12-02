@@ -209,5 +209,5 @@ if grep -q "def nv_export_dialog" "$SRC"; then
 elif grep -q "private func exportDialog" "$SRC"; then
     check "ventana (Mac): al aceptar, NSSavePanel (descargas y su nombre de partida) y --zip" 'grep -qF "panel.title = \"Guardar el proyecto exportado «\\(name)»\"" "$SRC" && grep -qF "var args: [String] = [\"exportar-proyecto\", name, \"--zip\", path]" "$SRC" && grep -qF "if FileManager.default.fileExists(atPath: path) { args.append(\"--sobrescribir\") }" "$SRC"'
 fi
-check "exportar-proyecto no pide la contraseña de administrador" 'grep -qE "^        gui-\*\|.*\|exportar-proyecto\|.*\) ;;$" "$SRC"'
+check "exportar-proyecto no pide la contraseña de administrador" '! asks_password "$SRC" exportar-proyecto x'
 exit $fail

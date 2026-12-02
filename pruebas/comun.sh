@@ -25,6 +25,16 @@ extract() {
 }
 PLATFORM_FUNCS="version_label version_dir version_name version_dirs version_files active_files version_dir_trusted
     db_cache_key file_size file_owner file_group root_group vsort fd_watch download_verified apache_reload_if_active human_size"
+# asks_password <script> <orden> [argumentos]: en una tarea de la ventana (LVM_TAREA=1), ¿pide antes la
+# contraseña de administrador? Ejecuta el bloque de LVM_TAREA del script construido (el último) con
+# sudo_first cambiado por un aviso: lo que hace, no cómo está escrito
+asks_password() {
+    local src=$1 block
+    shift
+    block=$(awk '/^if \[ "\$\{LVM_TAREA:-\}" == 1 \]; then$/ {f=1; b=""} f {b = b $0 "\n"} f && /^fi$/ {f=0; last=b} END {printf "%s", last}' "$src")
+    [ -n "$block" ] || { echo "no esta el bloque de LVM_TAREA en $src"; return 2; }
+    ( sudo_first() { echo PIDE; }; LVM_TAREA=1; eval "$block" ) 2> /dev/null < /dev/null | grep -q PIDE
+}
 fail=0
 ok()  { echo "  ok    $1"; }
 bad() { echo "  FALLA $1"; fail=1; }

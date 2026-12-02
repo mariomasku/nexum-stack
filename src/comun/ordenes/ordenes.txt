@@ -1,0 +1,521 @@
+# Las órdenes del script (nexum <orden> …), en Linux y en el Mac. De aquí saca construir.sh, en cada
+# sistema, el case "$1" que las lanza y, para las tareas de la ventana (LVM_TAREA=1), el que pide antes la
+# contraseña de administrador: lo que cambia algo la pide antes de empezar, no a mitad (si se cancela, no
+# se ha hecho nada); lo que nunca la necesita, sin pedirla.
+#
+# Cada orden, una línea:  <nombres, separados por |>  <sistemas: ambos, linux o mac>  <contraseña>
+#   contraseña: no (nunca), si (antes de empezar), cuando <condición> (solo si se cumple) o
+#   salvo <condición> (salvo si se cumple)
+# y debajo, sangrado con 4 espacios, lo que hace (bash, en una o varias líneas). Las líneas con # son
+# comentarios de esta tabla. construir.sh falla si una orden llama a una función que no hay en su sistema.
+
+
+""                                    linux  si
+    # Abierto desde un acceso del menu de una version anterior (1.8 o antes abrian el panel en
+    # GNOME Terminal, y GNOME puede seguir lanzando esa orden de su cache aunque el acceso ya
+    # este al dia): si hay ventana, se abre la ventana y se cierra la terminal
+    if [ "$DRY" -eq 0 ] && [ "$(ps -o sid= -p $$ 2> /dev/null | tr -d ' ')" == "$$" ] \
+        && { [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; } && gui_available; then
+        update_launchers
+        setsid "$SELF" ventana < /dev/null > /dev/null 2>&1 &
+        exit 0
+    fi
+    panel
+
+""                                    mac    si
+    # Abierto desde una aplicacion de la 1.1.0 o anterior (abria el panel en Terminal): se pone
+    # al dia y, si ya tiene ventana, se abre la ventana en lugar del panel
+    [ "$LVM_ACCESO" == "1" ] && migrate_old_app
+    if [ "$LVM_ACCESO" == "1" ] && [ "$DRY" -eq 0 ] && [ -d "$APP_BUNDLE" ]; then
+        update_app
+        if [ -x "$APP_BUNDLE/Contents/MacOS/lvm-app" ]; then
+            open "$APP_BUNDLE"
+            exit 0
+        fi
+    fi
+    panel
+
+instalar|instalador|install|panel     ambos  si
+    shift
+    if [ $# -eq 0 ]; then
+        offer_command_install
+        panel_install
+        [ "$UI" == "whiptail" ] && clear
+    else
+        cli_install "$@"
+    fi
+
+use                                   linux  si
+    use_lampp "$2"
+
+use|usar                              mac    si
+    use_version "$2"
+
+list                                  linux  si
+    list_lampp
+
+list                                  mac    si
+    list_versions
+
+list-db                               ambos  si
+    list_databases
+
+status|estado                         ambos  si
+    echo -e "$(status_text)"
+
+disable                               linux  si
+    disable_lampp
+
+disable|desactivar                    mac    si
+    disable_version
+
+remove|desinstalar                    ambos  si
+    cli_remove "$2" "$3"
+
+# (--al-iniciar: la abre el acceso de inicio de la sesion; con el icono junto al reloj, se queda en el)
+ventana|gui|ventana-nueva             linux  si
+    [ "$2" == --al-iniciar ] && export LVM_AL_INICIAR=1; gui_open
+
+ventana|gui                           mac    si
+    open_window
+
+apartar                               mac    si
+    set_aside_official
+
+volver-oficial                        mac    si
+    restore_official "$2"
+
+importar-copias                       mac    si
+    import_backups "$2"
+
+arrancar|start                        ambos  si
+    control_lampp start
+
+parar|stop                            ambos  si
+    control_lampp stop
+
+reiniciar|restart                     ambos  si
+    control_lampp restart
+
+gui-datos                             ambos  no
+    gui_data
+
+gui-vuelta                            ambos  no
+    gui_round
+
+gui-bandeja                           linux  no
+    gui_tray
+
+gui-paquete                           ambos  no
+    gui_package
+
+actualizar-gestor                     mac    si
+    install_update "$2"
+
+migrar                                mac    si
+    gestor_migrate "$2"
+
+instalar-gestor                       mac    si
+    gestor_migrate --ventana
+
+# (desde la 1.39.5 no hace nada: las firmas las comprueba el gestor, sin gnupg)
+preparar-firma                        mac    si
+    echo "Ya no hace falta gnupg: las firmas las comprueba el propio gestor con el Python del sistema"
+
+gui-ramas                             ambos  no
+    gui_branches
+
+gui-fechas                            ambos  no
+    gui_php_dates
+
+gui-docker                            ambos  no
+    gui_docker
+
+docker-instalar                       ambos  si
+    docker_install
+
+docker-crear                          ambos  si
+    shift; docker_create "$@"
+
+docker-arrancar|docker-parar|docker-borrar  ambos  si
+    docker_action "${1#docker-}" "$2" "$3"
+
+docker-registros                      ambos  no
+    docker_action "${1#docker-}" "$2" "$3"
+
+docker-nuevo                          ambos  si
+    shift; docker_web_create "$@"
+
+docker-php-anadir                     ambos  si
+    docker_web_add "$2" "$3"
+
+docker-php-añadir                     ambos  si
+    docker_web_add "$2" "$3"
+
+docker-php-quitar                     ambos  si
+    docker_web_remove "$2" "$3"
+
+docker-php-elegir                     ambos  si
+    docker_web_switch "$2" "$3"
+
+docker-pasar                          ambos  si
+    docker_pass "$2" "$3"
+
+docker-parar-todo                     ambos  si
+    docker_stop_all
+
+# (confiar: en Linux, solo los almacenes de certificados de tus navegadores; en el Mac, el certificado va a tu llavero y el Mac pide la contraseña en su propio aviso)
+docker-web                            ambos  salvo [ "$2" == confiar ]
+    shift; docker_web_command "$@"
+
+tunel                                 ambos  si
+    tunnel_status
+
+tunel-instalar                        ambos  no
+    tunnel_install
+
+# (el tunel, los repositorios y la rama de un proyecto, solo con tu usuario; borrar una BBDD, solo con el MariaDB en marcha)
+tunel-abrir                           ambos  no
+    shift; tunnel_open "$@"
+
+tunel-cerrar                          ambos  no
+    tunnel_close
+
+node-arrancar                         ambos  no
+    shift; node_start "$@"
+
+node-parar                            ambos  no
+    node_stop "$2"
+
+node-registro                         ambos  no
+    node_log "$2"
+
+gui-node                              ambos  no
+    gui_node
+
+gui-nginx                             ambos  no
+    gui_nginx
+
+nginx-usar|nginx-arrancar|nginx-parar|nginx-reiniciar|nginx-anadir|nginx-quitar|nginx-puertos|nginx-registro|nginx-confiar  ambos  no
+    nginx_command "$@"
+
+nginx-instalar                        ambos  cuando nginx_deps_missing
+    nginx_command "$@"
+
+docker-php                            ambos  si
+    docker_set_php "$2" "$3"
+
+docker-usuario-pruebas                ambos  si
+    docker_test_admin "$2"
+
+docker-imagen                         ambos  si
+    docker_update_image "$2"
+
+# (WP-CLI en las imagenes de PHP de Docker: un ajuste de ~/.nexum y las imagenes, con Docker sin root o Docker Desktop)
+docker-wp-cli                         ambos  no
+    docker_wp_cli_command "$2" "$3"
+
+# (PostgreSQL y Nginx de Docker: Docker sin root y ficheros de ~/.nexum)
+docker-postgres                       ambos  no
+    shift; docker_pg_command "$@"
+
+# (la copia de las BBDD de Docker: Docker sin root (o Docker Desktop) y ~/nexum-backups)
+docker-copia                          ambos  no
+    docker_backup_all
+
+docker-recuperar                      ambos  si
+    shift; docker_recover "$@"
+
+docker-nginx                          ambos  no
+    shift; docker_nginx_command "$@"
+
+docker-clave                          mac    si
+    docker_db_password "$2"
+
+docker-contenedor                     ambos  si
+    docker_container_action "$2" "$3"
+
+docker-imagenes                       ambos  si
+    docker_image_action "$2" "$3"
+
+docker-volumen-borrar                 ambos  si
+    docker_volume_remove "$2"
+
+docker-migrar                         mac    si
+    docker_migrate_command "$2"
+
+gui-docker-estadisticas               ambos  no
+    gui_docker_stats
+
+gui-bbdd-tamanos                      ambos  no
+    gui_db_sizes
+
+gui-proyectos-tamanos                 ambos  no
+    gui_project_sizes "$2"
+
+gui-parches                           ambos  no
+    gui_patches "$2"
+
+gui-al-dia                            ambos  no
+    gui_up_to_date "$2"
+
+gui-crear-acceso                      linux  no
+    write_launcher
+
+gui-bd-comprobar                      ambos  no
+    gui_db_check
+
+# (importar-bd: solo si va a vaciar la cache de una tienda con ficheros de Apache)
+importar-bd                           ambos  cuando import_need_root "${@:4}"
+    import_database "$2" "$3" "${@:4}"
+
+crear-bd                              ambos  si
+    create_database "$2"
+
+borrar-bd                             ambos  no
+    drop_database "$2" "$3"
+
+marcar-bd                             ambos  no
+    db_mark_drop "$2" "$3" "$4"
+
+borrar-bd-marcadas                    ambos  no
+    drop_marked_databases "$2"
+
+exportar-bd|descargar-bd              ambos  no
+    export_database "$2" "$3" "$4"
+
+copiar-bd                             ambos  si
+    shift; copy_database "$@"
+
+pasar-version                         mac    si
+    move_to_version "$2" "$3"
+
+gui-bd-info                           ambos  no
+    gui_db_info "$2"
+
+gui-proyectos                         ambos  no
+    gui_projects
+
+vincular-bd                           ambos  si
+    link_database "$2" "$3" "$4"
+
+actualizar-proyecto                   ambos  si
+    shift; project_update "$@"
+
+gui-proyecto-git                      ambos  no
+    gui_project_git "$2"
+
+exportar-proyecto                     ambos  no
+    shift; project_export "$@"
+
+gui-exportar-proyecto                 ambos  no
+    gui_project_export "$2"
+
+cargar-proyecto                       ambos  si
+    load_project "$2" "$3" "$4"
+
+desmontar-proyecto                    ambos  si
+    unload_project
+
+borrar-proyecto                       ambos  si
+    shift; delete_project "$@"
+
+usuario-pruebas                       ambos  si
+    test_admin "$2" "$3"
+
+# (el administrador de pruebas: solo un ajuste de ~/.nexum)
+admin-pruebas                         ambos  no
+    shift; test_admin_config "$@"
+
+montar-proyecto                       ambos  si
+    mount_project "$2" "$3" "$4" "$5" "$6"
+
+rama-proyecto                         ambos  no
+    project_branch "$2" "$3" "$4"
+
+gui-ramas-proyecto                    ambos  no
+    gui_project_branches "$2"
+
+vaciar-cache                          ambos  si
+    if [ "$2" == "--bd" ]; then ps_clear_cache_db "$3"; else ps_clear_cache "$2"; fi
+
+wp-config                             ambos  si
+    wp_config "$2" "$3"
+
+gui-hosts                             ambos  no
+    gui_hosts
+
+gui-servicios                         ambos  no
+    gui_services
+
+servicio                              ambos  si
+    service_control "$2" "$3"
+
+asegurar                              ambos  si
+    secure_command "$2"
+
+construir-pila                        linux  no
+    # (solo lo lanza install_stack, con sudo -u nexum-build: las variables, en un fichero de root)
+    if [ "$(id -un)" != "$BUILD_USER" ] || [ ! -f "$2" ] || [ "$(stat -c %u "$2")" != 0 ]; then
+        echo "construir-pila solo lo usa install_stack"
+        exit 1
+    fi
+    # shellcheck disable=SC1090  # (el fichero lo pasa quien llama)
+    . "$2"
+    cd "$build" || exit 1
+    function stack_fail() { stack_child_fail; }
+    STEP_LOG="" STEP_DESC=""
+    stack_build_phase
+
+barrera-web|barrera-webs              linux  si
+    cross_site_command "$2" "$3"
+
+barrera-web                           mac    si
+    web_barrier_command "$2" "$3"
+
+correo                                ambos  si
+    mail_command "$2" "$3"
+
+reparar-bd-sistema                    ambos  si
+    repair_db_system "$2"
+
+arreglar-certificados                 ambos  si
+    fix_certs
+
+confiar-certificados                  ambos  si
+    browser_trust "$2"
+
+actualizar-phpmyadmin                 ambos  si
+    update_pma "$2"
+
+cerrar-procesos                       ambos  si
+    close_processes "$2"
+
+procesos                              linux  no
+    lampp_processes | awk -F'|' '{ printf "%-8s %-8s %-12s %-10s %s\n", $2, $3, $4, ($5 == "?" ? "anterior" : $5), $7 ($6 == 1 ? "  <- sobra" : "") }'
+
+procesos                              mac    no
+    lampp_processes --sudo | awk -F'|' '{ printf "%-8s %-8s %-12s %-12s %s\n", $2, $3, $4, ($5 == "?" ? "anterior" : $5), $7 ($6 == 1 ? "  <- sobra" : "") }'
+
+hosts-falsear                         ambos  si
+    hosts_fake_one "$2" "$3"
+
+media-produccion                      ambos  si
+    media_proxy "$2" "$3"
+
+media-proyecto                        ambos  si
+    media_project "$2" "$3" "$4"
+
+gui-wp-produccion                     ambos  no
+    gui_wp_prod "$2"
+
+ps-imagenes                           ambos  si
+    ps_images "$2" "$3"
+
+hosts-enlace                          ambos  si
+    hosts_fix_link
+
+nuevo-dominio                         ambos  si
+    new_custom_domain "$2" "$3" "$4"
+
+vhosts|editar-vhosts                  ambos  si
+    edit_vhosts "$2"
+
+hosts|editar-hosts                    ambos  si
+    edit_hosts "$2" "$3"
+
+add                                   linux  si
+    register_lampp "$2"
+
+add-php                               linux  si
+    UI=text; install_plan "php:$2"
+
+rehacer|actualizar                    ambos  si
+    cli_rebuild "$2" "$3"
+
+github                                ambos  si
+    shift; github_command "$@"
+
+github-conectar                       ambos  si
+    github_connect "$2"
+
+github-desconectar                    ambos  si
+    github_disconnect
+
+github-llavero-instalar               linux  si
+    github_keyring_install
+
+repos                                 ambos  si
+    shift; repos_list "$@"
+
+repo-traer                            ambos  no
+    repo_fetch "$2" "$3"
+
+docker-bd                             ambos  si
+    docker_db_mode "$2" "$3" "$4"
+
+docker-reposo                         ambos  si
+    shift; docker_idle_command "$@"
+
+componentes                           ambos  si
+    components_check "$2"
+
+piezas-danadas                        ambos  si
+    gui_broken
+
+componentes-actualizar                ambos  si
+    components_update "$2"
+
+actualizar-a                          linux  si
+    upgrade_to "$2" "$3" "$4"
+
+descargas                             ambos  si
+    downloads_command "$2"
+
+add-xampp                             linux  si
+    ( install_xampp "$2" )
+
+version|--version|-v                  ambos  no
+    echo "$APP_NAME $APP_VERSION"
+
+acerca|about                          ambos  no
+    echo -e "$(about_text)"
+
+novedades                             ambos  no
+    changes_text
+
+# (copias: solo vaciar, y solo si hay copias de root que tu usuario no puede borrar)
+copias                                ambos  cuando [ "$2" == vaciar ] && copies_need_root
+    copies_command "$2"
+
+copias-ficheros                       ambos  no
+    copies_files_command "$2"
+
+limpieza                              ambos  no
+    clean_list
+
+gui-limpieza                          ambos  no
+    clean_measure "${CLEAN_KEYS[@]}" | cut -d'|' -f1-4
+
+# (limpiar y limpiar-proyecto: solo si algo de lo que se va a limpiar es de root)
+limpiar                               ambos  cuando clean_need_root "${@:2}"
+    shift; clean_command "$@"
+
+gui-limpiar-proyecto                  ambos  no
+    gui_clean_project "$2"
+
+limpiar-proyecto                      ambos  cuando clean_project_need_root "${@:2}"
+    shift; clean_project_command "$@"
+
+manual                                ambos  no
+    shift; manual_command "$@"
+
+# (vhosts-sin-carpeta: solo quitar los cambia)
+vhosts-sin-carpeta                    ambos  cuando [ "$2" == quitar ]
+    vhosts_orphans "$2"
+
+-h|--help|--ayuda                     ambos  si
+    sed -n '3,/^$/p' "$SELF" | sed 's/^# \{0,1\}//'
+
+*                                     ambos  si
+    echo "Accion desconocida: $1 (usa --ayuda)"; exit 1
