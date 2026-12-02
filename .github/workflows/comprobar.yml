@@ -130,8 +130,9 @@ jobs:
           # (la ventana, entera: cada fichero suyo usa lo de los demás. Cada aviso dice en qué fichero de
           # src/linux/ventana/ está)
           ./construir.sh --ventana ventana.py
-          ruff check --output-format concise ventana.py src/linux/tunel.py src/mac/tunel.py > ruff-crudo.txt
-          rc=$?
+          # (con «|| rc=$?»: con bash -e, un aviso cortaba el paso antes de enseñarlo)
+          rc=0
+          ruff check --output-format concise ventana.py src/linux/tunel.py src/mac/tunel.py > ruff-crudo.txt || rc=$?
           python3 -I - ruff-crudo.txt src/linux/ventana > ruff.txt << 'PY'
           import os, re, sys
           folder = sys.argv[2]

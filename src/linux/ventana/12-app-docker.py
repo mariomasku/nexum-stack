@@ -7,7 +7,7 @@ class AppDocker:
              "php": [], "maria": [], "projects": [], "containers": []}
         for f in parse_lines(out):
             # (cada campo por su nombre: src/comun/ordenes/registros.txt)
-            g = lambda name: rec(f, "gui-docker", name)  # noqa: E731
+            g = lambda name, f=f: rec(f, "gui-docker", name)  # noqa: E731
             if f[0] == "S" and len(f) >= 5:
                 d.update(installed=g("installed") == "1", ready=g("ready") == "1", version=g("version"),
                          lampp=g("lampp") == "1", rootful=g("system") == "1")

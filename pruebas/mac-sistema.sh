@@ -20,15 +20,22 @@ check "versiones: XAMPP-X y su xamppfiles" 'BASE_DIR=/Library/Nexum; [ "$(versio
 exec 3< "$W/f"
 head -c 1000 <&3 > /dev/null
 w=$(fd_watch $$ 3)
-off=$(lsof -a -p "${w#lsof|}" -d 3 -o -Fo 2> /dev/null | sed -n "s/^o0t//p; s/^o0x//p" | head -1)
+# (como fdOffset de la ventana: /usr/sbin/lsof -a -p <pid> -d 3 -o -Fo, la línea que empieza por o)
+raw=$(/usr/sbin/lsof -a -p "$$" -d 3 -o -Fo 2>&1)
+off=$(sed -n "s/^o//p" <<< "$raw" | head -1)
 exec 3<&-
 check "fd_watch: lsof|<pid>:3, y lsof ve por dónde va ($w, $off)" '[[ "$w" == "lsof|$$:3" ]] && [ -n "$off" ]'
+[ -n "$off" ] || echo "$raw" | head -8
 
 # El script del Mac, de verdad
-out=$(bash "$M" version < /dev/null 2>&1)
-check "el script arranca y dice su versión" '[ "$out" = "Nexum Dev Stack $(grep -m1 -oE "^[0-9]+\.[0-9]+\.[0-9]+" "$ROOT/src/comun/version/novedades.txt")" ]' || echo "$out" | tail -3
-out=$(bash "$M" novedades < /dev/null 2>&1)
-check "novedades: en Markdown, empezando por la versión de ahora" 'grep -m1 -q "^## [0-9]" <<< "$out"' || echo "$out" | head -3
+# (con este bash, el 5 de Homebrew, como el programa: el /bin/bash 3.2 del Mac no lo lee)
+out=$("$BASH" "$M" version < /dev/null 2>&1)
+want="Nexum Dev Stack $(grep -m1 -oE "^[0-9]+\.[0-9]+\.[0-9]+" "$ROOT/src/comun/version/novedades.txt")"
+check "el script arranca y dice su versión" '[ "$out" = "$want" ]'
+[ "$out" = "$want" ] || echo "$out" | tail -8
+out=$("$BASH" "$M" novedades < /dev/null 2>&1)
+check "novedades: en Markdown, empezando por la versión de ahora" 'grep -m1 -q "^## [0-9]" <<< "$out"'
+grep -m1 -q "^## [0-9]" <<< "$out" || echo "$out" | head -8
 
 # gui-ramas con php.net simulado: los campos en el sitio del esquema (como en Linux)
 n=$(grep -E "^gui-ramas +B " "$ROOT/src/comun/ordenes/registros.txt" | wc -w)
@@ -39,6 +46,6 @@ out=$(
     stack_branches() { echo "x 11.4.9 y 5.40.2"; }; php_installed_in() { return 1; }; BASE_DIR=$W
     gui_branches
 )
-check "gui-ramas: $((n - 2)) campos, con el estado de php.net en su sitio" '[ "$(awk -F"|" "{print NF - 1}" <<< "$out")" = $((n - 2)) ] && [ "$(cut -d"|" -f9 <<< "$out")" = security ]' || echo "$out"
+check "gui-ramas: $((n - 2)) campos, con el estado de php.net en su sitio" '[ "$(awk -F"|" "{print NF - 1}" <<< "$out")" = $((n - 2)) ] && [ "$(cut -d"|" -f9 <<< "$out")" = security ]'
 
 exit $fail
