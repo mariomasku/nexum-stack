@@ -137,12 +137,67 @@ def read(path):
 
 
 def read_folder(path):
-    """Los NN-* de una carpeta, en orden, con dos líneas en blanco entre uno y otro (sin el último salto)."""
+    """Los NN-* de una carpeta, en orden, con dos líneas en blanco entre uno y otro (sin el último salto). Una
+    línea «# @registros» (Python) o «// @registros» (Swift) se cambia por los campos de registros.txt."""
     names = sorted(os.listdir(path))
     pieces = [n for n in names if re.fullmatch(r"[0-9][0-9]-[A-Za-z0-9_.-]+", n)]
     if not pieces or len(pieces) != len(names):
         sys.exit("construir: en %s solo van ficheros NN-*: %s" % (path, ", ".join(sorted(set(names) - set(pieces))) or "no hay"))
-    return "\n\n\n".join(read(os.path.join(path, n))[:-1] for n in pieces)
+    text = "\n\n\n".join(read(os.path.join(path, n))[:-1] for n in pieces)
+    lines = text.split("\n")
+    for marker, gen in (("# @registros", records_python), ("// @registros", records_swift)):
+        if lines.count(marker) > 1:
+            sys.exit("construir: en %s, «%s» más de una vez" % (path, marker))
+        if marker in lines:
+            lines[lines.index(marker)] = gen()
+    return "\n".join(lines)
+
+
+RECORDS_FILE = "src/comun/ordenes/registros.txt"
+
+
+def records():
+    """{orden: {letra: [campos]}} de src/comun/ordenes/registros.txt"""
+    out = {}
+    for n, line in enumerate(read(os.path.join(root, RECORDS_FILE))[:-1].split("\n"), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 3 or not re.fullmatch(r"[a-z][a-z0-9-]*", parts[0]) or not re.fullmatch(r"[A-Z]", parts[1]) \
+                or not all(re.fullmatch(r"[a-z][a-z0-9_]*", f) for f in parts[2:]) or len(set(parts[2:])) != len(parts) - 2:
+            sys.exit("construir: %s:%d: no se entiende: %s" % (RECORDS_FILE, n, line))
+        if parts[1] in out.setdefault(parts[0], {}):
+            sys.exit("construir: %s:%d: %s %s dos veces" % (RECORDS_FILE, n, parts[0], parts[1]))
+        out[parts[0]][parts[1]] = parts[2:]
+    return out
+
+
+def records_python():
+    out = ["# Los campos de las líneas del script, por su nombre (de src/comun/ordenes/registros.txt, con",
+           "# construir.sh: se cambian allí). rec(f, orden, nombre): ese campo de la línea f, «» si no viene", "REC = {"]
+    for cmd, letters in records().items():
+        out.append("    %r: {" % cmd)
+        for letter, fields in letters.items():
+            out.append("        %r: {%s}," % (letter, ", ".join("%r: %d" % (f, i) for i, f in enumerate(fields, 1))))
+        out.append("    },")
+    out += ["}", "", "", "def rec(f, orden, name):",
+            '    """El campo <name> de la línea f (ya partida por |) de <orden>; «» si la línea no lo trae"""',
+            "    i = REC[orden][f[0]][name]", '    return f[i] if i < len(f) else ""']
+    return "\n".join(out)
+
+
+def records_swift():
+    camel = lambda s, up: "".join(w.capitalize() if (k or up) else w for k, w in enumerate(re.split(r"[-_]", s)))
+    out = ["/// Los campos de las líneas del script, por su nombre (de src/comun/ordenes/registros.txt, con",
+           "/// construir.sh: se cambian allí): field(f, Rec.GuiDocker.P.slug)", "enum Rec {"]
+    for cmd, letters in records().items():
+        out.append("    enum %s {" % camel(cmd, True))
+        for letter, fields in letters.items():
+            out.append("        enum %s { static let %s }" % (letter, ", ".join("%s = %d" % (camel(f, False), i)
+                                                                         for i, f in enumerate(fields, 1))))
+        out.append("    }")
+    out.append("}")
+    return "\n".join(out)
 
 
 def manual(so):

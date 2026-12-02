@@ -210,7 +210,7 @@ class NvDatosAvisos:
     def nv_branch(self, php):
         """Linea B (de gui-ramas) de la rama de una version de PHP, o None si no se ha consultado."""
         branch = ".".join(php.split(".")[:2])
-        return next((f for f in (self.branches or []) if f[0] == "B" and len(f) > 2 and f[1] == branch), None)
+        return next((f for f in (self.branches or []) if f[0] == "B" and len(f) > 2 and rec(f, "gui-ramas", "branch") == branch), None)
 
     def on_branches(self, rc, out):
         res = super().on_branches(rc, out)
@@ -426,7 +426,7 @@ class NvDatosAvisos:
         de su rama si es mas nuevo o, si es un XAMPP o le falta el arreglo de PHP2Shell, aunque sea
         el mismo (7.4.33 de XAMPP -> pila propia 7.4.33 con el parche de seguridad). None si no hay."""
         f = self.nv_branch(inst["php"])
-        latest = f[2] if f is not None and len(f) > 2 else ""
+        latest = rec(f, "gui-ramas", "latest") if f is not None else ""
         if not re.fullmatch(r"\d+\.\d+\.\d+", latest):
             return None
         st = self.data.get("php2shell", {}).get(inst["folder"], ("",))[0]

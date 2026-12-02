@@ -227,6 +227,8 @@ func parseLines(_ out: String) -> [[String]] {
 
 func field(_ f: [String], _ i: Int) -> String { return i < f.count ? f[i] : "" }
 
+// @registros
+
 /// Lo que queda libre y el total del disco donde está la ruta (lo libre como lo cuenta el Finder,
 /// con lo que macOS puede liberar)
 func diskSpace(_ path: String) -> (free: Int64, total: Int64)? {

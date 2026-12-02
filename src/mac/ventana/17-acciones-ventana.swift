@@ -217,34 +217,44 @@ extension AppModel {
     func onDocker(_ out: String) {
         var k = DockerData()
         for f in parseLines(out) {
+            // (cada campo por su nombre: src/comun/ordenes/registros.txt)
+            typealias D = Rec.GuiDocker
             switch f[0] {
             case "S" where f.count >= 5:
-                k.installed = f[1] == "1"
-                k.ready = f[2] == "1"
-                k.version = f[3]
-                k.xampp = f[4] == "1"
-                k.app = field(f, 5) == "1"
+                k.installed = field(f, D.S.installed) == "1"
+                k.ready = field(f, D.S.ready) == "1"
+                k.version = field(f, D.S.version)
+                k.xampp = field(f, D.S.lampp) == "1"
+                k.app = field(f, D.S.system) == "1"
             case "V" where f.count >= 3:
-                k.php = f[1].split(separator: " ").map(String.init)
-                k.maria = f[2].split(separator: " ").map(String.init)
+                k.php = field(f, D.V.php).split(separator: " ").map(String.init)
+                k.maria = field(f, D.V.maria).split(separator: " ").map(String.init)
             case "P" where f.count >= 9:
                 // (los del Apache de Docker: web en vez de los puertos, y su tipo y sus versiones al final)
-                let isWeb = f[8] == "web"
-                k.projects.append(DockerProject(slug: f[1], folder: f[2], php: f[3], maria: f[4], domain: f[5],
-                                                state: f[6], db: f[7], pma: isWeb ? "" : f[8], web: field(f, 9),
-                                                old: field(f, 10) == "1", isWeb: isWeb, kind: field(f, 11),
-                                                versions: isWeb ? field(f, 12).split(separator: " ").map(String.init) : [],
-                                                lampp: isWeb ? field(f, 13) : ""))
+                let isWeb = field(f, D.P.pma) == "web"
+                k.projects.append(DockerProject(slug: field(f, D.P.slug), folder: field(f, D.P.folder),
+                                                php: field(f, D.P.php), maria: field(f, D.P.maria),
+                                                domain: field(f, D.P.domain), state: field(f, D.P.state),
+                                                db: field(f, D.P.db), pma: isWeb ? "" : field(f, D.P.pma),
+                                                web: field(f, D.P.web), old: field(f, D.P.old) == "1", isWeb: isWeb,
+                                                kind: field(f, D.P.kind),
+                                                versions: isWeb ? field(f, D.P.versions).split(separator: " ").map(String.init) : [],
+                                                lampp: isWeb ? field(f, D.P.lampp) : ""))
             case "W" where f.count >= 6:
-                k.web = DockerWeb(ip: f[1], http: f[2], https: f[3], state: f[4], ok: f[5] == "1",
-                                  tld: field(f, 6) == "docker.test" ? "docker.test" : "docker.local", dns: field(f, 7) == "1")
+                k.web = DockerWeb(ip: field(f, D.W.ip), http: field(f, D.W.http), https: field(f, D.W.https),
+                                  state: field(f, D.W.state), ok: field(f, D.W.portsOk) == "1",
+                                  tld: field(f, D.W.tld) == "docker.test" ? "docker.test" : "docker.local",
+                                  dns: field(f, D.W.dns) == "1")
             case "C" where f.count >= 7:
-                k.containers.append(DockerContainer(name: f[1], image: f[2], state: f[3], status: f[4],
-                                                    ports: f[5], project: f[6],
-                                                    cid: String(field(f, 7).prefix(12))))
+                k.containers.append(DockerContainer(name: field(f, D.C.name), image: field(f, D.C.image),
+                                                    state: field(f, D.C.state), status: field(f, D.C.status),
+                                                    ports: field(f, D.C.ports), project: field(f, D.C.project),
+                                                    cid: String(field(f, D.C.id).prefix(12))))
             case "I" where f.count >= 6:
                 // (imagen|etiqueta|ID|tamaño|creada)
-                k.images.append(DockerImage(repo: f[1], tag: f[2], cid: String(f[3].prefix(12)), size: f[4], created: f[5]))
+                k.images.append(DockerImage(repo: field(f, D.I.repo), tag: field(f, D.I.tag),
+                                            cid: String(field(f, D.I.id).prefix(12)), size: field(f, D.I.size),
+                                            created: field(f, D.I.created)))
             case "I" where f.count >= 4:
                 // (el de antes: imagen:etiqueta|tamaño|creada; la etiqueta, tras los últimos dos puntos
                 // que no sean los del puerto de un registro)
@@ -255,9 +265,9 @@ extension AppModel {
                 }
                 k.images.append(DockerImage(repo: repo, tag: tag, cid: "", size: f[2], created: f[3]))
             case "O" where f.count >= 3:
-                k.volumes.append(DockerVolume(name: f[1], driver: f[2]))
+                k.volumes.append(DockerVolume(name: field(f, D.O.name), driver: field(f, D.O.driver)))
             case "Z" where f.count >= 3:
-                k.lost.append(DockerLost(name: f[1], copy: f[2]))
+                k.lost.append(DockerLost(name: field(f, D.Z.name), copy: field(f, D.Z.copy)))
             default:
                 break
             }

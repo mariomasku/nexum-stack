@@ -1,0 +1,29 @@
+# Los campos de las líneas que el script da a las ventanas («letra|campo|campo|…»), con su nombre. De aquí
+# saca construir.sh lo que usan las dos ventanas para leerlos por su nombre y no por su número: REC y
+# rec(f, orden, nombre) en Python, Rec.<Orden>.<Letra>.<nombre> en Swift (con field(f, …)). Lo mismo en
+# Linux y en el Mac: un campo que un sistema no tiene, vacío, pero en su sitio.
+#
+# Cada línea: <orden> <letra> <campos, en orden: el 1 es el que va detrás de la letra>
+# «progreso» no es una orden: es el fichero de avance (LVM_PROGRESO) que escriben las tareas
+
+# gui-docker: cómo está Docker, sus versiones, los proyectos, la web, contenedores, imágenes, volúmenes y
+# los proyectos perdidos. S system: en Linux, el Docker de root en marcha; en el Mac, Docker Desktop abierto.
+# P: los del Apache de Docker llevan «web» en pma y en web, y su tipo, sus versiones y la BBDD de LAMPP
+gui-docker  S  installed ready version lampp system
+gui-docker  V  php maria
+gui-docker  P  slug folder php maria domain state db pma web old kind versions lampp
+gui-docker  W  ip http https state ports_ok tld dns
+gui-docker  C  name image state status ports project id
+gui-docker  I  repo tag id size created
+gui-docker  O  name driver
+gui-docker  Z  name copy
+
+# gui-ramas: cada rama de PHP. folder solo en Linux (en el Mac, vacío). date «-» si php.net no la da
+gui-ramas  B  branch latest supported mariadb perl state folder php_state active_end security_end date security
+
+# El fichero de avance: I empieza una tarea (k de n), C sus partes (separadas por ;), S el paso en marcha
+# (del from al to por ciento; el modo dice cómo se mide lo hecho de total) y R el resultado de lo hecho
+progreso  I  k n name started
+progreso  C  parts
+progreso  S  step from to what mode file total started
+progreso  R  what rc

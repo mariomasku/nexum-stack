@@ -2419,7 +2419,7 @@ PROGRESS=""
 SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.62.0"
+APP_VERSION="1.63.0"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -23064,6 +23064,30 @@ func parseLines(_ out: String) -> [[String]] {
 
 func field(_ f: [String], _ i: Int) -> String { return i < f.count ? f[i] : "" }
 
+/// Los campos de las líneas del script, por su nombre (de src/comun/ordenes/registros.txt, con
+/// construir.sh: se cambian allí): field(f, Rec.GuiDocker.P.slug)
+enum Rec {
+    enum GuiDocker {
+        enum S { static let installed = 1, ready = 2, version = 3, lampp = 4, system = 5 }
+        enum V { static let php = 1, maria = 2 }
+        enum P { static let slug = 1, folder = 2, php = 3, maria = 4, domain = 5, state = 6, db = 7, pma = 8, web = 9, old = 10, kind = 11, versions = 12, lampp = 13 }
+        enum W { static let ip = 1, http = 2, https = 3, state = 4, portsOk = 5, tld = 6, dns = 7 }
+        enum C { static let name = 1, image = 2, state = 3, status = 4, ports = 5, project = 6, id = 7 }
+        enum I { static let repo = 1, tag = 2, id = 3, size = 4, created = 5 }
+        enum O { static let name = 1, driver = 2 }
+        enum Z { static let name = 1, copy = 2 }
+    }
+    enum GuiRamas {
+        enum B { static let branch = 1, latest = 2, supported = 3, mariadb = 4, perl = 5, state = 6, folder = 7, phpState = 8, activeEnd = 9, securityEnd = 10, date = 11, security = 12 }
+    }
+    enum Progreso {
+        enum I { static let k = 1, n = 2, name = 3, started = 4 }
+        enum C { static let parts = 1 }
+        enum S { static let step = 1, from = 2, to = 3, what = 4, mode = 5, file = 6, total = 7, started = 8 }
+        enum R { static let what = 1, rc = 2 }
+    }
+}
+
 /// Lo que queda libre y el total del disco donde está la ruta (lo libre como lo cuenta el Finder,
 /// con lo que macOS puede liberar)
 func diskSpace(_ path: String) -> (free: Int64, total: Int64)? {
@@ -24530,24 +24554,26 @@ func readProgress(_ path: String) -> InstallProgress? {
     let lines = text.components(separatedBy: "\n")
     guard let start = lines.lastIndex(where: { $0.hasPrefix("I|") }) else { return nil }
     var p = InstallProgress()
+    // (cada campo por su nombre: src/comun/ordenes/registros.txt)
+    typealias R = Rec.Progreso
     let f = lines[start].components(separatedBy: "|")
-    p.k = Int(field(f, 1)) ?? 1
-    p.n = Int(field(f, 2)) ?? 1
-    p.name = field(f, 3)
-    p.started = Int(field(f, 4)) ?? 0
+    p.k = Int(field(f, R.I.k)) ?? 1
+    p.n = Int(field(f, R.I.n)) ?? 1
+    p.name = field(f, R.I.name)
+    p.started = Int(field(f, R.I.started)) ?? 0
     let section = Array(lines[start...])
     if let c = section.last(where: { $0.hasPrefix("C|") }) {
         p.parts = String(c.dropFirst(2)).components(separatedBy: ";")
     }
     if let s = section.last(where: { $0.hasPrefix("S|") }) {
         let g = s.components(separatedBy: "|")
-        p.cur = Int(field(g, 1)) ?? 0
-        let from = Int(field(g, 2)) ?? 0, to = Int(field(g, 3)) ?? 0
-        p.what = field(g, 4)
-        p.mode = field(g, 5)
-        let file = field(g, 6)
-        p.total = Int64(field(g, 7)) ?? 0
-        let t0 = Int(field(g, 8)) ?? 0
+        p.cur = Int(field(g, R.S.step)) ?? 0
+        let from = Int(field(g, R.S.from)) ?? 0, to = Int(field(g, R.S.to)) ?? 0
+        p.what = field(g, R.S.what)
+        p.mode = field(g, R.S.mode)
+        let file = field(g, R.S.file)
+        p.total = Int64(field(g, R.S.total)) ?? 0
+        let t0 = Int(field(g, R.S.started)) ?? 0
         var done: Int64 = 0
         switch p.mode {
         case "lines":
@@ -24587,7 +24613,7 @@ func readProgress(_ path: String) -> InstallProgress? {
     p.results = lines.filter { $0.hasPrefix("R|") }
         .map { $0.components(separatedBy: "|") }
         .filter { $0.count > 2 }
-        .map { ($0[1], $0[2]) }
+        .map { (field($0, R.R.what), field($0, R.R.rc)) }
     if section.contains(where: { $0.hasPrefix("R|") }) {
         p.pct = 100
         p.cur = 999
@@ -26567,12 +26593,15 @@ extension AppModel {
         }
         // De la rama mas nueva a la mas antigua. Si php.net no dio el estado de la rama, se deduce de
         // la lista de ramas con soporte
+        // (cada campo por su nombre: src/comun/ordenes/registros.txt)
+        typealias R = Rec.GuiRamas.B
         let list = rows.filter { $0[0] == "B" && $0.count >= 7 }.map { f -> Branch in
-            let st = field(f, 7)
-            return Branch(branch: f[1], latest: f[2], supported: f[3] == "1", mariadb: f[4], perl: f[5], state: f[6],
-                          phpState: st.isEmpty ? (f[3] == "1" ? "stable" : "eol") : st,
-                          activeEnd: field(f, 8), securityEnd: field(f, 9),
-                          date: field(f, 10) == "-" ? "" : field(f, 10), security: field(f, 11) == "1")
+            let st = field(f, R.phpState), supported = field(f, R.supported) == "1", date = field(f, R.date)
+            return Branch(branch: field(f, R.branch), latest: field(f, R.latest), supported: supported,
+                          mariadb: field(f, R.mariadb), perl: field(f, R.perl), state: field(f, R.state),
+                          phpState: st.isEmpty ? (supported ? "stable" : "eol") : st,
+                          activeEnd: field(f, R.activeEnd), securityEnd: field(f, R.securityEnd),
+                          date: date == "-" ? "" : date, security: field(f, R.security) == "1")
         }.sorted { a, b in
             a.branch.compare(b.branch, options: .numeric) == .orderedDescending
         }
@@ -31765,34 +31794,44 @@ extension AppModel {
     func onDocker(_ out: String) {
         var k = DockerData()
         for f in parseLines(out) {
+            // (cada campo por su nombre: src/comun/ordenes/registros.txt)
+            typealias D = Rec.GuiDocker
             switch f[0] {
             case "S" where f.count >= 5:
-                k.installed = f[1] == "1"
-                k.ready = f[2] == "1"
-                k.version = f[3]
-                k.xampp = f[4] == "1"
-                k.app = field(f, 5) == "1"
+                k.installed = field(f, D.S.installed) == "1"
+                k.ready = field(f, D.S.ready) == "1"
+                k.version = field(f, D.S.version)
+                k.xampp = field(f, D.S.lampp) == "1"
+                k.app = field(f, D.S.system) == "1"
             case "V" where f.count >= 3:
-                k.php = f[1].split(separator: " ").map(String.init)
-                k.maria = f[2].split(separator: " ").map(String.init)
+                k.php = field(f, D.V.php).split(separator: " ").map(String.init)
+                k.maria = field(f, D.V.maria).split(separator: " ").map(String.init)
             case "P" where f.count >= 9:
                 // (los del Apache de Docker: web en vez de los puertos, y su tipo y sus versiones al final)
-                let isWeb = f[8] == "web"
-                k.projects.append(DockerProject(slug: f[1], folder: f[2], php: f[3], maria: f[4], domain: f[5],
-                                                state: f[6], db: f[7], pma: isWeb ? "" : f[8], web: field(f, 9),
-                                                old: field(f, 10) == "1", isWeb: isWeb, kind: field(f, 11),
-                                                versions: isWeb ? field(f, 12).split(separator: " ").map(String.init) : [],
-                                                lampp: isWeb ? field(f, 13) : ""))
+                let isWeb = field(f, D.P.pma) == "web"
+                k.projects.append(DockerProject(slug: field(f, D.P.slug), folder: field(f, D.P.folder),
+                                                php: field(f, D.P.php), maria: field(f, D.P.maria),
+                                                domain: field(f, D.P.domain), state: field(f, D.P.state),
+                                                db: field(f, D.P.db), pma: isWeb ? "" : field(f, D.P.pma),
+                                                web: field(f, D.P.web), old: field(f, D.P.old) == "1", isWeb: isWeb,
+                                                kind: field(f, D.P.kind),
+                                                versions: isWeb ? field(f, D.P.versions).split(separator: " ").map(String.init) : [],
+                                                lampp: isWeb ? field(f, D.P.lampp) : ""))
             case "W" where f.count >= 6:
-                k.web = DockerWeb(ip: f[1], http: f[2], https: f[3], state: f[4], ok: f[5] == "1",
-                                  tld: field(f, 6) == "docker.test" ? "docker.test" : "docker.local", dns: field(f, 7) == "1")
+                k.web = DockerWeb(ip: field(f, D.W.ip), http: field(f, D.W.http), https: field(f, D.W.https),
+                                  state: field(f, D.W.state), ok: field(f, D.W.portsOk) == "1",
+                                  tld: field(f, D.W.tld) == "docker.test" ? "docker.test" : "docker.local",
+                                  dns: field(f, D.W.dns) == "1")
             case "C" where f.count >= 7:
-                k.containers.append(DockerContainer(name: f[1], image: f[2], state: f[3], status: f[4],
-                                                    ports: f[5], project: f[6],
-                                                    cid: String(field(f, 7).prefix(12))))
+                k.containers.append(DockerContainer(name: field(f, D.C.name), image: field(f, D.C.image),
+                                                    state: field(f, D.C.state), status: field(f, D.C.status),
+                                                    ports: field(f, D.C.ports), project: field(f, D.C.project),
+                                                    cid: String(field(f, D.C.id).prefix(12))))
             case "I" where f.count >= 6:
                 // (imagen|etiqueta|ID|tamaño|creada)
-                k.images.append(DockerImage(repo: f[1], tag: f[2], cid: String(f[3].prefix(12)), size: f[4], created: f[5]))
+                k.images.append(DockerImage(repo: field(f, D.I.repo), tag: field(f, D.I.tag),
+                                            cid: String(field(f, D.I.id).prefix(12)), size: field(f, D.I.size),
+                                            created: field(f, D.I.created)))
             case "I" where f.count >= 4:
                 // (el de antes: imagen:etiqueta|tamaño|creada; la etiqueta, tras los últimos dos puntos
                 // que no sean los del puerto de un registro)
@@ -31803,9 +31842,9 @@ extension AppModel {
                 }
                 k.images.append(DockerImage(repo: repo, tag: tag, cid: "", size: f[2], created: f[3]))
             case "O" where f.count >= 3:
-                k.volumes.append(DockerVolume(name: f[1], driver: f[2]))
+                k.volumes.append(DockerVolume(name: field(f, D.O.name), driver: field(f, D.O.driver)))
             case "Z" where f.count >= 3:
-                k.lost.append(DockerLost(name: f[1], copy: f[2]))
+                k.lost.append(DockerLost(name: field(f, D.Z.name), copy: field(f, D.Z.copy)))
             default:
                 break
             }
@@ -42368,7 +42407,7 @@ function gui_data() {
 }
 
 # Ramas de PHP para instalar, de la mas nueva a la mas antigua:
-#   B|rama|ultimo parche|con soporte (1/0)|MariaDB|Perl|estado|estado en php.net|fin del soporte
+#   B|rama|ultimo parche|con soporte (1/0)|MariaDB|Perl|estado|carpeta (vacia: es la de Linux)|estado en php.net|fin del soporte
 #     activo|fin de los parches de seguridad (de php_branch_states; vacios si no se pudo consultar)|
 #     fecha del ultimo parche (AAAA-MM-DD)|seguridad (1 si php.net lo marca como parche de seguridad)
 #   estado: nueva (se instala en XAMPP-<ultimo parche>) o instalada (alguna version ya lo tiene)
@@ -42393,7 +42432,7 @@ function gui_branches() {
         # (siempre tres campos, aunque no se haya podido consultar: van despues la fecha y la marca)
         [ -z "$st" ] && st="||"
         [ "$sec" == "seguridad" ] && sec=1 || sec=0
-        echo "B|$branch|$latest|$sup|${b[1]}|${b[3]}|$state|$st|${date:--}|$sec"
+        echo "B|$branch|$latest|$sup|${b[1]}|${b[3]}|$state||$st|${date:--}|$sec"
     done <<< "$releases"
 }
 
@@ -46825,6 +46864,13 @@ QUE HACE
   contraseñas) va a Mailpit y no llega a nadie.
 
 VERSIONES
+
+1.63.0 (2 dic 2026)
+- Por dentro: las dos ventanas leen lo que les da el programa (los
+  proyectos de Docker, las ramas de PHP y el avance de las tareas) por
+  el nombre de cada dato, de una sola lista para Linux y el Mac, y no
+  por su posición. Las ramas de PHP del Mac llevan ahora sus datos en
+  el mismo sitio que en Linux. Lo que haces no cambia.
 
 1.62.0 (2 dic 2026)
 - Por dentro: las órdenes del programa (nexum <orden>) están en una sola

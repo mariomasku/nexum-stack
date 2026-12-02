@@ -89,7 +89,7 @@ function gui_data() {
 }
 
 # Ramas de PHP para instalar, de la mas nueva a la mas antigua:
-#   B|rama|ultimo parche|con soporte (1/0)|MariaDB|Perl|estado|estado en php.net|fin del soporte
+#   B|rama|ultimo parche|con soporte (1/0)|MariaDB|Perl|estado|carpeta (vacia: es la de Linux)|estado en php.net|fin del soporte
 #     activo|fin de los parches de seguridad (de php_branch_states; vacios si no se pudo consultar)|
 #     fecha del ultimo parche (AAAA-MM-DD)|seguridad (1 si php.net lo marca como parche de seguridad)
 #   estado: nueva (se instala en XAMPP-<ultimo parche>) o instalada (alguna version ya lo tiene)
@@ -114,7 +114,7 @@ function gui_branches() {
         # (siempre tres campos, aunque no se haya podido consultar: van despues la fecha y la marca)
         [ -z "$st" ] && st="||"
         [ "$sec" == "seguridad" ] && sec=1 || sec=0
-        echo "B|$branch|$latest|$sup|${b[1]}|${b[3]}|$state|$st|${date:--}|$sec"
+        echo "B|$branch|$latest|$sup|${b[1]}|${b[3]}|$state||$st|${date:--}|$sec"
     done <<< "$releases"
 }
 

@@ -6,33 +6,38 @@ class AppDocker:
         d = {"installed": False, "ready": False, "version": "", "lampp": False,
              "php": [], "maria": [], "projects": [], "containers": []}
         for f in parse_lines(out):
+            # (cada campo por su nombre: src/comun/ordenes/registros.txt)
+            g = lambda name: rec(f, "gui-docker", name)  # noqa: E731
             if f[0] == "S" and len(f) >= 5:
-                d.update(installed=f[1] == "1", ready=f[2] == "1", version=f[3], lampp=f[4] == "1",
-                         rootful=len(f) > 5 and f[5] == "1")
+                d.update(installed=g("installed") == "1", ready=g("ready") == "1", version=g("version"),
+                         lampp=g("lampp") == "1", rootful=g("system") == "1")
             elif f[0] == "V" and len(f) >= 3:
-                d["php"], d["maria"] = f[1].split(), f[2].split()
-            elif f[0] == "P" and len(f) >= 9 and re.fullmatch(r"[a-z0-9-]{1,40}", f[1]):
-                web = len(f) >= 13 and f[9] == "web"
-                d["projects"].append({"slug": f[1], "folder": f[2], "php": f[3], "maria": f[4],
-                                      "domain": f[5], "state": f[6], "db": f[7], "pma": f[8], "web": web,
-                                      "kind": f[11] if web else "", "versions": f[12].split() if web else [f[3]],
-                                      "lampp": f[13] if web and len(f) > 13 else ""})
+                d["php"], d["maria"] = g("php").split(), g("maria").split()
+            elif f[0] == "P" and len(f) >= 9 and re.fullmatch(r"[a-z0-9-]{1,40}", g("slug")):
+                web = g("web") == "web"
+                d["projects"].append({"slug": g("slug"), "folder": g("folder"), "php": g("php"), "maria": g("maria"),
+                                      "domain": g("domain"), "state": g("state"), "db": g("db"), "pma": g("pma"),
+                                      "web": web, "kind": g("kind") if web else "",
+                                      "versions": g("versions").split() if web else [g("php")],
+                                      "lampp": g("lampp") if web else ""})
             elif f[0] == "W" and len(f) >= 6:
-                d["web"] = {"ip": f[1], "http": f[2], "https": f[3], "state": f[4], "ports_ok": f[5] == "1",
-                            "tld": f[6] if len(f) > 6 and f[6] in ("docker.local", "docker.test") else "docker.local",
-                            "dns": len(f) > 7 and f[7] == "1"}
+                d["web"] = {"ip": g("ip"), "http": g("http"), "https": g("https"), "state": g("state"),
+                            "ports_ok": g("ports_ok") == "1",
+                            "tld": g("tld") if g("tld") in ("docker.local", "docker.test") else "docker.local",
+                            "dns": g("dns") == "1"}
                 DOCKER_TLD[0] = d["web"]["tld"]
             elif f[0] == "C" and len(f) >= 7:
-                d["containers"].append({"name": f[1], "image": f[2], "state": f[3], "status": f[4],
-                                        "ports": f[5], "project": f[6], "id": f[7][:12] if len(f) > 7 else ""})
+                d["containers"].append({"name": g("name"), "image": g("image"), "state": g("state"),
+                                        "status": g("status"), "ports": g("ports"), "project": g("project"),
+                                        "id": g("id")[:12]})
             elif f[0] == "I" and len(f) >= 6:
-                d.setdefault("images", []).append({"repo": f[1], "tag": f[2], "id": f[3][:12], "size": f[4],
-                                                   "created": f[5]})
+                d.setdefault("images", []).append({"repo": g("repo"), "tag": g("tag"), "id": g("id")[:12],
+                                                   "size": g("size"), "created": g("created")})
             elif f[0] == "O" and len(f) >= 3:
-                d.setdefault("volumes", []).append({"name": f[1], "driver": f[2]})
-            elif f[0] == "Z" and len(f) >= 3 and re.fullmatch(r"[a-z0-9-]{1,40}", f[1]):
+                d.setdefault("volumes", []).append({"name": g("name"), "driver": g("driver")})
+            elif f[0] == "Z" and len(f) >= 3 and re.fullmatch(r"[a-z0-9-]{1,40}", g("name")):
                 # (lo que ha perdido su BBDD en Docker, con su última copia: docker-recuperar)
-                d.setdefault("lost", []).append({"name": f[1], "copy": f[2]})
+                d.setdefault("lost", []).append({"name": g("name"), "copy": g("copy")})
         if d != self.docker:
             self.docker = d
             self.build_docker()

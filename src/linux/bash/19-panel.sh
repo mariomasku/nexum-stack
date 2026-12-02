@@ -1131,6 +1131,13 @@ QUE HACE
 
 VERSIONES
 
+1.63.0 (2 dic 2026)
+- Por dentro: las dos ventanas leen lo que les da el programa (los
+  proyectos de Docker, las ramas de PHP y el avance de las tareas) por
+  el nombre de cada dato, de una sola lista para Linux y el Mac, y no
+  por su posición. Las ramas de PHP del Mac llevan ahora sus datos en
+  el mismo sitio que en Linux. Lo que haces no cambia.
+
 1.62.0 (2 dic 2026)
 - Por dentro: las órdenes del programa (nexum <orden>) están en una sola
   tabla para Linux y el Mac, con lo que hace cada una y si pide la

@@ -17,7 +17,7 @@ class AppInstalar:
             self.inst_box.show_all()
             return
 
-        nuevas = sum(1 for f in self.branches if f[0] == "B" and (f + [""] * 8)[6] == "nueva")
+        nuevas = sum(1 for f in self.branches if f[0] == "B" and rec(f, "gui-ramas", "state") == "nueva")
         box, lb = fold_group("Instalar nuevas versiones de PHP",
                         "Pulsa el título para plegar o desplegar la lista. "
                         "Cada versión lleva su propio Apache, MariaDB, ProFTPD y Perl, "
@@ -28,9 +28,10 @@ class AppInstalar:
                         "instalar" not in self.folded, lambda on: self.remember_fold("instalar", on),
                         plural(nuevas, "versión nueva", "versiones nuevas") if nuevas else "")
         rows = sorted((f for f in self.branches if f[0] == "B"),
-                      key=lambda f: [int(x) for x in f[1].split(".")], reverse=True)
+                      key=lambda f: [int(x) for x in rec(f, "gui-ramas", "branch").split(".")], reverse=True)
         for f in rows:
-            _, branch, latest, sup, maria, perl, state, folder = (f + [""] * 8)[:8]
+            latest, maria, perl, state, folder = (rec(f, "gui-ramas", k) for k in
+                                                  ("latest", "mariadb", "perl", "state", "folder"))
             stack = "Apache 2.4  ·  MariaDB %s  ·  Perl %s" % (maria, perl)
             date, sec = branch_release(f)
             if state == "nueva":
@@ -125,7 +126,7 @@ class AppInstalar:
         self.build_install()
 
     def on_pick_patch(self):
-        branch_rows = {f[1]: f for f in self.branches if f[0] == "B"}
+        branch_rows = {rec(f, "gui-ramas", "branch"): f for f in self.branches if f[0] == "B"}
         branches = sorted(branch_rows, key=lambda b: [int(x) for x in b.split(".")], reverse=True)
         state_names = {"stable": "estable", "security": "solo seguridad", "eol": "sin soporte"}
         dlg = Gtk.Dialog(title="Otro parche de PHP", transient_for=self.win, modal=True,

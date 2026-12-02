@@ -198,7 +198,7 @@ check "añadir: la misma BBDD (sin otra copia)" '! grep -qE "CREATE (DATABASE|TA
 check "añadir: su dominio en hosts" 'grep -qE "^127\.0\.0\.2 .*blog-php74\.docker\.local" "$HOSTS_FILE"'
 check "añadir la que ya tiene: no hace nada" 'o=$(docker_web_add blog 7.4) && grep -q "ya tiene PHP 7.4" <<< "$o"'
 out=$(gui_docker)
-check "gui-docker: del Apache de Docker, con sus versiones" 'grep -qx "P|blog|blog|8.5|11.8|blog-php85.docker.local|[a-z?]*|wp_blog|web|web|8.5|wp|8.5 7.4|" <<< "$out" && grep -qE "^W\|127\.0\.0\.2\|80\|443\|" <<< "$out"'
+check "gui-docker: del Apache de Docker, con sus versiones" 'grep -qx "P|blog|blog|8.5|11.8|blog-php85.docker.local|[a-z?]*|wp_blog|web|web|0|wp|8.5 7.4|" <<< "$out" && grep -qE "^W\|127\.0\.0\.2\|80\|443\|" <<< "$out"'
 reset
 o=$(docker_web_remove blog 8.5 2>&1)
 check "quitar PHP 8.5: su contenedor, su configuracion y su dominio" 'grep -qx "PHP=7.4" "$D/proyecto.conf" && ! grep -q "php85" "$D/compose.yaml" && [ ! -e "$D/config-85.php" ] && ! grep -q "blog-php85" "$HOSTS_FILE" && grep -q "rm -sf php85" "$W/docker.log"'

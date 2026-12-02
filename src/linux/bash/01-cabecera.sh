@@ -955,7 +955,7 @@ PROGRESS=""
 SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.62.0"
+APP_VERSION="1.63.0"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 #@incluir plataforma.sh

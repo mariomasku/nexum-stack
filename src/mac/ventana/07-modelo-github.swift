@@ -413,12 +413,15 @@ extension AppModel {
         }
         // De la rama mas nueva a la mas antigua. Si php.net no dio el estado de la rama, se deduce de
         // la lista de ramas con soporte
+        // (cada campo por su nombre: src/comun/ordenes/registros.txt)
+        typealias R = Rec.GuiRamas.B
         let list = rows.filter { $0[0] == "B" && $0.count >= 7 }.map { f -> Branch in
-            let st = field(f, 7)
-            return Branch(branch: f[1], latest: f[2], supported: f[3] == "1", mariadb: f[4], perl: f[5], state: f[6],
-                          phpState: st.isEmpty ? (f[3] == "1" ? "stable" : "eol") : st,
-                          activeEnd: field(f, 8), securityEnd: field(f, 9),
-                          date: field(f, 10) == "-" ? "" : field(f, 10), security: field(f, 11) == "1")
+            let st = field(f, R.phpState), supported = field(f, R.supported) == "1", date = field(f, R.date)
+            return Branch(branch: field(f, R.branch), latest: field(f, R.latest), supported: supported,
+                          mariadb: field(f, R.mariadb), perl: field(f, R.perl), state: field(f, R.state),
+                          phpState: st.isEmpty ? (supported ? "stable" : "eol") : st,
+                          activeEnd: field(f, R.activeEnd), securityEnd: field(f, R.securityEnd),
+                          date: date == "-" ? "" : date, security: field(f, R.security) == "1")
         }.sorted { a, b in
             a.branch.compare(b.branch, options: .numeric) == .orderedDescending
         }

@@ -107,24 +107,26 @@ func readProgress(_ path: String) -> InstallProgress? {
     let lines = text.components(separatedBy: "\n")
     guard let start = lines.lastIndex(where: { $0.hasPrefix("I|") }) else { return nil }
     var p = InstallProgress()
+    // (cada campo por su nombre: src/comun/ordenes/registros.txt)
+    typealias R = Rec.Progreso
     let f = lines[start].components(separatedBy: "|")
-    p.k = Int(field(f, 1)) ?? 1
-    p.n = Int(field(f, 2)) ?? 1
-    p.name = field(f, 3)
-    p.started = Int(field(f, 4)) ?? 0
+    p.k = Int(field(f, R.I.k)) ?? 1
+    p.n = Int(field(f, R.I.n)) ?? 1
+    p.name = field(f, R.I.name)
+    p.started = Int(field(f, R.I.started)) ?? 0
     let section = Array(lines[start...])
     if let c = section.last(where: { $0.hasPrefix("C|") }) {
         p.parts = String(c.dropFirst(2)).components(separatedBy: ";")
     }
     if let s = section.last(where: { $0.hasPrefix("S|") }) {
         let g = s.components(separatedBy: "|")
-        p.cur = Int(field(g, 1)) ?? 0
-        let from = Int(field(g, 2)) ?? 0, to = Int(field(g, 3)) ?? 0
-        p.what = field(g, 4)
-        p.mode = field(g, 5)
-        let file = field(g, 6)
-        p.total = Int64(field(g, 7)) ?? 0
-        let t0 = Int(field(g, 8)) ?? 0
+        p.cur = Int(field(g, R.S.step)) ?? 0
+        let from = Int(field(g, R.S.from)) ?? 0, to = Int(field(g, R.S.to)) ?? 0
+        p.what = field(g, R.S.what)
+        p.mode = field(g, R.S.mode)
+        let file = field(g, R.S.file)
+        p.total = Int64(field(g, R.S.total)) ?? 0
+        let t0 = Int(field(g, R.S.started)) ?? 0
         var done: Int64 = 0
         switch p.mode {
         case "lines":
@@ -164,7 +166,7 @@ func readProgress(_ path: String) -> InstallProgress? {
     p.results = lines.filter { $0.hasPrefix("R|") }
         .map { $0.components(separatedBy: "|") }
         .filter { $0.count > 2 }
-        .map { ($0[1], $0[2]) }
+        .map { (field($0, R.R.what), field($0, R.R.rc)) }
     if section.contains(where: { $0.hasPrefix("R|") }) {
         p.pct = 100
         p.cur = 999

@@ -1011,7 +1011,7 @@ PROGRESS=""
 SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios
-APP_VERSION="1.62.0"
+APP_VERSION="1.63.0"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -17513,6 +17513,13 @@ QUE HACE
 
 VERSIONES
 
+1.63.0 (2 dic 2026)
+- Por dentro: las dos ventanas leen lo que les da el programa (los
+  proyectos de Docker, las ramas de PHP y el avance de las tareas) por
+  el nombre de cada dato, de una sola lista para Linux y el Mac, y no
+  por su posición. Las ramas de PHP del Mac llevan ahora sus datos en
+  el mismo sitio que en Linux. Lo que haces no cambia.
+
 1.62.0 (2 dic 2026)
 - Por dentro: las órdenes del programa (nexum <orden>) están en una sola
   tabla para Linux y el Mac, con lo que hace cada una y si pide la
@@ -20981,7 +20988,7 @@ function gui_docker() {
     echo "V|$DOCKER_PHP_VERSIONS|$DOCKER_MARIADB_VERSIONS"
     for p in $(docker_projects); do
         if docker_web_project "$p"; then
-            echo "P|$p|$(docker_conf "$p" CARPETA)|$(docker_conf "$p" ACTIVA)|$(docker_conf "$p" MARIADB)|$(docker_conf "$p" DOMINIO)|$([ $ready -eq 1 ] && gui_docker_state "$p" || echo "?")|$(docker_conf "$p" BBDD)|web|web|$(docker_conf "$p" ACTIVA)|$(docker_conf "$p" TIPO)|$(docker_conf "$p" PHP)|$(docker_conf "$p" LAMPP_BD)"
+            echo "P|$p|$(docker_conf "$p" CARPETA)|$(docker_conf "$p" ACTIVA)|$(docker_conf "$p" MARIADB)|$(docker_conf "$p" DOMINIO)|$([ $ready -eq 1 ] && gui_docker_state "$p" || echo "?")|$(docker_conf "$p" BBDD)|web|web|0|$(docker_conf "$p" TIPO)|$(docker_conf "$p" PHP)|$(docker_conf "$p" LAMPP_BD)"
         else
             echo "P|$p|$(docker_conf "$p" CARPETA)|$(docker_conf "$p" PHP)|$(docker_conf "$p" MARIADB)|$(docker_conf "$p" DOMINIO)|$([ $ready -eq 1 ] && gui_docker_state "$p" || echo "?")|$(docker_conf "$p" BBDD)|$(docker_conf "$p" PUERTO_PMA)"
         fi | tr -d '\000-\010\013-\037'
@@ -30413,6 +30420,37 @@ def toast_paint(widget, cr):
 
 # ---------------------------------------------------------------- llamadas al script
 
+# Los campos de las líneas del script, por su nombre (de src/comun/ordenes/registros.txt, con
+# construir.sh: se cambian allí). rec(f, orden, nombre): ese campo de la línea f, «» si no viene
+REC = {
+    'gui-docker': {
+        'S': {'installed': 1, 'ready': 2, 'version': 3, 'lampp': 4, 'system': 5},
+        'V': {'php': 1, 'maria': 2},
+        'P': {'slug': 1, 'folder': 2, 'php': 3, 'maria': 4, 'domain': 5, 'state': 6, 'db': 7, 'pma': 8, 'web': 9, 'old': 10, 'kind': 11, 'versions': 12, 'lampp': 13},
+        'W': {'ip': 1, 'http': 2, 'https': 3, 'state': 4, 'ports_ok': 5, 'tld': 6, 'dns': 7},
+        'C': {'name': 1, 'image': 2, 'state': 3, 'status': 4, 'ports': 5, 'project': 6, 'id': 7},
+        'I': {'repo': 1, 'tag': 2, 'id': 3, 'size': 4, 'created': 5},
+        'O': {'name': 1, 'driver': 2},
+        'Z': {'name': 1, 'copy': 2},
+    },
+    'gui-ramas': {
+        'B': {'branch': 1, 'latest': 2, 'supported': 3, 'mariadb': 4, 'perl': 5, 'state': 6, 'folder': 7, 'php_state': 8, 'active_end': 9, 'security_end': 10, 'date': 11, 'security': 12},
+    },
+    'progreso': {
+        'I': {'k': 1, 'n': 2, 'name': 3, 'started': 4},
+        'C': {'parts': 1},
+        'S': {'step': 1, 'from': 2, 'to': 3, 'what': 4, 'mode': 5, 'file': 6, 'total': 7, 'started': 8},
+        'R': {'what': 1, 'rc': 2},
+    },
+}
+
+
+def rec(f, orden, name):
+    """El campo <name> de la línea f (ya partida por |) de <orden>; «» si la línea no lo trae"""
+    i = REC[orden][f[0]][name]
+    return f[i] if i < len(f) else ""
+
+
 def script_cmd(*args):
     if DEMO:
         return ["/usr/bin/python3", "-I", "-c", DEMO_PY, DEMO] + list(args)
@@ -31309,15 +31347,17 @@ def _read_progress(path):
     starts = [i for i, l in enumerate(lines) if l.startswith("I|")]
     if not starts:
         return None
-    _, k, n, name, started = (lines[starts[-1]].split("|") + [""] * 5)[:5]
+    first = lines[starts[-1]].split("|")
+    k, n, name, started = (rec(first, "progreso", x) for x in ("k", "n", "name", "started"))
     section = lines[starts[-1]:]
     parts = [l.split("|", 1)[1] for l in section if l.startswith("C|")]
     parts = parts[-1].split(";") if parts else []
     steps = [l for l in section if l.startswith("S|")]
     pct, cur, what, mode, done, total = 0, 0, "", "", 0, 0
     if steps:
-        f = (steps[-1].split("|") + [""] * 9)[:9]
-        _, cur, frm, to, what, mode, file, total, t0 = f
+        f = steps[-1].split("|")
+        cur, frm, to, what, mode, file, total, t0 = (rec(f, "progreso", x) for x in
+                                                     ("step", "from", "to", "what", "mode", "file", "total", "started"))
         cur, frm, to = int(cur or 0), int(frm or 0), int(to or 0)
         done = 0
         try:
@@ -31350,7 +31390,7 @@ def _read_progress(path):
     return {"k": int(k or 1), "n": int(n or 1), "name": name, "started": int(started or 0),
             "parts": parts, "cur": cur, "what": what, "pct": pct, "mode": mode,
             "done": done, "total": int(total or 0),
-            "results": [(r[1], r[2]) for r in results if len(r) > 2]}
+            "results": [(rec(r, "progreso", "what"), rec(r, "progreso", "rc")) for r in results if len(r) > 2]}
 
 
 # (count_lines: de cada fichero, lo ya contado: su inodo, hasta dónde, cuántos saltos de línea y si acababa en uno)
@@ -31461,16 +31501,14 @@ def release_tag(sec):
 
 def branch_release(f):
     """Fecha y marca de seguridad del último parche de una línea B"""
-    fields = (f + [""] * 13)[:13]
-    return fields[11], fields[12]
+    return rec(f, "gui-ramas", "date"), rec(f, "gui-ramas", "security")
 
 
 def branch_state(f):
     """Estado en php.net de una linea B: (estado, fin del soporte activo, fin de seguridad)"""
-    fields = (f + [""] * 11)[:11]
-    state, active_end, security_end = fields[8], fields[9], fields[10]
+    state, active_end, security_end = (rec(f, "gui-ramas", k) for k in ("php_state", "active_end", "security_end"))
     if not state:
-        state = "stable" if fields[3] == "1" else "eol"
+        state = "stable" if rec(f, "gui-ramas", "supported") == "1" else "eol"
     return state, active_end, security_end
 
 
@@ -35858,7 +35896,7 @@ class AppInstalar:
             self.inst_box.show_all()
             return
 
-        nuevas = sum(1 for f in self.branches if f[0] == "B" and (f + [""] * 8)[6] == "nueva")
+        nuevas = sum(1 for f in self.branches if f[0] == "B" and rec(f, "gui-ramas", "state") == "nueva")
         box, lb = fold_group("Instalar nuevas versiones de PHP",
                         "Pulsa el título para plegar o desplegar la lista. "
                         "Cada versión lleva su propio Apache, MariaDB, ProFTPD y Perl, "
@@ -35869,9 +35907,10 @@ class AppInstalar:
                         "instalar" not in self.folded, lambda on: self.remember_fold("instalar", on),
                         plural(nuevas, "versión nueva", "versiones nuevas") if nuevas else "")
         rows = sorted((f for f in self.branches if f[0] == "B"),
-                      key=lambda f: [int(x) for x in f[1].split(".")], reverse=True)
+                      key=lambda f: [int(x) for x in rec(f, "gui-ramas", "branch").split(".")], reverse=True)
         for f in rows:
-            _, branch, latest, sup, maria, perl, state, folder = (f + [""] * 8)[:8]
+            latest, maria, perl, state, folder = (rec(f, "gui-ramas", k) for k in
+                                                  ("latest", "mariadb", "perl", "state", "folder"))
             stack = "Apache 2.4  ·  MariaDB %s  ·  Perl %s" % (maria, perl)
             date, sec = branch_release(f)
             if state == "nueva":
@@ -35966,7 +36005,7 @@ class AppInstalar:
         self.build_install()
 
     def on_pick_patch(self):
-        branch_rows = {f[1]: f for f in self.branches if f[0] == "B"}
+        branch_rows = {rec(f, "gui-ramas", "branch"): f for f in self.branches if f[0] == "B"}
         branches = sorted(branch_rows, key=lambda b: [int(x) for x in b.split(".")], reverse=True)
         state_names = {"stable": "estable", "security": "solo seguridad", "eol": "sin soporte"}
         dlg = Gtk.Dialog(title="Otro parche de PHP", transient_for=self.win, modal=True,
@@ -36781,33 +36820,38 @@ class AppDocker:
         d = {"installed": False, "ready": False, "version": "", "lampp": False,
              "php": [], "maria": [], "projects": [], "containers": []}
         for f in parse_lines(out):
+            # (cada campo por su nombre: src/comun/ordenes/registros.txt)
+            g = lambda name: rec(f, "gui-docker", name)  # noqa: E731
             if f[0] == "S" and len(f) >= 5:
-                d.update(installed=f[1] == "1", ready=f[2] == "1", version=f[3], lampp=f[4] == "1",
-                         rootful=len(f) > 5 and f[5] == "1")
+                d.update(installed=g("installed") == "1", ready=g("ready") == "1", version=g("version"),
+                         lampp=g("lampp") == "1", rootful=g("system") == "1")
             elif f[0] == "V" and len(f) >= 3:
-                d["php"], d["maria"] = f[1].split(), f[2].split()
-            elif f[0] == "P" and len(f) >= 9 and re.fullmatch(r"[a-z0-9-]{1,40}", f[1]):
-                web = len(f) >= 13 and f[9] == "web"
-                d["projects"].append({"slug": f[1], "folder": f[2], "php": f[3], "maria": f[4],
-                                      "domain": f[5], "state": f[6], "db": f[7], "pma": f[8], "web": web,
-                                      "kind": f[11] if web else "", "versions": f[12].split() if web else [f[3]],
-                                      "lampp": f[13] if web and len(f) > 13 else ""})
+                d["php"], d["maria"] = g("php").split(), g("maria").split()
+            elif f[0] == "P" and len(f) >= 9 and re.fullmatch(r"[a-z0-9-]{1,40}", g("slug")):
+                web = g("web") == "web"
+                d["projects"].append({"slug": g("slug"), "folder": g("folder"), "php": g("php"), "maria": g("maria"),
+                                      "domain": g("domain"), "state": g("state"), "db": g("db"), "pma": g("pma"),
+                                      "web": web, "kind": g("kind") if web else "",
+                                      "versions": g("versions").split() if web else [g("php")],
+                                      "lampp": g("lampp") if web else ""})
             elif f[0] == "W" and len(f) >= 6:
-                d["web"] = {"ip": f[1], "http": f[2], "https": f[3], "state": f[4], "ports_ok": f[5] == "1",
-                            "tld": f[6] if len(f) > 6 and f[6] in ("docker.local", "docker.test") else "docker.local",
-                            "dns": len(f) > 7 and f[7] == "1"}
+                d["web"] = {"ip": g("ip"), "http": g("http"), "https": g("https"), "state": g("state"),
+                            "ports_ok": g("ports_ok") == "1",
+                            "tld": g("tld") if g("tld") in ("docker.local", "docker.test") else "docker.local",
+                            "dns": g("dns") == "1"}
                 DOCKER_TLD[0] = d["web"]["tld"]
             elif f[0] == "C" and len(f) >= 7:
-                d["containers"].append({"name": f[1], "image": f[2], "state": f[3], "status": f[4],
-                                        "ports": f[5], "project": f[6], "id": f[7][:12] if len(f) > 7 else ""})
+                d["containers"].append({"name": g("name"), "image": g("image"), "state": g("state"),
+                                        "status": g("status"), "ports": g("ports"), "project": g("project"),
+                                        "id": g("id")[:12]})
             elif f[0] == "I" and len(f) >= 6:
-                d.setdefault("images", []).append({"repo": f[1], "tag": f[2], "id": f[3][:12], "size": f[4],
-                                                   "created": f[5]})
+                d.setdefault("images", []).append({"repo": g("repo"), "tag": g("tag"), "id": g("id")[:12],
+                                                   "size": g("size"), "created": g("created")})
             elif f[0] == "O" and len(f) >= 3:
-                d.setdefault("volumes", []).append({"name": f[1], "driver": f[2]})
-            elif f[0] == "Z" and len(f) >= 3 and re.fullmatch(r"[a-z0-9-]{1,40}", f[1]):
+                d.setdefault("volumes", []).append({"name": g("name"), "driver": g("driver")})
+            elif f[0] == "Z" and len(f) >= 3 and re.fullmatch(r"[a-z0-9-]{1,40}", g("name")):
                 # (lo que ha perdido su BBDD en Docker, con su última copia: docker-recuperar)
-                d.setdefault("lost", []).append({"name": f[1], "copy": f[2]})
+                d.setdefault("lost", []).append({"name": g("name"), "copy": g("copy")})
         if d != self.docker:
             self.docker = d
             self.build_docker()
@@ -40317,7 +40361,7 @@ class NvDatosAvisos:
     def nv_branch(self, php):
         """Linea B (de gui-ramas) de la rama de una version de PHP, o None si no se ha consultado."""
         branch = ".".join(php.split(".")[:2])
-        return next((f for f in (self.branches or []) if f[0] == "B" and len(f) > 2 and f[1] == branch), None)
+        return next((f for f in (self.branches or []) if f[0] == "B" and len(f) > 2 and rec(f, "gui-ramas", "branch") == branch), None)
 
     def on_branches(self, rc, out):
         res = super().on_branches(rc, out)
@@ -40533,7 +40577,7 @@ class NvDatosAvisos:
         de su rama si es mas nuevo o, si es un XAMPP o le falta el arreglo de PHP2Shell, aunque sea
         el mismo (7.4.33 de XAMPP -> pila propia 7.4.33 con el parche de seguridad). None si no hay."""
         f = self.nv_branch(inst["php"])
-        latest = f[2] if f is not None and len(f) > 2 else ""
+        latest = rec(f, "gui-ramas", "latest") if f is not None else ""
         if not re.fullmatch(r"\d+\.\d+\.\d+", latest):
             return None
         st = self.data.get("php2shell", {}).get(inst["folder"], ("",))[0]

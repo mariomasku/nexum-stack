@@ -1,5 +1,8 @@
 # ---------------------------------------------------------------- llamadas al script
 
+# @registros
+
+
 def script_cmd(*args):
     if DEMO:
         return ["/usr/bin/python3", "-I", "-c", DEMO_PY, DEMO] + list(args)
@@ -896,15 +899,17 @@ def _read_progress(path):
     starts = [i for i, l in enumerate(lines) if l.startswith("I|")]
     if not starts:
         return None
-    _, k, n, name, started = (lines[starts[-1]].split("|") + [""] * 5)[:5]
+    first = lines[starts[-1]].split("|")
+    k, n, name, started = (rec(first, "progreso", x) for x in ("k", "n", "name", "started"))
     section = lines[starts[-1]:]
     parts = [l.split("|", 1)[1] for l in section if l.startswith("C|")]
     parts = parts[-1].split(";") if parts else []
     steps = [l for l in section if l.startswith("S|")]
     pct, cur, what, mode, done, total = 0, 0, "", "", 0, 0
     if steps:
-        f = (steps[-1].split("|") + [""] * 9)[:9]
-        _, cur, frm, to, what, mode, file, total, t0 = f
+        f = steps[-1].split("|")
+        cur, frm, to, what, mode, file, total, t0 = (rec(f, "progreso", x) for x in
+                                                     ("step", "from", "to", "what", "mode", "file", "total", "started"))
         cur, frm, to = int(cur or 0), int(frm or 0), int(to or 0)
         done = 0
         try:
@@ -937,7 +942,7 @@ def _read_progress(path):
     return {"k": int(k or 1), "n": int(n or 1), "name": name, "started": int(started or 0),
             "parts": parts, "cur": cur, "what": what, "pct": pct, "mode": mode,
             "done": done, "total": int(total or 0),
-            "results": [(r[1], r[2]) for r in results if len(r) > 2]}
+            "results": [(rec(r, "progreso", "what"), rec(r, "progreso", "rc")) for r in results if len(r) > 2]}
 
 
 # (count_lines: de cada fichero, lo ya contado: su inodo, hasta dónde, cuántos saltos de línea y si acababa en uno)
@@ -1048,16 +1053,14 @@ def release_tag(sec):
 
 def branch_release(f):
     """Fecha y marca de seguridad del último parche de una línea B"""
-    fields = (f + [""] * 13)[:13]
-    return fields[11], fields[12]
+    return rec(f, "gui-ramas", "date"), rec(f, "gui-ramas", "security")
 
 
 def branch_state(f):
     """Estado en php.net de una linea B: (estado, fin del soporte activo, fin de seguridad)"""
-    fields = (f + [""] * 11)[:11]
-    state, active_end, security_end = fields[8], fields[9], fields[10]
+    state, active_end, security_end = (rec(f, "gui-ramas", k) for k in ("php_state", "active_end", "security_end"))
     if not state:
-        state = "stable" if fields[3] == "1" else "eol"
+        state = "stable" if rec(f, "gui-ramas", "supported") == "1" else "eol"
     return state, active_end, security_end
 
 
