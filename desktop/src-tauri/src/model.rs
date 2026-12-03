@@ -26,6 +26,7 @@ pub type Result<T> = std::result::Result<T, EngineError>;
 pub enum Query {
     Overview, Projects, Versions, Databases, Services, Hosts, Docker,
     DockerConnection, Node, Nginx, Github, Mail, Tunnel, Cleanup, Components,
+    VersionCatalog, VersionDates, NativeStackCatalog,
 }
 
 #[derive(Clone, Serialize)]
@@ -76,6 +77,9 @@ pub struct Diagnostic {
 pub enum Operation {
     Stack { action: StackAction },
     Activate { version: String },
+    InstallVersions { php: Vec<String>, xampp: Vec<String> },
+    InstallNativeStack { id: String },
+    UpdateVersion { version: String },
     Service { service: Service, action: ServiceAction },
     LoadProject { folder: String, database: String, version: String },
     UnloadProject,

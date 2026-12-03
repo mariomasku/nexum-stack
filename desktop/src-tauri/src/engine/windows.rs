@@ -1,11 +1,11 @@
-use std::{collections::BTreeMap, path::{Path, PathBuf}};
+use std::{collections::BTreeMap, net::TcpListener, path::{Path, PathBuf}};
 use serde::{Deserialize, Serialize};
 use tokio::{process::{Child, Command}, sync::Mutex, time::{sleep, Duration, Instant}};
 use super::{Engine, EngineFuture, capabilities, identifier, project_name};
 use crate::{model::*, process};
 
-// Stack metadata is local configuration, not a remote executable command.
-// Download/provisioning is deliberately separate from supervising installed stacks.
+mod provision;
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Stack {
@@ -13,6 +13,8 @@ struct Stack {
     php: String,
     apache: String,
     mariadb: String,
+    #[serde(default)]
+    managed: bool,
 }
 
 struct Running {
@@ -37,17 +39,21 @@ impl WindowsEngine {
     }
 
     fn stacks(&self) -> Result<Vec<Stack>> {
-        if !self.root.is_absolute() {
-            return Err(EngineError::new("environment", "No se encuentra LOCALAPPDATA de este usuario."));
-        }
-        let directory = self.root.join("stacks");
+        let directory = provision::stack_directory(&self.root, false)?;
         if !directory.exists() { return Ok(Vec::new()); }
         let mut stacks = Vec::new();
         for entry in std::fs::read_dir(directory)? {
             let entry = entry?;
-            if !entry.file_type()?.is_dir() { continue; }
+            if entry.file_name().to_string_lossy().starts_with(".install-") { continue; }
+            let folder = std::fs::symlink_metadata(entry.path())?;
+            if !folder.is_dir() || provision::is_reparse(&folder) { continue; }
             let path = entry.path().join("stack.json");
-            if !path.is_file() { continue; }
+            match std::fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.is_file() && !provision::is_reparse(&metadata) => {}
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            }
             let metadata: Stack = serde_json::from_slice(&std::fs::read(path)?)
                 .map_err(|_| EngineError::new("invalidStack", "stack.json no válido."))?;
             identifier(&metadata.id)?;
@@ -88,7 +94,18 @@ impl WindowsEngine {
     fn command(binary: &Path) -> Command {
         let mut command = Command::new(binary);
         command.env_remove("PHPRC").env_remove("PHP_INI_SCAN_DIR")
-            .env_remove("MYSQL_HOME").env_remove("MARIADB_HOME");
+            .env_remove("MYSQL_HOME").env_remove("MARIADB_HOME").env_remove("MYSQL_PWD");
+        command
+    }
+
+    fn apache_command(directory: &Path) -> Command {
+        let mut command = Self::command(&directory.join("apache/bin/httpd.exe"));
+        command.current_dir(directory).arg("-f").arg(directory.join("conf/httpd.conf"));
+        // Module dependencies and PHP extensions can load DLLs from PHP's own directory.
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(path) = std::env::join_paths(std::iter::once(directory.join("php")).chain(std::env::split_paths(&path))) {
+            command.env("PATH", path);
+        }
         command
     }
 
@@ -100,8 +117,9 @@ impl WindowsEngine {
         }
         let directory = self.stack_root(stack);
         let mut command = if service == "apache" {
-            let mut command = Self::command(&self.binary(stack, service)?);
-            command.arg("-f").arg(directory.join("conf/httpd.conf")).args(["-k", "shutdown"]);
+            self.binary(stack, service)?;
+            let mut command = Self::apache_command(&directory);
+            command.args(["-k", "shutdown"]);
             command
         } else {
             let mut command = Self::command(&directory.join("mariadb/bin/mariadb-admin.exe"));
@@ -131,30 +149,62 @@ impl WindowsEngine {
         }
         runtime.processes.remove(service);
         let directory = self.stack_root(stack);
+        let binary = self.binary(stack, service)?;
         let config = directory.join(if service == "apache" { "conf/httpd.conf" } else { "conf/my.ini" });
         if !config.is_file() {
             return Err(EngineError::new("configurationMissing", format!("Falta {}.", config.display())));
         }
-        let mut command = Self::command(&self.binary(stack, service)?);
-        if service == "apache" { command.arg("-f").arg(config); }
-        else { command.arg(format!("--defaults-file={}", config.display())).arg("--console"); }
+        let port = managed_port(stack, service);
+        if let Some(port) = port {
+            TcpListener::bind(([127, 0, 0, 1], port))
+                .map_err(|_| EngineError::new("portUnavailable", format!("El puerto local {port} de {service} no está disponible.")))?;
+        }
+        let mut command = if service == "apache" {
+            Self::apache_command(&directory)
+        } else {
+            let mut command = Self::command(&binary);
+            command.arg(format!("--defaults-file={}", config.display())).arg("--console");
+            command
+        };
         process::configure(&mut command);
         std::fs::create_dir_all(directory.join("logs"))?;
         let log = std::fs::OpenOptions::new().create(true).append(true)
             .open(directory.join("logs").join(format!("{service}.log")))?;
         command.current_dir(directory).stdin(std::process::Stdio::null())
             .stdout(log.try_clone()?).stderr(log);
-        let mut child = command.spawn()?;
+        let child = command.spawn()?;
         let tree = process::TreeGuard::new(&child)?;
-        sleep(Duration::from_millis(400)).await;
-        if let Some(status) = child.try_wait()? {
-            return Err(EngineError::new("serviceExited", format!("{service} terminó al arrancar ({status}). Revisa su registro.")));
-        }
         runtime.processes.insert(service.into(), Running { child, _tree: tree, stack: stack.clone() });
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            sleep(Duration::from_millis(400)).await;
+            let Some(running) = runtime.processes.get_mut(service) else {
+                return Err(EngineError::new("serviceExited", "El servicio ya no está supervisado."));
+            };
+            if let Some(status) = running.child.try_wait()? {
+                runtime.processes.remove(service);
+                return Err(EngineError::new("serviceExited", format!("{service} terminó al arrancar ({status}). Revisa su registro.")));
+            }
+            let Some(port) = port else { break; };
+            if std::net::TcpStream::connect_timeout(
+                &std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(100),
+            ).is_ok() { break; }
+            if Instant::now() >= deadline {
+                return Err(EngineError::new("serviceTimeout", format!("El puerto {port} de {service} sigue sin responder. Revisa su registro y detén el servicio desde la aplicación.")));
+            }
+        }
         Ok(())
     }
 
     async fn records(&self, query: Query) -> Result<QueryResult> {
+        if matches!(query, Query::NativeStackCatalog) {
+            let directory = provision::stack_directory(&self.root, false)?;
+            let (record, notice) = provision::records(&directory)?;
+            return Ok(QueryResult { sections: vec![Section {
+                name: "NativeStackCatalog".into(), exit_code: 0, records: vec![record],
+                notices: notice.into_iter().collect(),
+            }] });
+        }
         let stacks = self.stacks()?;
         let active = self.active()?;
         let mut runtime = self.runtime.lock().await;
@@ -171,14 +221,17 @@ impl WindowsEngine {
                     records.push(Record { kind: "V".into(), fields: vec![stack.id, stack.php, stack.apache, stack.mariadb,
                         "".into(), "".into(), "".into(), "nativa".into()] });
                 }
-                if records.len() == 2 { notices.push("No hay pilas nativas instaladas. Instalador y catálogo Windows pendientes.".into()); }
+                if records.len() == 2 { notices.push("No hay pilas nativas instaladas. Puedes instalar una desde Versiones.".into()); }
             }
             Query::Services => {
                 for service in ["apache", "mariadb"] {
                     let running = match runtime.processes.get_mut(service) {
                         Some(process) => process.child.try_wait()?.is_none(), None => false,
                     };
-                    records.push(Record { kind: "S".into(), fields: vec![service.into(), if running { "1" } else { "0" }.into(), "Según configuración local".into(), "Sin verificar".into()] });
+                    let port = active.as_ref().and_then(|stack| managed_port(stack, service));
+                    records.push(Record { kind: "S".into(), fields: vec![service.into(), if running { "1" } else { "0" }.into(),
+                        port.map(|port| port.to_string()).unwrap_or_else(|| "Según configuración local".into()),
+                        if port.is_some() { "127.0.0.1" } else { "Sin verificar" }.into()] });
                 }
             }
             Query::Projects => {
@@ -201,6 +254,15 @@ impl WindowsEngine {
     }
 }
 
+fn managed_port(stack: &Stack, service: &str) -> Option<u16> {
+    if !stack.managed { return None; }
+    match service {
+        "apache" => Some(provision::HTTP_PORT),
+        "mariadb" => Some(provision::DB_PORT),
+        _ => None,
+    }
+}
+
 impl Engine for WindowsEngine {
     fn diagnose(&self) -> EngineFuture<'_, Diagnostic> {
         Box::pin(async {
@@ -209,7 +271,7 @@ impl Engine for WindowsEngine {
             for capability in &mut available {
                 if matches!(capability.id.as_str(), "versions" | "projects" | "services") {
                     capability.status = "partial".into();
-                    capability.reason = "Lectura nativa disponible; provisión de pilas y paridad pendientes.".into();
+                    capability.reason = "Motor Windows nativo en migración. Consulta la matriz de paridad.".into();
                 }
             }
             Ok(Diagnostic {
@@ -218,7 +280,7 @@ impl Engine for WindowsEngine {
                 engine_version: Some("native-preview-1".into()),
                 app_version: env!("CARGO_PKG_VERSION").into(), ready: true,
                 capabilities: available,
-                notices: vec![format!("Motor nativo sin WSL. {} pilas registradas. Instalador automático pendiente.", stacks.len())],
+                notices: vec![format!("Motor nativo sin WSL. {} pilas registradas.", stacks.len())],
             })
         })
     }
@@ -245,6 +307,10 @@ impl Engine for WindowsEngine {
 
     fn execute_native(&self, operation: Operation) -> EngineFuture<'_, String> {
         Box::pin(async move {
+            if let Operation::InstallNativeStack { id } = &operation {
+                provision::install(&self.root, id).await?;
+                return Ok("Pila instalada. Actívala desde Versiones para iniciar sus servicios.".into());
+            }
             let mut runtime = self.runtime.lock().await;
             match operation {
                 Operation::Activate { version } => {

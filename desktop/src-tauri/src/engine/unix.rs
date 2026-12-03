@@ -1,6 +1,6 @@
 use std::{os::unix::fs::MetadataExt, path::{Path, PathBuf}};
 use tokio::process::Command;
-use super::{Engine, EngineFuture, capabilities, identifier, database_name, project_name};
+use super::{Engine, EngineFuture, capabilities, identifier, database_name, project_name, php_release};
 use crate::{model::*, process, protocol};
 
 pub struct UnixEngine;
@@ -53,8 +53,8 @@ fn bash_command(path: &Path) -> Command {
     command
 }
 
-fn query_args(query: Query) -> &'static [&'static str] {
-    match query {
+fn query_args(query: Query) -> Result<&'static [&'static str]> {
+    Ok(match query {
         Query::Overview => &["gui-vuelta"],
         Query::Projects => &["gui-proyectos"],
         Query::Versions | Query::Databases | Query::Mail => &["gui-datos"],
@@ -68,7 +68,10 @@ fn query_args(query: Query) -> &'static [&'static str] {
         Query::Tunnel => &["tunel"],
         Query::Cleanup => &["gui-limpieza"],
         Query::Components => &["componentes"],
-    }
+        Query::VersionCatalog => &["gui-ramas"],
+        Query::VersionDates => &["gui-fechas"],
+        Query::NativeStackCatalog => return Err(EngineError::new("unsupportedPlatform", "Este catálogo requiere Windows x64.")),
+    })
 }
 
 fn operation_args(operation: Operation) -> Result<Vec<String>> {
@@ -77,6 +80,29 @@ fn operation_args(operation: Operation) -> Result<Vec<String>> {
             StackAction::Start => "arrancar", StackAction::Stop => "parar", StackAction::Restart => "reiniciar",
         }.into()],
         Operation::Activate { version } => vec!["use".into(), identifier(&version)?.into()],
+        Operation::InstallVersions { php, xampp } => {
+            if php.len() + xampp.len() == 0 || php.len() + xampp.len() > 32 {
+                return Err(EngineError::new("invalidParameter", "Selecciona entre una y 32 versiones."));
+            }
+            for version in &php { php_release(version)?; }
+            for version in &xampp { identifier(version)?; }
+            if cfg!(target_os = "macos") && !xampp.is_empty() {
+                return Err(EngineError::new("unsupportedPlatform", "El catálogo XAMPP oficial de Linux no se instala en macOS."));
+            }
+            let php: std::collections::BTreeSet<_> = php.into_iter().collect();
+            let xampp: std::collections::BTreeSet<_> = xampp.into_iter().collect();
+            let mut args = vec!["instalar".into()];
+            if !php.is_empty() {
+                args.extend(["--php".into(), php.into_iter().collect::<Vec<_>>().join(",")]);
+            }
+            if !xampp.is_empty() {
+                args.extend(["--xampp".into(), xampp.into_iter().collect::<Vec<_>>().join(",")]);
+            }
+            args.push("--si".into());
+            args
+        }
+        Operation::UpdateVersion { version } => vec!["actualizar".into(), identifier(&version)?.into(), "--copia".into()],
+        Operation::InstallNativeStack { .. } => return Err(EngineError::new("unsupportedPlatform", "Esta pila requiere Windows x64.")),
         Operation::Service { service, action } => vec!["servicio".into(), service.key().into(), match action {
             ServiceAction::Start => "start", ServiceAction::Stop => "stop", ServiceAction::Restart => "restart",
         }.into()],
@@ -127,7 +153,7 @@ impl Engine for UnixEngine {
     fn query(&self, query: Query) -> EngineFuture<'_, QueryResult> {
         Box::pin(async move {
             let path = trusted_engine()?;
-            let args = query_args(query);
+            let args = query_args(query)?;
             let mut command = bash_command(&path);
             command.args(args).env("SUDO_ASKPASS", "/usr/bin/false");
             let output = process::capture(command, 45).await?;

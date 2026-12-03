@@ -67,3 +67,14 @@ pub fn project_name(value: &str) -> Result<&str> {
     }
     Ok(value)
 }
+
+pub fn php_release(value: &str) -> Result<&str> {
+    let segments: Vec<_> = value.split('.').collect();
+    if value.len() > 32 || !(2..=3).contains(&segments.len())
+        || segments.iter().any(|segment| segment.is_empty()
+            || !segment.bytes().all(|byte| byte.is_ascii_digit())
+            || segment.parse::<u32>().is_err()) {
+        return Err(EngineError::new("invalidParameter", "Versión PHP no válida; indica rama o parche numérico."));
+    }
+    Ok(value)
+}

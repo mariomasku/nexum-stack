@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type Query = "overview" | "projects" | "versions" | "databases" | "services" | "hosts"
-  | "docker" | "dockerConnection" | "node" | "nginx" | "github" | "mail" | "tunnel" | "cleanup" | "components";
+  | "docker" | "dockerConnection" | "node" | "nginx" | "github" | "mail" | "tunnel" | "cleanup" | "components"
+  | "versionCatalog" | "versionDates" | "nativeStackCatalog";
 export interface EngineError { code: string; message: string }
 export interface EngineRecord { kind: string; fields: string[] }
 export interface Section { name: string; exitCode: number; records: EngineRecord[]; notices: string[] }
@@ -16,6 +17,9 @@ export type Action = "start" | "stop" | "restart";
 export type Operation =
   | { type: "stack"; action: Action }
   | { type: "activate"; version: string }
+  | { type: "installVersions"; php: string[]; xampp: string[] }
+  | { type: "installNativeStack"; id: string }
+  | { type: "updateVersion"; version: string }
   | { type: "service"; service: Service; action: Action }
   | { type: "loadProject"; folder: string; database: string; version: string }
   | { type: "unloadProject" }

@@ -11,6 +11,8 @@ los proyectos y las bases dentro del disco Linux; la paridad completa sigue en v
 Migración **Tauri multiplataforma** en [`desktop/`](desktop/README.md): interfaz
 React/TypeScript, backend Rust y motor Windows nativo en desarrollo. Es una preview
 sin paridad completa; [estado y pendientes](desktop/PARITY.md).
+Seguimiento completo: [roadmap Tauri](desktop/ROADMAP.md), con dependencias,
+criterios de cierre e inventario de comandos por migrar.
 
 **Versión actual: 1.57.51** · [Novedades de todas las versiones](CHANGELOG.md)
 

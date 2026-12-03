@@ -22,21 +22,44 @@ async fn bounded_read(mut reader: impl AsyncRead + Unpin) -> std::io::Result<Vec
 }
 
 pub async fn capture(mut command: Command, seconds: u64) -> Result<Output> {
-    configure(&mut command);
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    capture_command(&mut command, seconds, None).await
+}
+
+#[cfg(windows)]
+pub async fn capture_with_input(mut command: Command, seconds: u64, input: &[u8]) -> Result<Output> {
+    capture_command(&mut command, seconds, Some(input)).await
+}
+
+async fn capture_command(command: &mut Command, seconds: u64, input: Option<&[u8]>) -> Result<Output> {
+    use tokio::io::AsyncWriteExt;
+    configure(command);
+    command.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn()?;
     let _tree = TreeGuard::new(&child)?;
     let stdout = child.stdout.take().ok_or_else(|| EngineError::new("pipe", "Falta stdout."))?;
     let stderr = child.stderr.take().ok_or_else(|| EngineError::new("pipe", "Falta stderr."))?;
+    let stdin = child.stdin.take();
     let operation = async {
-        let (status, out, err) = tokio::try_join!(child.wait(), bounded_read(stdout), bounded_read(stderr))?;
+        let write = async move {
+            if let (Some(mut stdin), Some(input)) = (stdin, input) {
+                stdin.write_all(input).await?;
+                stdin.shutdown().await?;
+            }
+            Ok::<(), std::io::Error>(())
+        };
+        let (status, out, err, ()) = tokio::try_join!(child.wait(), bounded_read(stdout), bounded_read(stderr), write)?;
         let mut text = String::from_utf8_lossy(&out).into_owned();
         if !err.is_empty() { text.push('\n'); text.push_str(&String::from_utf8_lossy(&err)); }
         Ok::<Output, std::io::Error>(Output { code: status.code().unwrap_or(-1), text })
     };
     match timeout(Duration::from_secs(seconds), operation).await {
         Ok(Ok(output)) => Ok(output),
-        Ok(Err(error)) => { let _ = child.kill().await; Err(error.into()) }
+        Ok(Err(error)) => {
+            drop(_tree);
+            let _ = child.kill().await;
+            Err(error.into())
+        }
         Err(_) => {
             // Drop tree guard before waiting, so children holding pipes also exit.
             drop(_tree);

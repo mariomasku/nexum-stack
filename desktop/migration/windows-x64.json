@@ -1,0 +1,32 @@
+{
+  "id": "php-8.6.0-win-x64",
+  "architecture": "x86_64",
+  "visualCppMinimum": [14, 52, 37029],
+  "apache": {
+    "version": "2.4.71",
+    "license": "Apache-2.0",
+    "url": "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.71-261112-Win64-VS18.zip",
+    "checksumSource": "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.71-261112-Win64-VS18.zip.txt",
+    "sha256": "44961a929dff16b767b3adbcea55760a942a00239b2891dc55806be34029e1fc",
+    "bytes": 14518924,
+    "directory": "Apache24"
+  },
+  "php": {
+    "version": "8.6.0",
+    "license": "BSD-3-Clause",
+    "url": "https://downloads.php.net/~windows/releases/php-8.6.0-Win32-vs18-x64.zip",
+    "archiveUrl": "https://downloads.php.net/~windows/releases/archives/php-8.6.0-Win32-vs18-x64.zip",
+    "checksumSource": "https://www.php.net/downloads.php?os=windows&osvariant=windows-downloads",
+    "sha256": "daf3639addc12197bfea7aff8797edc78939f5d8809e0cced49d899347c337b0",
+    "bytes": 39726247
+  },
+  "mariadb": {
+    "version": "11.4.12",
+    "license": "GPL-2.0-only",
+    "url": "https://archive.mariadb.org/mariadb-11.4.12/winx64-packages/mariadb-11.4.12-winx64.zip",
+    "checksumSource": "https://archive.mariadb.org/mariadb-11.4.12/winx64-packages/sha256sums.txt",
+    "sha256": "4db7f8003d4a64ac8042b771c6d34ed04c7ffae8cf52775275b72f2bd4dd17a9",
+    "bytes": 94906278,
+    "directory": "mariadb-11.4.12-winx64"
+  }
+}

@@ -1,100 +1,39 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, errorText, terminalTask, type Diagnostic, type EngineRecord, type Operation,
-  type Query, type QueryResult, type Service, type TaskEvent } from "./api";
+import { api, errorText, terminalTask, type Diagnostic, type Operation, type Query, type TaskEvent } from "./api";
+import { Context, type AppContext, type Page, type SettingsTab } from "./context";
+import { projectPairs, readProjects, readServices, readStack, versionName, type Errors, type Store } from "./data";
+import { Sidebar, StatusBar, Topbar } from "./shell";
+import { Button, Dialog } from "./ui";
+import { Projects } from "./pages/Projects";
+import { Versions } from "./pages/Versions";
+import { Databases } from "./pages/Databases";
+import { Docker } from "./pages/Docker";
+import { Hosts, Nginx, Node, Repositories } from "./pages/Simple";
+import { Settings } from "./pages/Settings";
 
-const pages: { id: Query | "settings"; label: string; glyph: string }[] = [
-  { id: "projects", label: "Proyectos", glyph: "▣" },
-  { id: "github", label: "Repositorios", glyph: "⑂" },
-  { id: "versions", label: "Versiones de PHP", glyph: "◇" },
-  { id: "databases", label: "Bases de datos", glyph: "▤" },
-  { id: "services", label: "Servicios", glyph: "◉" },
-  { id: "docker", label: "Docker", glyph: "▦" },
-  { id: "node", label: "Node.js", glyph: "⬡" },
-  { id: "nginx", label: "Nginx", glyph: "N" },
-  { id: "hosts", label: "Dominios y hosts", glyph: "◎" },
-  { id: "mail", label: "Correo de pruebas", glyph: "✉" },
-  { id: "tunnel", label: "Túneles", glyph: "↗" },
-  { id: "cleanup", label: "Limpieza", glyph: "⌁" },
-  { id: "components", label: "Componentes", glyph: "⚙" },
-  { id: "settings", label: "Configuración", glyph: "☷" },
-];
-
-const labels: Partial<Record<Query, Record<string, string[]>>> = {
-  projects: { P: ["Proyecto", "Base de datos", "PHP", "Tipo"], E: ["Enlace", "Proyecto cargado"], W: ["Dirección"] },
-  versions: { V: ["Versión", "PHP", "Apache", "MariaDB", "FTP", "Perl", "phpMyAdmin", "Tipo", "Datos", "Aviso"] },
-  databases: { D: ["Versión", "Base de datos", "Fecha", "Tipo"], J: ["Versión", "Base marcada"] },
-  services: { S: ["Servicio", "Estado", "Puertos", "Acceso a red", "Inicio automático", "Usuario"] },
-  hosts: { F: ["Dominio", "Alias", "Carpeta", "Falseado", "HTTPS", "Certificado", "PrestaShop", "Personalizado"] },
-  docker: {
-    P: ["Proyecto", "Carpeta", "PHP", "MariaDB", "Dominio", "Estado", "BBDD", "Puerto", "Modo", "PHP elegida", "Tipo", "Versiones"],
-    C: ["Contenedor", "Imagen", "Estado", "Detalle", "Puertos", "Proyecto"],
-    I: ["Imagen", "Tamaño", "Creada"], O: ["Volumen", "Driver"],
-    S: ["Instalado", "Conectado", "Versión", "LAMPP", "Docker de sistema"],
-    B: ["Motor", "Distribución", "Preferencia"],
-  },
-  github: { G: ["Conectado", "Usuario", "Origen", "Cuenta", "Prefijos"] },
-  mail: { E: ["Instalado", "Activado", "WordPress", "En marcha", "Versión", "Web", "Disponible"] },
-};
-
-const visibleKinds: Partial<Record<Query, string[]>> = {
-  projects: ["P", "E", "W"], versions: ["V"], databases: ["D", "J"],
-  services: ["S"], hosts: ["F"], mail: ["E"],
-};
-
-function Records({ page, records, busy, native, run, loadProject }: {
-  page: Query; records: EngineRecord[]; busy: boolean; native: boolean;
-  run: (operation: Operation) => void;
-  loadProject: (record: EngineRecord) => void;
-}) {
-  const allowed = visibleKinds[page];
-  const selected = allowed ? records.filter(record => allowed.includes(record.kind)) : records;
-  const kinds = [...new Set(selected.map(record => record.kind))];
-  if (!kinds.length) return <div className="empty"><span>◇</span><h2>Sin elementos</h2>
-    <p>Motor no devuelve elementos para esta sección.</p></div>;
-  return <>{kinds.map(kind => {
-    const rows = selected.filter(record => record.kind === kind);
-    const count = Math.max(...rows.map(row => row.fields.length));
-    const headings = labels[page]?.[kind];
-    const actions = (page === "projects" && kind === "P") || (page === "versions" && kind === "V") || page === "services";
-    return <section className="card" key={kind}>
-      <div className="table-scroll"><table><thead><tr>{Array.from({ length: count }, (_, index) =>
-        <th key={index}>{headings?.[index] ?? `Dato ${index + 1}`}</th>)}{actions && <th>Acciones</th>}</tr></thead>
-        <tbody>{rows.map((row, index) => <tr key={`${row.fields[0]}-${index}`}>
-          {Array.from({ length: count }, (_, field) => <td key={field}>{page === "services" && field === 1
-            ? <span className={`badge ${row.fields[field] === "1" ? "green" : ""}`}>{row.fields[field] === "1" ? "En marcha" : "Parado"}</span>
-            : row.fields[field] || "—"}</td>)}
-          {actions && <td className="row-actions">
-            {page === "projects" && !native && <>
-              <button disabled={busy} onClick={() => loadProject(row)}>Cargar</button>
-              <button disabled={busy} onClick={() => run({ type: "clearCache", folder: row.fields[0] })}>Vaciar caché</button>
-            </>}
-            {page === "versions" && <button disabled={busy} onClick={() => run({ type: "activate", version: row.fields[0] })}>Activar</button>}
-            {page === "services" && ["apache", "mariadb", "ftp"].includes(row.fields[0]) && <>
-              <button disabled={busy} onClick={() => run({ type: "service", service: row.fields[0] as Service, action: row.fields[1] === "1" ? "stop" : "start" })}>
-                {row.fields[1] === "1" ? "Parar" : "Arrancar"}</button>
-              <button disabled={busy} onClick={() => run({ type: "service", service: row.fields[0] as Service, action: "restart" })}>Reiniciar</button>
-            </>}
-          </td>}
-        </tr>)}</tbody></table></div>
-    </section>;
-  })}</>;
-}
+// Lo que necesitan la cabecera y la barra inferior en todas las pantallas.
+const core: Query[] = ["versions", "projects", "services"];
+const pageQueries: Partial<Record<Page, Query[]>> = { projects: ["hosts", "docker"], github: ["github"], versions: ["versionCatalog", "versionDates"], docker: ["docker"], node: ["node"], nginx: ["nginx"], hosts: ["hosts"] };
+const tabQueries: Partial<Record<SettingsTab, Query[]>> = { general: ["components"], tunnel: ["tunnel"], cleanup: ["cleanup"], github: ["github"], docker: ["docker"], nginx: ["nginx"] };
+const pages = { projects: Projects, github: Repositories, versions: Versions, databases: Databases, docker: Docker, node: Node, nginx: Nginx, hosts: Hosts };
+const taskStates: Record<string, string> = { starting: "Iniciando…", running: "En marcha", output: "En marcha", progress: "En marcha",
+  password: "Espera la contraseña", succeeded: "Terminada bien", failed: "Ha fallado", cancelled: "Cancelada" };
 
 export function App() {
-  const [page, setPage] = useState<Query | "settings">("projects");
+  const [page, setPage] = useState<Page>("projects");
+  const [tab, setTab] = useState<SettingsTab>("general");
   const [diagnostic, setDiagnostic] = useState<Diagnostic | null>(null);
-  const [data, setData] = useState<QueryResult | null>(null);
-  const [overview, setOverview] = useState<QueryResult | null>(null);
+  const [store, setStore] = useState<Store>({});
+  const [errors, setErrors] = useState<Errors>({});
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [task, setTask] = useState<TaskEvent | null>(null);
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [password, setPassword] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
-  const [database, setDatabase] = useState("");
   const [project, setProject] = useState<Extract<Operation, { type: "loadProject" }> | null>(null);
   const [theme, setTheme] = useState(() => {
     try { return localStorage.getItem("nexum.theme") ?? "system"; } catch { return "system"; }
@@ -111,33 +50,44 @@ export function App() {
 
   const refresh = useCallback(async () => {
     const current = ++generation.current;
+    const live = () => mounted.current && generation.current === current;
     setLoading(true);
     setError("");
     try {
       const state = await api.diagnose();
-      if (!mounted.current || generation.current !== current) return;
+      if (!live()) return;
       setDiagnostic(state);
-      if (page === "settings" || !state.ready) { setData(null); return; }
-      const [result, summary] = await Promise.allSettled([
-        api.query(page), api.query("versions"),
-      ]);
-      if (!mounted.current || generation.current !== current) return;
-      if (result.status === "fulfilled") setData(result.value);
-      else { setData(null); setError(errorText(result.reason)); }
-      if (summary.status === "fulfilled") setOverview(summary.value);
+      if (!state.ready) { setStore({}); setErrors({}); return; }
+      // En Windows, Proyectos no pide dominios ni Docker: su motor aún no los tiene.
+      const extra = page === "settings" ? tabQueries[tab]
+        : state.platform === "windows" && page === "projects" ? []
+        : state.platform === "windows" && page === "versions" ? ["nativeStackCatalog" as const] : pageQueries[page];
+      // Cada consulta se pinta al llegar: una lenta o rota no para a las demás.
+      await Promise.all([...core, ...(extra ?? [])].map(async query => {
+        try {
+          const result = await api.query(query);
+          if (!live()) return;
+          setStore(previous => ({ ...previous, [query]: result }));
+          setErrors(previous => { const next = { ...previous }; delete next[query]; return next; });
+        } catch (reason) {
+          if (!live()) return;
+          setStore(previous => { const next = { ...previous }; delete next[query]; return next; });
+          setErrors(previous => ({ ...previous, [query]: errorText(reason) }));
+        }
+      }));
     } catch (reason) {
-      if (mounted.current && generation.current === current) setError(errorText(reason));
+      if (live()) setError(errorText(reason));
     } finally {
-      if (mounted.current && generation.current === current) setLoading(false);
+      if (live()) setLoading(false);
     }
-  }, [page]);
+  }, [page, tab]);
 
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; generation.current += 1; };
   }, []);
 
-  useEffect(() => { setData(null); void refresh(); }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   useEffect(() => {
     let disposed = false;
@@ -197,110 +147,56 @@ export function App() {
     } catch (reason) { setError(errorText(reason)); }
     finally { setPasswordBusy(false); }
   }
+  const cancel = (id: string) => void api.cancel(id).catch(reason => setError(errorText(reason)));
 
-  const records = data?.sections.flatMap(section => section.records) ?? [];
-  const overviewRecords = overview?.sections.flatMap(section => section.records) ?? [];
-  const active = overviewRecords.find(record => record.kind === "A")?.fields[0];
-  const version = overviewRecords.find(record => record.kind === "V" && record.fields[0] === active)?.fields[1];
-  const capability = diagnostic?.capabilities.find(item => item.id === page);
-  const title = pages.find(item => item.id === page)?.label ?? "Nexum";
-  const currentEvents = events.filter(event => event.id === task?.id);
-  const taskText = currentEvents.filter(event => event.message).map(event => event.message).join("\n");
+  const stack = useMemo(() => readStack(store, diagnostic?.platform), [store, diagnostic?.platform]);
+  const projects = useMemo(() => readProjects(store), [store]);
+  const services = useMemo(() => readServices(store), [store]);
+  const taskText = events.filter(event => event.id === task?.id && event.message).map(event => event.message).join("\n");
 
-  return <div className="app-shell">
-    <aside className="sidebar">
-      <div className="brand"><strong>nexum</strong><span>Dev Stack</span></div>
-      <p className="nav-caption">ENTORNO DE DESARROLLO</p>
-      <nav aria-label="Secciones">{pages.map(item => <button key={item.id} className={page === item.id ? "selected" : ""}
-        onClick={() => setPage(item.id)} aria-current={page === item.id ? "page" : undefined}>
-        <span aria-hidden="true">{item.glyph}</span>{item.label}</button>)}</nav>
-      <div className="sidebar-bottom"><span className="badge">Tauri Preview</span>
-        <small>{diagnostic ? `${diagnostic.platform} · ${diagnostic.architecture}` : "Conectando…"}</small></div>
-    </aside>
-    <div className="workspace">
-      <header className="topbar">
-        <div className="active-version"><span className="status-dot" /><div><strong>{version ? `PHP ${version}` : active || "Ninguna versión activa"}</strong>
-          <small>{active || "Selecciona una versión instalada"}</small></div></div>
-        <div className="toolbar">
-          <button disabled={busy || !active} onClick={() => void run({ type: "stack", action: "start" })}>Arrancar</button>
-          <button disabled={busy || !active} onClick={() => void run({ type: "stack", action: "stop" })}>Parar</button>
-          <span className="separator" />
-          <button onClick={() => void api.openWeb("http://localhost/").catch(reason => setError(errorText(reason)))}>Localhost ↗</button>
-          <button onClick={() => void api.openWeb("http://127.0.0.1/phpmyadmin/").catch(reason => setError(errorText(reason)))}>phpMyAdmin ↗</button>
-        </div>
-      </header>
-      <main>
-        <div className="page-heading"><div><p className="eyebrow">NEXUM DEV STACK</p><h1>{title}</h1></div>
-          <button disabled={loading} onClick={() => void refresh()}>{loading ? "Actualizando…" : "Actualizar"}</button></div>
-        <div className="notice">Migración en curso. Esta versión todavía no ofrece paridad completa.</div>
-        {diagnostic?.notices.map((notice, index) => <div className="notice" key={index}>{notice}</div>)}
-        {error && <div className="error" role="alert">{error}</div>}
-        {capability && <p className="muted">{capability.reason}</p>}
-        {data?.sections.flatMap(section => [
-          ...(section.exitCode !== 0 ? [`${section.name}: consulta terminada con código ${section.exitCode}.`] : []),
-          ...section.notices,
-        ]).map((notice, index) => <div className="notice" key={index}>{notice}</div>)}
-        {page === "settings" ? <>
-          <section className="card settings"><h2>Apariencia</h2><label>Tema
-            <select value={theme} onChange={event => setTheme(event.target.value)}>
-              <option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option>
-            </select></label></section>
-          <section className="card settings"><h2>Motor y aplicación</h2><dl>
-            <dt>Aplicación</dt><dd>{diagnostic?.appVersion ?? "—"}</dd>
-            <dt>Motor</dt><dd>{diagnostic?.engineVersion ?? "No detectado"}</dd>
-            <dt>Ubicación</dt><dd>{diagnostic?.enginePath ?? "—"}</dd>
-          </dl><p>Configuración avanzada y actualizaciones todavía pendientes de migración.</p></section>
-          <section className="card settings"><h2>Estado de migración</h2>
-            <table><thead><tr><th>Función</th><th>Estado</th></tr></thead><tbody>
-              {diagnostic?.capabilities.map(item => <tr key={item.id}><td>{pages.find(page => page.id === item.id)?.label ?? item.id}</td><td>{item.status === "connected" ? "Consulta conectada" : item.status === "partial" ? "Parcial" : "Pendiente"}</td></tr>)}
-            </tbody></table></section>
-        </> : <>
-          {page === "databases" && !native && <form className="inline-form" onSubmit={event => { event.preventDefault(); void run({ type: "createDatabase", name: database }); }}>
-            <label>Nueva base de datos<input required maxLength={64} pattern="[A-Za-z0-9_][A-Za-z0-9_-]*" value={database} onChange={event => setDatabase(event.target.value)} placeholder="nombre_base" /></label>
-            <button disabled={busy || !diagnostic?.ready} type="submit">Crear base</button>
-          </form>}
-          {page === "mail" && !native && <div className="page-actions">
-            <button disabled={busy} onClick={() => void run({ type: "mail", enabled: true })}>Activar correo de pruebas</button>
-            <button disabled={busy} onClick={() => void run({ type: "mail", enabled: false })}>Desactivar</button>
-          </div>}
-          {page === "projects" && !native && <div className="page-actions">
-            <button disabled={busy} onClick={() => void run({ type: "unloadProject" })}>Desmontar proyecto</button></div>}
-          {page === "tunnel" && !native && <div className="page-actions">
-            <button disabled={busy} onClick={() => void run({ type: "closeTunnel" })}>Cerrar túnel</button></div>}
-          {loading && !data ? <p className="muted" role="status">Consultando motor…</p> : data &&
-            <Records page={page} records={records} busy={busy} native={native} run={operation => void run(operation)}
-              loadProject={record => setProject({ type: "loadProject", folder: record.fields[0], database: record.fields[1] ?? "",
-                version: active || overviewRecords.find(item => item.kind === "V")?.fields[0] || "" })} />}
-          {!diagnostic?.ready && !loading && <div className="empty"><h2>Motor no disponible</h2><p>Instala Nexum para este sistema. Los datos existentes no se migran automáticamente.</p></div>}
-        </>}
-      </main>
-      <footer><span>{diagnostic?.ready ? "Motor detectado" : "Motor sin conectar"}</span>
-        <button onClick={() => setTaskOpen(open => !open)}>{busy ? "Tarea en marcha" : "Registro de tarea"}</button>
-        <span>Aplicación {diagnostic?.appVersion ?? "0.1.0"}</span></footer>
-    </div>
-    {project && <div className="modal-backdrop"><form className="password-dialog" role="dialog" aria-modal="true" aria-labelledby="project-title"
-      onSubmit={event => { event.preventDefault(); const operation = project; setProject(null); void run(operation); }}>
-      <h2 id="project-title">Cargar {project.folder}</h2>
-      <p>Se activa la versión elegida y el motor actualiza dominio y configuración del proyecto.</p>
-      <label>Versión instalada<select required value={project.version} onChange={event => setProject({ ...project, version: event.target.value })}>
-        <option value="" disabled>Selecciona versión</option>
-        {overviewRecords.filter(record => record.kind === "V").map(record => <option key={record.fields[0]} value={record.fields[0]}>PHP {record.fields[1]} · {record.fields[0]}</option>)}
-      </select></label>
-      <label>Base de datos<input maxLength={64} pattern="[A-Za-z0-9_][A-Za-z0-9_-]*" value={project.database} onChange={event => setProject({ ...project, database: event.target.value })} /></label>
-      <div className="page-actions"><button type="button" onClick={() => setProject(null)}>Cancelar</button><button type="submit" disabled={busy || !project.version}>Cargar proyecto</button></div>
-    </form></div>}
-    {taskOpen && <aside className="task-panel" aria-label="Tarea actual"><div className="task-title"><h2>Tarea</h2>
-      <button onClick={() => setTaskOpen(false)} aria-label="Ocultar registro">×</button></div>
-      <p className="muted">{task?.state ?? (starting ? "Iniciando…" : "Sin tareas")}</p>
+  const context: AppContext = {
+    page, tab, go: (next, nextTab) => { setPage(next); if (nextTab) setTab(nextTab); },
+    diagnostic, store, errors, stack, projects, services, busy, loading, native, ready: diagnostic?.ready ?? false,
+    run: operation => void run(operation), open: address => void api.openWeb(address).catch(reason => setError(errorText(reason))),
+    refresh: () => void refresh(), theme, setTheme,
+    load: (folder, database, version) => {
+      const item = projects.list.find(entry => entry.name === folder);
+      const target = version || stack.active || stack.versions[0]?.folder || "";
+      const pair = item && projectPairs(stack, projects, item).find(entry => entry.version.folder === target);
+      setProject({ type: "loadProject", folder, database: database ?? pair?.db ?? item?.db ?? "", version: target });
+    },
+    state: query => errors[query] !== undefined ? "error" : store[query] !== undefined ? "ready" : loading ? "loading" : "error",
+  };
+  const Current = page === "settings" ? null : pages[page];
+
+  return <Context.Provider value={context}><div className="app">
+    <Topbar error={error} taskOpen={taskOpen} setTaskOpen={setTaskOpen} progress={task?.progress ?? null} />
+    <div className="body"><Sidebar />{Current ? <main key={page}><Current /></main> : <Settings />}</div>
+    <StatusBar onTask={() => setTaskOpen(open => !open)} />
+    {project && <Dialog title={`Cargar ${project.folder}`} onClose={() => setProject(null)}>
+      <form onSubmit={event => { event.preventDefault(); const operation = project; setProject(null); void run(operation); }}>
+        <p className="dim">Se activa la versión elegida y se actualizan el dominio y la configuración del proyecto.</p>
+        <label className="field">Versión instalada<select required value={project.version} onChange={event => setProject({ ...project, version: event.target.value })}>
+          <option value="" disabled>Selecciona versión</option>
+          {stack.versions.map(version => <option key={version.folder} value={version.folder}>PHP {version.php} · {versionName(version.folder, native)}</option>)}</select></label>
+        <label className="field">Base de datos<input maxLength={64} pattern="[A-Za-z0-9_][A-Za-z0-9_\-]*" value={project.database}
+          onChange={event => setProject({ ...project, database: event.target.value })} /></label>
+        <div className="actions"><Button onClick={() => setProject(null)}>Cancelar</Button>
+          <Button primary type="submit" disabled={busy || !project.version}>Cargar proyecto</Button></div>
+      </form></Dialog>}
+    {(taskOpen || error) && <aside className="task-panel" aria-label="Tarea actual"><div className="task-title"><h2>Tarea</h2>
+      <Button onClick={() => { setTaskOpen(false); setError(""); }}>Ocultar</Button></div>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      <p className="dim">{task ? taskStates[task.state] ?? task.state : starting ? "Iniciando…" : "Sin tareas"}</p>
       <pre aria-live="polite">{taskText || "La salida de la tarea aparecerá aquí."}</pre>
-      {busy && task && <button disabled={native} onClick={() => void api.cancel(task.id).catch(reason => setError(errorText(reason)))}>Cancelar tarea</button>}
-      {busy && native && <p className="muted">Esperando operación nativa; cierre seguro antes de salir.</p>}
+      {busy && task && <div className="actions"><Button disabled={native} onClick={() => cancel(task.id)}>Cancelar tarea</Button></div>}
+      {busy && native && <p className="dim">Espera a que termine: en Windows no se puede cancelar.</p>}
     </aside>}
-    {task?.state === "password" && <div className="modal-backdrop"><form className="password-dialog" role="dialog" aria-modal="true" aria-labelledby="password-title" onSubmit={sendPassword}>
-      <h2 id="password-title">Permiso de administrador</h2><p>La tarea solicita contraseña de sudo. Se enviará únicamente al proceso autenticado de esta tarea.</p>
-      <label>Contraseña<input autoFocus type="password" autoComplete="off" value={password} onChange={event => setPassword(event.target.value)} maxLength={4096} /></label>
-      <div className="page-actions"><button type="button" onClick={() => { setPassword(""); void api.cancel(task.id).catch(reason => setError(errorText(reason))); }}>Cancelar</button>
-        <button type="submit" disabled={passwordBusy}>Continuar</button></div>
-    </form></div>}
-  </div>;
+    {task?.state === "password" && <Dialog title="Permiso de administrador" onClose={() => { setPassword(""); cancel(task.id); }}><form onSubmit={sendPassword}>
+      <p className="dim">La tarea pide la contraseña de sudo. Solo se envía al proceso de esta tarea.</p>
+      <label className="field">Contraseña<input autoFocus type="password" autoComplete="off" value={password} onChange={event => setPassword(event.target.value)} maxLength={4096} /></label>
+      <div className="actions"><Button onClick={() => { setPassword(""); cancel(task.id); }}>Cancelar</Button>
+        <Button primary type="submit" disabled={passwordBusy}>Continuar</Button></div>
+    </form></Dialog>}
+  </div></Context.Provider>;
 }

@@ -4,19 +4,40 @@ Migración en `feat/tauri-multiplatform`, desde `feat/windows-wsl-preview`.
 Tauri 2, React, TypeScript y backend Rust. Esta entrega inicia la migración;
 **todavía no sustituye Nexum actual ni ofrece paridad completa**.
 
+## Seguimiento de migración
+
+[ROADMAP.md](ROADMAP.md) es el punto de entrada: bloques por función con dependencias,
+criterios de cierre y estado separado para Windows/Linux/macOS. El
+[inventario de comandos](migration/COMMANDS.md) cubre los dispatchers Unix y el
+contrato de provisión de Windows.
+
+```sh
+npm run migration:status
+npm run migration:update
+```
+
+El primer comando solo informa; el segundo regenera documentos desde
+`migration/roadmap.json` y los dispatchers. No ejecutan pruebas, compilaciones ni
+servicios. Actualizar estado y evidencia en cada avance; el código conectado
+permanece separado de la validación real por destino.
+
 ## Estado real
 
 - Estructura de aplicación y paquetes para Windows x64, Linux x64/ARM64 y macOS Intel/Apple Silicon.
 - Instancia única; segunda apertura restaura ventana existente.
-- Navegación compartida basada en interfaz Linux, tipografía Goldman, temas claro/oscuro/sistema.
+- Diseño de la app Linux (cabecera, menú lateral, pantallas y logotipos), temas claro/oscuro/sistema.
+  Lo que aún no funciona se muestra desactivado con «Aún no disponible».
 - Contrato `Engine`: diagnóstico, consultas por dominio y operaciones tipadas.
 - Adaptador Unix sobre motor instalado; parser de registros `gui-*` y secciones `gui-vuelta`.
 - Acciones Unix iniciales: pila, versión activa, servicios, cargar/desmontar proyecto,
   vaciar caché, crear BBDD, activar/desactivar correo y cerrar túnel.
+- Nuevo tramo del 3 de diciembre: catálogo PHP con soporte/fechas, selección múltiple,
+  parche concreto por número, revisión de instalación y actualización con `--copia`
+  conectados al motor Unix. XAMPP oficial solo en Linux. Cambios aún sin compilar ni probar.
 - Puente PTY sin GTK/Swift: solicita sudo con comprobación de proceso, parentesco y terminal;
   progreso, cancelación, registro acotado en memoria y ocultación de credenciales.
-- Adaptador Windows nativo, sin WSL: descubre pilas preparadas y proyectos; supervisa
-  Apache/MariaDB mediante procesos propios y Job Objects. **Instalador automático pendiente.**
+- Adaptador Windows nativo sin WSL. Provisiona una pila x64 desde Versiones y supervisa
+  Apache/MariaDB mediante procesos propios y Job Objects. Instalación funcional pendiente de validar.
 - Workflow de compilación exclusivamente manual. No se ha ejecutado.
 
 Comprobados build frontend, `cargo check --locked`, build nativo release sin
@@ -74,7 +95,22 @@ Intel sigue pendiente aunque la aplicación tenga destino Intel.
 
 ## Windows nativo
 
-No llama `wsl.exe`, Bash ni adaptadores GTK. Usa `%LOCALAPPDATA%\Nexum`:
+En **Versiones de PHP › Instalar versión…**, selecciona y confirma la pila PHP
+8.6.0 TS, Apache 2.4.71 y MariaDB 11.4.12. Si falta Visual C++ Redistributable x64
+14.52.37029 o posterior, el diálogo ofrece acceso a la descarga de Microsoft.
+
+El [manifiesto x64](migration/windows-x64.json) fija URL, licencia, tamaño y
+SHA-256 publicado de cada ZIP. Nexum verifica los tres archivos y limita la
+extracción a una carpeta temporal privada. Genera la configuración, inicializa
+MariaDB sin escucha y registra la pila con un renombrado atómico dentro de
+`%LOCALAPPDATA%\Nexum\stacks`. La carpeta y el fichero de credenciales quedan
+limitados al usuario y SYSTEM mediante ACL de Windows. Cada pila conserva los
+avisos de licencia de sus distribuciones.
+
+Activa la pila desde **Versiones** y arráncala desde la cabecera. La primera pila
+usa `127.0.0.1:8080` para Apache y `127.0.0.1:3307` para MariaDB. **Abrir
+localhost** en el menú abre la página local de PHP. No requiere WSL ni registra
+servicios del sistema.
 
 ```text
 Nexum/
@@ -89,19 +125,19 @@ Nexum/
     conf/httpd.conf
     conf/my.ini
     conf/client.ini
+    data/
+    htdocs/
     logs/
 ```
 
-`stack.json` contiene `id`, `php`, `apache` y `mariadb` como cadenas. La supervisión
-solo admite esta disposición local preparada; no descarga ni inicializa componentes.
-La configuración Apache debe definir rutas absolutas y PidFile propio; MariaDB requiere
-datos ya inicializados y `client.ini` con credenciales de parada. Se debe limitar escucha
-a loopback. La UI muestra puertos/exposición como no verificados: no los deduce de memoria.
+`stack.json` contiene `id`, `php`, `apache` y `mariadb` como cadenas. Las pilas
+creadas por el instalador incluyen `managed: true`. Para pilas registradas
+previamente, la UI sigue mostrando puerto y exposición como no verificados.
 
-No se debe preparar manualmente una pila con datos importantes para probar esta preview.
-La provisión segura, catálogo con SHA-256, runtime Visual C++, configuración generada,
-hosts/certificados con UAC e importación de datos siguen pendientes. No se ha trasladado
-ningún dato de WSL a Windows ni se han instalado servicios globales.
+La operación limpia su carpeta temporal al fallar. Un cierre forzado puede dejar
+una carpeta privada `.install-*` fuera del inventario. La recuperación de esos
+restos, la cancelación nativa, phpMyAdmin/FTP/Perl, hosts/certificados y la
+importación explícita de WSL siguen pendientes.
 
 Windows intenta parada normal de Apache y MariaDB antes de cerrar aplicación. Si falla,
 mantiene ventana abierta. Una terminación forzada del proceso o del sistema cierra Job
