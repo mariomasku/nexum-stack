@@ -103,6 +103,9 @@ fn operation_args(operation: Operation) -> Result<Vec<String>> {
         }
         Operation::UpdateVersion { version } => vec!["actualizar".into(), identifier(&version)?.into(), "--copia".into()],
         Operation::InstallNativeStack { .. } => return Err(EngineError::new("unsupportedPlatform", "Esta pila requiere Windows x64.")),
+        Operation::InstallPhpMyAdmin { .. } => return Err(EngineError::new("unsupportedPlatform", "Este instalador de phpMyAdmin requiere Windows x64.")),
+        Operation::InstallPerl { .. } => return Err(EngineError::new("unsupportedPlatform", "Este instalador de Perl requiere Windows x64.")),
+        Operation::InstallFtp { .. } => return Err(EngineError::new("unsupportedPlatform", "Este servidor FTP requiere Windows x64.")),
         Operation::Service { service, action } => vec!["servicio".into(), service.key().into(), match action {
             ServiceAction::Start => "start", ServiceAction::Stop => "stop", ServiceAction::Restart => "restart",
         }.into()],
@@ -115,6 +118,12 @@ fn operation_args(operation: Operation) -> Result<Vec<String>> {
         Operation::UnloadProject => vec!["desmontar-proyecto".into()],
         Operation::ClearCache { folder } => vec!["vaciar-cache".into(), project_name(&folder)?.into()],
         Operation::CreateDatabase { name } => vec!["crear-bd".into(), database_name(&name)?.into()],
+        Operation::BackupDatabase { .. } => return Err(EngineError::new("unsupportedPlatform", "Esta copia privada requiere Windows x64.")),
+        Operation::ExportDatabase { .. } | Operation::CopyDatabase { .. }
+        | Operation::MarkDatabase { .. } | Operation::DeleteDatabase { .. } =>
+            return Err(EngineError::new("unsupportedPlatform", "Esta operación SQL requiere Windows x64.")),
+        Operation::ImportDatabase { .. } => return Err(EngineError::new("unsupportedPlatform", "Esta importación requiere Windows x64.")),
+        Operation::RecoverDatabase { .. } => return Err(EngineError::new("unsupportedPlatform", "Esta recuperación requiere Windows x64.")),
         Operation::Mail { enabled } => vec!["correo".into(), if enabled { "si" } else { "no" }.into()],
         Operation::CloseTunnel => vec!["tunel-cerrar".into()],
     };

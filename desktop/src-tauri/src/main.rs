@@ -5,6 +5,8 @@ mod model;
 mod process;
 mod protocol;
 mod tasks;
+#[cfg(windows)]
+mod native_task;
 
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use tauri::{Emitter, Manager};
@@ -56,13 +58,40 @@ async fn task_password(id: String, password: String, state: tauri::State<'_, App
 #[tauri::command]
 async fn cancel_task(id: String, state: tauri::State<'_, AppState>) -> Result<()> {
     #[cfg(windows)]
-    { let _ = (id, state); Err(EngineError::new("notCancellable", "Esta operación nativa debe terminar su cierre seguro.")) }
+    { state.tasks.cancel_native(&id) }
     #[cfg(unix)]
     { state.tasks.input(&id, None).await }
 }
 
 #[tauri::command]
 fn task_history(state: tauri::State<'_, AppState>) -> Vec<TaskEvent> { state.tasks.history() }
+
+#[tauri::command]
+async fn select_sql_file() -> Result<Option<String>> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(|| {
+            rfd::FileDialog::new().set_title("Seleccionar volcado SQL").add_filter("Volcados SQL", &["sql", "gz", "zip"])
+                .pick_file().map(|path| path.to_string_lossy().into_owned())
+        }).await.map_err(|_| EngineError::new("fileDialog", "No se pudo abrir el selector SQL."))
+    }
+    #[cfg(not(windows))]
+    { Err(EngineError::new("unsupportedPlatform", "Este selector requiere Windows.")) }
+}
+
+#[tauri::command]
+async fn select_sql_export() -> Result<Option<String>> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(|| {
+            rfd::FileDialog::new().set_title("Exportar SQL a un archivo nuevo")
+                .set_file_name("base-exportada.sql").add_filter("SQL", &["sql"])
+                .save_file().map(|path| path.to_string_lossy().into_owned())
+        }).await.map_err(|_| EngineError::new("fileDialog", "No se pudo abrir el selector de destino SQL."))
+    }
+    #[cfg(not(windows))]
+    { Err(EngineError::new("unsupportedPlatform", "Este selector requiere Windows.")) }
+}
 
 #[tauri::command]
 fn open_web(address: String, app: tauri::AppHandle) -> Result<()> {
@@ -109,7 +138,7 @@ fn main() {
             closing: AtomicBool::new(false), queries: tokio::sync::Semaphore::new(2),
         })
         .invoke_handler(tauri::generate_handler![diagnose, query_engine, start_operation,
-            task_password, cancel_task, task_history, open_web])
+            task_password, cancel_task, task_history, open_web, select_sql_file, select_sql_export])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();

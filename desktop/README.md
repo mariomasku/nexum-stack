@@ -37,15 +37,41 @@ permanece separado de la validación real por destino.
 - Puente PTY sin GTK/Swift: solicita sudo con comprobación de proceso, parentesco y terminal;
   progreso, cancelación, registro acotado en memoria y ocultación de credenciales.
 - Adaptador Windows nativo sin WSL. Provisiona una pila x64 desde Versiones y supervisa
-  Apache/MariaDB mediante procesos propios y Job Objects. Instalación funcional pendiente de validar.
+  Apache/MariaDB mediante procesos propios y Job Objects. Instalación, arranque
+  y parada comprobados en un perfil descartable.
 - Workflow de compilación exclusivamente manual. No se ha ejecutado.
 
 Comprobados build frontend, `cargo check --locked`, build nativo release sin
 instalador y arranque/cierre de `dev`
 en Windows x64 durante revisión solicitada el 2 de diciembre de 2026.
-Sin validación funcional de motores ni de Linux/macOS. Los destinos
+En Windows x64 se validó también el recorrido de la primera pila. Linux/macOS
+siguen pendientes de validación funcional. Los destinos
 son objetivos de empaquetado, no plataformas ya certificadas. Consulta
 [matriz de paridad](PARITY.md) y [validación pendiente](VALIDATION.md).
+
+## Exportar, duplicar y borrar bases en Windows
+
+En Bases de datos, con MariaDB activo, cada base de la pila activa permite crear
+una copia SQL privada, exportarla a un archivo nuevo o duplicarla con otro nombre.
+La exportación abre un selector y confirma destino; no sustituye archivos.
+El destino debe admitir permisos privados de Windows. La duplicación crea una
+base nueva en la misma pila; copiar entre versiones sigue pendiente.
+
+Los volcados bloquean escrituras mientras se generan y se conservan en backups
+dentro de la pila. Si una duplicación falla, el destino nuevo se conserva para
+revisión. Objetos con DEFINER y referencias al esquema original requieren atención;
+Nexum no reescribe el SQL. Estas acciones están conectadas en código, pendientes
+de compilación y validación. El ejecutable release anterior no las incluye.
+Consulta [VALIDATION.md](VALIDATION.md) antes de la siguiente sesión de pruebas.
+
+El interruptor por base guarda una marca «Para borrar» entre sesiones. No borra
+datos. La papelera abre una confirmación que exige escribir el nombre exacto;
+Nexum guarda una copia SQL antes de enviar el borrado. Si la copia falla, no borra.
+Detén escrituras del proyecto antes de confirmar: los cambios posteriores al
+volcado no estarán en la copia. Archivos y configuración del proyecto se conservan.
+Las copias de bases borradas aparecen en Recuperación SQL para restaurar o
+resolver el aviso conservando el archivo. Marcado y borrado también están pendientes
+de compilación y validación; no hay borrado automático de bases marcadas.
 
 ## Preparación y desarrollo
 
@@ -112,6 +138,64 @@ usa `127.0.0.1:8080` para Apache y `127.0.0.1:3307` para MariaDB. **Abrir
 localhost** en el menú abre la página local de PHP. No requiere WSL ni registra
 servicios del sistema.
 
+Para añadir phpMyAdmin 5.2.3, para Apache y usa **Versiones de PHP › Componentes**.
+Nexum verifica el ZIP oficial y añade la configuración privada. Al arrancar Apache,
+**Bases de datos › phpMyAdmin** abre `http://127.0.0.1:8080/phpmyadmin/`. Usa las
+credenciales del `conf/client.ini` de esa pila. Login, consulta SELECT, logout
+y restricciones HTTP comprobados con PHP 8.6.0 en un perfil descartable.
+
+En **Componentes**, la columna **Perl** permite instalar Strawberry Perl portable
+5.42.3.1 para cada pila gestionada. El instalador verifica el ZIP oficial y ejecuta
+una comprobación de versión antes de registrar el componente. El intérprete queda
+en `perl/perl/bin/perl.exe` dentro de la pila y conserva las licencias incluidas.
+Descarga de 305 MB, con aproximadamente 1 GB extraído. Para Apache antes de
+instalar Perl. Tras instalar e iniciar Apache, la página
+`http://127.0.0.1:8080/cgi-bin/nexum.cgi` ejecuta el intérprete. Los scripts
+se guardan en `perl/cgi-bin` dentro de la pila. Código pendiente de compilar y validar.
+
+La columna **FTP** de Componentes prepara una cuenta privada por pila. El servidor
+libunftp viene integrado en el backend Rust. Arráncalo manualmente desde
+**Servicios** y conecta en modo pasivo a `127.0.0.1:2121`, con puertos de datos
+50000–50009. La cuenta está en `ftp/credentials.json` y la raíz es `htdocs`.
+Al parar la pila, cambiar la activa o cerrar Nexum, FTP solicita el cierre de
+sesiones con diez segundos de gracia. Cada arranque de FTP es manual.
+Implementación pendiente de compilación y validación funcional en Windows.
+
+En **Bases de datos**, el listado y **Nueva BBDD…** operan sobre la pila activa
+gestionada con MariaDB iniciado por Nexum. Se usan las credenciales privadas de
+la pila. Las bases del sistema se excluyen del listado y se protegen al crear.
+Apache puede estar parado. Las pilas paradas quedan como **Sin consultar**.
+Cada base de usuario ofrece **Crear copia SQL**. Después de confirmar, Nexum
+genera el volcado en `backups/database-<identificador>/database.sql` dentro de
+la pila. Incluye datos, rutinas, eventos y triggers. La tarea muestra la ruta.
+MariaDB bloquea escrituras mientras dura el volcado. El fichero se publica al
+terminar correctamente y conserva metadatos de origen. Código pendiente de
+compilación y validación.
+
+El bloque **Subir o actualizar una BBDD** permite elegir un fichero .sql, .sql.gz o ZIP local y
+una base existente de la pila activa. La confirmación reemplaza su contenido
+después de completar una copia privada. El cliente recibe el volcado por stdin,
+con sandbox y una cuenta temporal limitada a la base. Si falla, Nexum intenta
+restaurar la copia previa. El directorio de copia conserva import.json con estado,
+origen y cuenta temporal. Las operaciones interrumpidas muestran un aviso al
+consultar las bases. Los comprimidos se preparan en fichero privado antes de
+crear la copia y reemplazar datos. Admite ZIP con un único SQL, hasta 32 GiB
+descomprimidos y treinta minutos de preparación. Implementación sin validar.
+
+El selector **Proyecto** permite asociar la base a una carpeta de projects
+existente. Se guarda la asociación por pila en conf/project-links.json tras una
+importación correcta. La opción predeterminada conserva la asociación actual.
+Los ajustes de conexión de WordPress/PrestaShop y carga del proyecto siguen pendientes.
+Los volcados con vistas, triggers, rutinas o eventos pueden requerir tratamiento
+de DEFINER todavía pendiente. Si dependen de la cuenta temporal, la operación
+falla e intenta restaurar la copia.
+
+Las operaciones interrumpidas aparecen en **Bases de datos › Importaciones
+pendientes de revisión**. Puedes restaurar la copia previa, guardando antes otra
+del estado actual, o confirmar conservación de los datos actuales y retirada de
+la cuenta temporal. La copia original permanece en backups. Cambios posteriores
+al último release, pendientes de compilación y prueba.
+
 ```text
 Nexum/
   active                         # identificador de pila activa
@@ -136,7 +220,7 @@ previamente, la UI sigue mostrando puerto y exposición como no verificados.
 
 La operación limpia su carpeta temporal al fallar. Un cierre forzado puede dejar
 una carpeta privada `.install-*` fuera del inventario. La recuperación de esos
-restos, la cancelación nativa, phpMyAdmin/FTP/Perl, hosts/certificados y la
+restos, validación de cancelación nativa, FTP y Perl CGI, hosts/certificados y la
 importación explícita de WSL siguen pendientes.
 
 Windows intenta parada normal de Apache y MariaDB antes de cerrar aplicación. Si falla,
@@ -145,6 +229,12 @@ Objects; no equivale a parada limpia de MariaDB. El comportamiento debe validars
 datos descartables antes de admitir bases reales.
 
 ## Recursos y licencias
+
+Las tareas Windows muestran progreso por fase. Descargas y extracción usan
+porcentajes del componente actual. La preparación de comprimidos informa MiB.
+Cancelar tarea interrumpe preparación y descargas de forma cooperativa.
+La copia previa, la aplicación de cambios y la restauración bloquean cancelación
+hasta terminar. Estos cambios requieren recompilación y validación.
 
 Iconos derivados de `ayuda/img/nexum.png`; fuente de `ayuda/fuentes/Goldman-Regular.ttf`
 con licencia OFL incluida. La migración no cambia licencia del proyecto existente.

@@ -22,6 +22,13 @@ url = "2"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+flate2 = "1"
+rfd = { version = "0.15", default-features = false }
+async-trait = "0.1"
+libunftp = { version = "=0.25.1", default-features = false, features = ["ring"] }
+unftp-core = "=0.1.1"
+unftp-sbe-fs = "=0.4.1"
+slog = "2"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
 sha2 = "0.11"
 zip = { version = "4.6", default-features = false, features = ["deflate"] }

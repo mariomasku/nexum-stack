@@ -4,7 +4,7 @@ import type { EngineRecord, Query, QueryResult } from "./api";
 export type Store = Partial<Record<Query, QueryResult>>;
 export type Errors = Partial<Record<Query, string>>;
 
-export interface Version { folder: string; php: string; apache: string; mariadb: string; ftp: string; perl: string; pma: string; kind: string; owner: string }
+export interface Version { folder: string; php: string; apache: string; mariadb: string; ftp: string; perl: string; pma: string; kind: string; owner: string; managed?: boolean }
 export interface Project { name: string; db: string; php: string; kind: string }
 export interface Service { name: string; running: boolean; ports: string; open: string; auto: string; user: string }
 export interface Host { name: string; alias: string; folder: string; fake: boolean; https: boolean; prestashop: boolean; custom: boolean }
@@ -29,17 +29,22 @@ export function readStack(store: Store, platform?: string) {
   const versions: Version[] = rows(result, "V", 8).map(({ fields: f }) => ({
     folder: f[0], php: f[1], apache: f[2], mariadb: f[3], ftp: f[4], perl: f[5], pma: f[6],
     kind: platform === "macos" ? "macOS" : f[7], owner: platform === "macos" ? f[0] : f[8] || f[0],
+    managed: platform === "windows" && f[9] === "1",
   }));
   const mail = rows(result, "E", 7)[0]?.fields;
   return {
     loaded: result !== undefined,
     active: active?.[0] ?? "",
     running: active?.[1] === "1",
+    phpMyAdminUrl: platform === "windows" ? active?.[2] ?? "" : "http://127.0.0.1/phpmyadmin/",
     versions,
-    databases: rows(result, "D", 2).map(({ fields: f }) => ({
+    databases: rows(platform === "windows" ? store.databases : result, "D", 2)
+      .filter(({ fields: f }) => platform !== "windows" || f[0] === active?.[0]).map(({ fields: f }) => ({
       version: f[0], name: f[1], changed: /^\d+$/.test(f[2] ?? "") ? Number(f[2]) : 0, imported: f[3] === "i",
     })),
-    marks: new Set(rows(result, "J", 2).map(({ fields: f }) => `${f[0]}|${f[1]}`)),
+    marks: new Set(rows(platform === "windows" ? store.databases : result, "J", 2)
+      .filter(({ fields: f }) => platform !== "windows" || f[0] === active?.[0])
+      .map(({ fields: f }) => `${f[0]}|${f[1]}`)),
     mail: mail ? {
       installed: mail[0] === "1", on: mail[1] === "1", running: mail[3] === "1", version: mail[4],
       url: mail[5]?.startsWith("http://127.0.0.1:") ? mail[5] : "http://127.0.0.1:8025/",

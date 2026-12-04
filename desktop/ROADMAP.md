@@ -1,6 +1,6 @@
 # Roadmap de migración completa a Tauri
 
-Actualizado: 2026-12-03. Rama: `feat/tauri-multiplatform`.
+Actualizado: 2026-12-04. Rama: `feat/tauri-multiplatform`.
 
 Fuente de seguimiento: [migration/roadmap.json](migration/roadmap.json). Este documento se genera; editar fuente y ejecutar `npm run migration:update`.
 
@@ -9,12 +9,14 @@ Fuente de seguimiento: [migration/roadmap.json](migration/roadmap.json). Este do
 ## Trabajo activo y siguiente entrega
 
 - **M01 · Reproducir diseño original en todas las pantallas y diálogos.** Comparación por pantalla con capturas originales; navegación, iconos, tamaños, foco y estados equivalentes.
+- **M03 · Tareas, progreso, sudo, cancelación, exclusión y recuperación.** Cancelación y cierre seguro, secretos ocultos, bloqueos por recurso y recuperación tras interrupción; sin descendientes propios huérfanos.
 - **V01 · Catálogo PHP, soporte, fechas y parche concreto.** Catálogo actualizado, soporte y fechas correctas; selector de parches publicados y errores de red recuperables.
 - **V02 · Instalar versiones PHP y XAMPP compatibles.** Selección, revisión, ejecución real y resultado por versión; sin activar ni modificar instalaciones ajenas automáticamente.
-- **W01 · Provisión Windows: catálogo verificable y descarga.** Manifest por arquitectura con origen, versión, licencia y SHA-256; descarga acotada, extracción segura y runtime C++ diagnosticado.
-- **W02 · Provisión Windows: configuración e inicialización privadas.** Apache/PHP/MariaDB operativos sin configuración manual, loopback, secretos protegidos, instalación atómica y reversión al fallar.
+- **W03 · Alternativas Windows para FTP/Perl/phpMyAdmin y componentes.** Equivalentes disponibles o limitación real documentada; componentes/licencias compatibles sin ocultar trabajo pendiente.
+- **P05 · BBDD: consulta, autenticación e importación con copia.** SQL/gzip/zip grandes, progreso, copia antes de reemplazar, selección de proyecto y recuperación de fallo/interrupción.
+- **P06 · BBDD: exportar, copiar, borrar y marcar.** Copias verificables, compatibilidad entre versiones y protección ante destino existente; nunca copiar datadir entre SO.
 
-Validar W01/W02 en Windows x64 sin WSL cuando se autoricen las pruebas, desde la instalación en un perfil descartable hasta la parada de Apache/MariaDB y la comprobación de limpieza. Corregir fallos antes de iniciar W03, empezando por phpMyAdmin.
+Continuar P06 con selección de pila destino gestionada y comprobación de compatibilidad para copia SQL entre versiones, sin sobrescribir bases existentes ni copiar datadir. Cuando se soliciten pruebas, validar marcas persistentes, borrado con copia previa y recuperación tras interrupción, además de exportación y duplicación. Código posterior al último release pendiente de compilar.
 
 ## Reglas y definición de terminado
 
@@ -61,7 +63,7 @@ Fuentes: [desktop/src-tauri/src/tasks.rs](src-tauri/src/tasks.rs), [desktop/src-
 | V05 | Activación, arranque y configuración de servicios | Parcial | Parcial | Parcial | M03 |
 | W01 | Provisión Windows: catálogo verificable y descarga | Código conectado | No aplica | No aplica | M02, M03 |
 | W02 | Provisión Windows: configuración e inicialización privadas | Código conectado | No aplica | No aplica | W01 |
-| W03 | Alternativas Windows para FTP/Perl/phpMyAdmin y componentes | Pendiente | No aplica | No aplica | W02 |
+| W03 | Alternativas Windows para FTP/Perl/phpMyAdmin y componentes | Parcial | No aplica | No aplica | W02 |
 
 **V01 — Cierre:** Catálogo actualizado, soporte y fechas correctas; selector de parches publicados y errores de red recuperables.
 Fuentes: [desktop/src/versionCatalog.ts](src/versionCatalog.ts), [desktop/src/pages/InstallVersions.tsx](src/pages/InstallVersions.tsx), [src/linux/ventana/10-app-instalar.py](../src/linux/ventana/10-app-instalar.py).
@@ -85,6 +87,7 @@ Fuentes: [desktop/migration/windows-x64.json](migration/windows-x64.json), [desk
 Fuentes: [desktop/src-tauri/src/engine/windows/provision.rs](src-tauri/src/engine/windows/provision.rs), [desktop/src-tauri/src/engine/windows.rs](src-tauri/src/engine/windows.rs), [desktop/VALIDATION.md](VALIDATION.md).
 
 **W03 — Cierre:** Equivalentes disponibles o limitación real documentada; componentes/licencias compatibles sin ocultar trabajo pendiente.
+Fuentes: [desktop/migration/windows-x64.json](migration/windows-x64.json), [desktop/src-tauri/src/engine/windows/provision.rs](src-tauri/src/engine/windows/provision.rs), [desktop/src/pages/Versions.tsx](src/pages/Versions.tsx).
 
 ## 2 · Proyectos y bases de datos
 
@@ -94,8 +97,8 @@ Fuentes: [desktop/src-tauri/src/engine/windows/provision.rs](src-tauri/src/engin
 | P02 | Nuevo proyecto, carpetas existentes y clonado | Pendiente | Pendiente | Pendiente | P01, I03 |
 | P03 | WordPress/PrestaShop, administrador, caché y medios | Pendiente | Parcial | Parcial | P01, P05 |
 | P04 | Actualizar, exportar, medir y borrar proyectos | Pendiente | Pendiente | Pendiente | P02, P05 |
-| P05 | BBDD: consulta, autenticación e importación con copia | Pendiente | Parcial | Parcial | V05, M03 |
-| P06 | BBDD: exportar, copiar, borrar y marcar | Pendiente | Pendiente | Pendiente | P05 |
+| P05 | BBDD: consulta, autenticación e importación con copia | Parcial | Parcial | Parcial | V05, M03 |
+| P06 | BBDD: exportar, copiar, borrar y marcar | Parcial | Pendiente | Pendiente | P05 |
 | P07 | Seguridad/reparación de pilas y BBDD del sistema | Pendiente | Pendiente | Pendiente | P05, I02 |
 
 **P01 — Cierre:** Selección de versión/BBDD/dominio coherente; mismo proyecto, rutas con espacios y rollback al cancelar.
@@ -108,9 +111,10 @@ Fuentes: [desktop/src/pages/Projects.tsx](src/pages/Projects.tsx), [desktop/src/
 **P04 — Cierre:** Cambios Git revisables, exportación completa, tamaños reales y borrado con impacto/copia explícitos.
 
 **P05 — Cierre:** SQL/gzip/zip grandes, progreso, copia antes de reemplazar, selección de proyecto y recuperación de fallo/interrupción.
-Fuentes: [desktop/src/pages/Databases.tsx](src/pages/Databases.tsx), [src/linux/bash/25-cargar-bases-datos-version.sh](../src/linux/bash/25-cargar-bases-datos-version.sh).
+Fuentes: [desktop/src/pages/Databases.tsx](src/pages/Databases.tsx), [desktop/src-tauri/src/engine/windows/databases.rs](src-tauri/src/engine/windows/databases.rs), [src/linux/bash/25-cargar-bases-datos-version.sh](../src/linux/bash/25-cargar-bases-datos-version.sh).
 
 **P06 — Cierre:** Copias verificables, compatibilidad entre versiones y protección ante destino existente; nunca copiar datadir entre SO.
+Fuentes: [desktop/src-tauri/src/engine/windows/databases.rs](src-tauri/src/engine/windows/databases.rs), [desktop/src/pages/Databases.tsx](src/pages/Databases.tsx).
 
 **P07 — Cierre:** Avisos reales, copia antes de reparación, phpMyAdmin y tablas de sistema protegidos; no exponer servicios a red.
 
@@ -196,7 +200,7 @@ Fuentes: [.github/workflows/tauri-manual.yml](../.github/workflows/tauri-manual.
 
 | Destino | Evidencia actual |
 |---|---|
-| Windows x64 | 2026-12-02: Check Rust, build frontend/release y arranque/cierre de versión anterior. Cambios del 3 de diciembre sin comprobar. [Registro](VALIDATION.md) |
+| Windows x64 | 2026-12-03: W01/W02 con instalación desde Versiones, activación, PHP y autenticación MariaDB en loopback, parada y limpieza verificadas. Casos de fallo y otras funciones Windows pendientes. [Registro](VALIDATION.md) |
 | Linux x64 | Pendiente |
 | Linux ARM64 | Pendiente |
 | macOS Intel | Pendiente |
@@ -206,7 +210,22 @@ Fuentes: [.github/workflows/tauri-manual.yml](../.github/workflows/tauri-manual.
 
 - **2026-12-02:** Base Tauri y correcciones de macros, préstamos Rust y watcher Windows. Commit de4dcf8; validación inicial documentada.
 - **2026-12-03:** Conservada reconstrucción visual existente sin commit. Roadmap, inventario fuente, catálogo PHP y acciones Unix de instalación/actualización conectados. Sin nuevas pruebas.
-- **2026-12-03:** W01/W02 conectados en Windows x64. Catálogo con SHA-256 publicado, provisión en área privada, inicialización de MariaDB sin escucha y registro al completar. Validación funcional pendiente. M03 sigue parcial por cancelación nativa, progreso y recuperación tras terminación forzada.
+- **2026-12-03:** W01/W02 conectados en Windows x64. Catálogo con SHA-256 publicado, provisión en área privada, inicialización de MariaDB sin escucha y registro al completar. M03 sigue parcial por cancelación nativa, progreso y recuperación tras terminación forzada.
+- **2026-12-03:** Commit 77b608a con W01/W02 y reconstrucción visual. Validación posterior: compilación, catálogo/rechazo con Visual C++ antiguo, verificación y extracción de los ZIP reales e inicialización de MariaDB sin escucha.
+- **2026-12-03:** Primera pila Windows x64 instalada desde Versiones con Visual C++ 14.52.37029. Arranque, autenticación de MariaDB y PHP en loopback, parada y limpieza comprobados. Parada de Apache corregida con el evento WinNT del proceso propio.
+- **2026-12-03:** W03 parcial. Instalador opcional de phpMyAdmin 5.2.3 conectado a Componentes en Windows x64, con ZIP verificado, instalación privada, acceso HTTP local y login por cookie. Compilación y compatibilidad funcional con PHP 8.6 pendientes. FTP y Perl pendientes.
+- **2026-12-03:** Validación W03 en Windows x64. Build frontend, check Rust y prueba funcional con PHP 8.6.0 correctos. phpMyAdmin instala, autentica, ejecuta SELECT y cierra sesión. Recursos y restricciones de rutas/Host comprobados. Procesos, puertos y perfiles temporales recogidos.
+- **2026-12-03:** Strawberry Perl portable 5.42.3.1 conectado a Componentes con tamaño y SHA-256 publicados, extracción privada y comprobación de versión antes del registro. Sin compilar ni probar este tramo.
+- **2026-12-03:** W03 ampliado con FTP nativo integrado mediante libunftp 0.25.1 y almacenamiento restringido a htdocs. Cuenta privada por pila, arranque manual, control loopback, modo pasivo y cierre con periodo de gracia. Perl CGI conectado a Apache mediante configuración privada. Dependencias Rust resueltas sin compilar. Validación funcional pendiente.
+- **2026-12-04:** P05 parcial en Windows. Consulta y creación de bases conectadas a MariaDB supervisado de la pila activa gestionada, usando credenciales privadas. Bases del sistema excluidas y protegidas. UI muestra alcance y disponibilidad sin atribuir bases a pilas paradas. Sin compilación ni pruebas nuevas.
+- **2026-12-04:** Copia SQL privada conectada desde Bases de datos para la pila activa, con confirmación, bloqueo de escrituras durante volcado, metadatos y publicación del fichero tras éxito. Corregido carácter accidental en SELECT del listado. Sin compilar ni probar este tramo.
+- **2026-12-04:** Importación .sql conectada a selector Windows y confirmación de reemplazo. Copia previa, cuenta temporal limitada a la base, cliente sandbox, lectura en flujo y restauración automática al fallar. Registro persistente y avisos de operaciones interrumpidas. gzip/zip y recuperación guiada pendientes.
+- **2026-12-04:** Compilación Windows x64 release completada con frontend integrado y archivo de bloqueo. Incluye W03 y cambios SQL P05. Nueve avisos de código sin usar. Lanzador con perfil aislado y dos SQL de ejemplo preparados en target/release para pruebas manuales. Validación funcional pendiente.
+- **2026-12-04:** Recuperación SQL conectada desde registros persistentes en Bases de datos. Confirmación para restaurar copia previa o conservar datos actuales y retirar cuenta temporal. Copia adicional del estado actual antes de restaurar. Validación de identificador, pila, base, rutas y definición del esquema. Sin compilar ni probar estos cambios posteriores al release.
+- **2026-12-04:** P05 ampliado con .sql.gz y ZIP de un único SQL, preparación en flujo a fichero privado antes de modificar bases, límites de tamaño y tiempo y limpieza al terminar. Selección de proyecto con asociación persistente por pila tras éxito. Sin compilar ni probar. P06 refleja la copia SQL ya conectada, quedando otras acciones pendientes.
+- **2026-12-04:** M03 ampliado en Windows con contexto de tarea, progreso por fase y cancelación cooperativa de descargas, extracción y preparación de comprimidos. Fases críticas bloquean cancelación antes de modificar datos. Terminal cancelled conectado y recogida de fallos inesperados de la tarea. Compilación y pruebas pendientes.
+- **2026-12-04:** P06 ampliado con selector de exportación SQL a archivo nuevo y publicación que rechaza destinos ocupados. Duplicación en base nueva de la pila activa reutiliza copia, cuenta limitada, importación y recuperación. Sin compilar ni probar. Copia entre versiones, borrado y marcado pendientes.
+- **2026-12-04:** P06 ampliado con marcado persistente por pila y borrado con confirmación exacta del nombre en UI y backend, volcado previo sincronizado y registro antes de DROP DATABASE. Copias de bases borradas disponibles en Recuperación SQL; interrupciones quedan para revisión. Protegidas bases del sistema y cambio de pila activa. Marcar no borra datos. Contratos, consulta J/E e inventario actualizados. Sin compilar ni probar; copia entre versiones pendiente.
 
 ## Cobertura de los motores existentes
 

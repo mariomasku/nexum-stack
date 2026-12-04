@@ -29,7 +29,7 @@ export function Sidebar() {
       onClick={() => go(item.id)}>{item.icon}<span>{item.label}</span></button>)}</div></div>)}</nav>;
 }
 
-const serviceNames: Record<string, string> = { apache: "Apache", mariadb: "MariaDB", ftp: "FTP (ProFTPD)" };
+const serviceNames: Record<string, string> = { apache: "Apache", mariadb: "MariaDB", ftp: "FTP" };
 
 function Services() {
   const { services, busy, run, stack, native, state, errors } = useApp();

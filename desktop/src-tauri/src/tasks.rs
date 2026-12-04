@@ -13,6 +13,8 @@ struct Active {
 struct Inner {
     active: Option<Active>,
     history: VecDeque<TaskEvent>,
+    #[cfg(windows)]
+    native: Option<crate::native_task::Control>,
 }
 
 #[derive(Clone, Default)]
@@ -139,30 +141,52 @@ impl Tasks {
     }
 
     #[cfg(windows)]
+    pub fn cancel_native(&self, id: &str) -> Result<()> {
+        let control = {
+            let inner = self.0.lock().unwrap_or_else(|error| error.into_inner());
+            if !inner.active.as_ref().is_some_and(|active| active.id == id) {
+                return Err(EngineError::new("taskMissing", "La tarea ya no está activa."));
+            }
+            inner.native.clone().ok_or_else(|| EngineError::new("taskClosed", "La tarea ya terminó."))?
+        };
+        control.cancel()
+    }
+
+    #[cfg(windows)]
     pub fn start_native<F>(&self, app: AppHandle, work: F) -> Result<String>
     where F: std::future::Future<Output = Result<String>> + Send + 'static {
         let id = uuid::Uuid::new_v4().to_string();
         let (sender, _receiver) = mpsc::channel(1);
+        let (event_tasks, event_app, event_id) = (self.clone(), app.clone(), id.clone());
+        let control = crate::native_task::Control::new(move |state, message, progress| {
+            event_tasks.emit(&event_app, TaskEvent { id: event_id.clone(), state: state.into(),
+                message, progress, exit_code: None });
+        });
         {
             let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
             if inner.active.is_some() {
                 return Err(EngineError::new("taskBusy", "Ya hay una tarea modificando el entorno."));
             }
             inner.active = Some(Active { id: id.clone(), input: sender, state: "native".into() });
+            inner.native = Some(control.clone());
         }
         let tasks = self.clone();
         let task_id = id.clone();
         tauri::async_runtime::spawn(async move {
             tasks.emit(&app, TaskEvent { id: task_id.clone(), state: "running".into(),
                 message: "Ejecutando operación nativa.".into(), progress: None, exit_code: None });
-            let result = work.await;
+            let result = tokio::spawn(crate::native_task::CURRENT.scope(control, work)).await
+                .unwrap_or_else(|_| Err(EngineError::new("nativeTask", "La tarea nativa terminó de forma inesperada. Revisa sus registros de recuperación.")));
             let (state, message, code) = match result {
                 Ok(text) => ("succeeded", text, 0),
+                Err(error) if error.code == "cancelled" => ("cancelled", error.message, 0),
                 Err(error) => ("failed", error.message, 1),
             };
             tasks.emit(&app, TaskEvent { id: task_id, state: state.into(), message,
                 progress: None, exit_code: Some(code) });
-            tasks.0.lock().unwrap_or_else(|e| e.into_inner()).active = None;
+            let mut inner = tasks.0.lock().unwrap_or_else(|e| e.into_inner());
+            inner.active = None;
+            inner.native = None;
         });
         Ok(id)
     }

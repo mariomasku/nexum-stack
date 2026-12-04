@@ -6,6 +6,21 @@
 |---|---|---|
 | `nativeStackCatalog` | W01 | Consulta del manifiesto x64 y del runtime Visual C++ |
 | `installNativeStack` | W01/W02 | Descarga verificada, inicialización privada y registro de una pila |
+| `installPhpMyAdmin` | W03 | Instala el paquete verificado y activa el acceso local al arrancar Apache |
+| `installPerl` | W03 | Instala Strawberry Perl portable, verifica versión y configura CGI local |
+| `installFtp` | W03 | Prepara cuenta privada y raíz web para FTP nativo integrado |
+| `databases` | P05 | Lista bases de usuario en MariaDB de la pila activa gestionada |
+| `createDatabase` | P05 | Crea una base nueva con credenciales privadas de la pila activa |
+| `backupDatabase` | P05/P06 | Genera una copia SQL privada antes de continuar con reemplazos o exportación |
+| `select_sql_file` | P05 | Selector nativo SQL, gzip y ZIP |
+| `importDatabase` | P05 | Preparación de SQL/gzip/zip, copia previa, cuenta limitada, restauración y proyecto opcional |
+| `recoverDatabase` | P05 | Restaura una copia registrada o conserva datos y retira credenciales temporales |
+| `cancel_task` | M03 | Cancela preparación nativa y rechaza cancelación durante fases críticas |
+| `select_sql_export` | P06 | Selector nativo de destino para un SQL nuevo |
+| `exportDatabase` | P06 | Exporta desde una copia privada sin reemplazar destino |
+| `copyDatabase` | P06 | Duplica una base en un nombre nuevo de la pila activa |
+| `markDatabase` | P06 | Marca persistente por pila, sin borrar datos |
+| `deleteDatabase` | P06 | Confirmación por nombre, copia previa y registro recuperable antes de borrar |
 
 ## Linux/macOS
 

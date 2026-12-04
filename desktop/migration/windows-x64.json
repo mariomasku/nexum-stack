@@ -2,6 +2,16 @@
   "id": "php-8.6.0-win-x64",
   "architecture": "x86_64",
   "visualCppMinimum": [14, 52, 37029],
+  "ftp": {
+    "version": "libunftp-0.25.1",
+    "license": "Apache-2.0",
+    "source": "https://github.com/Cloudinvoke/libunftp",
+    "integrity": "Rust dependencies pinned and checksummed in desktop/src-tauri/Cargo.lock",
+    "root": "htdocs",
+    "controlPort": 2121,
+    "passivePorts": [50000, 50009],
+    "bind": "127.0.0.1"
+  },
   "apache": {
     "version": "2.4.71",
     "license": "Apache-2.0",
@@ -28,5 +38,22 @@
     "sha256": "4db7f8003d4a64ac8042b771c6d34ed04c7ffae8cf52775275b72f2bd4dd17a9",
     "bytes": 94906278,
     "directory": "mariadb-11.4.12-winx64"
+  },
+  "perl": {
+    "version": "5.42.3.1",
+    "license": "Artistic-1.0-Perl OR GPL-1.0-or-later; bundled components retain their licenses",
+    "url": "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54231_64bit/strawberry-perl-5.42.3.1-64bit-portable.zip",
+    "checksumSource": "https://strawberryperl.com/releases.json",
+    "sha256": "6a081a811781c30aca51dbc036afd93092af91e3297901f02c17043795a10690",
+    "bytes": 304765269
+  },
+  "phpmyadmin": {
+    "version": "5.2.3",
+    "license": "GPL-2.0-only",
+    "url": "https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip",
+    "checksumSource": "https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip.sha256",
+    "sha256": "2d2e13c735366d318425c78e4ee2cc8fc648d77faba3ddea2cd516e43885733f",
+    "bytes": 16431330,
+    "directory": "phpMyAdmin-5.2.3-all-languages"
   }
 }

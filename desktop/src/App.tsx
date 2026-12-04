@@ -18,7 +18,7 @@ const pageQueries: Partial<Record<Page, Query[]>> = { projects: ["hosts", "docke
 const tabQueries: Partial<Record<SettingsTab, Query[]>> = { general: ["components"], tunnel: ["tunnel"], cleanup: ["cleanup"], github: ["github"], docker: ["docker"], nginx: ["nginx"] };
 const pages = { projects: Projects, github: Repositories, versions: Versions, databases: Databases, docker: Docker, node: Node, nginx: Nginx, hosts: Hosts };
 const taskStates: Record<string, string> = { starting: "Iniciando…", running: "En marcha", output: "En marcha", progress: "En marcha",
-  password: "Espera la contraseña", succeeded: "Terminada bien", failed: "Ha fallado", cancelled: "Cancelada" };
+  password: "Espera la contraseña", critical: "Aplicando cambios", cancelling: "Cancelando…", succeeded: "Terminada bien", failed: "Ha fallado", cancelled: "Cancelada" };
 
 export function App() {
   const [page, setPage] = useState<Page>("projects");
@@ -61,6 +61,7 @@ export function App() {
       // En Windows, Proyectos no pide dominios ni Docker: su motor aún no los tiene.
       const extra = page === "settings" ? tabQueries[tab]
         : state.platform === "windows" && page === "projects" ? []
+        : state.platform === "windows" && page === "databases" ? ["databases" as const]
         : state.platform === "windows" && page === "versions" ? ["nativeStackCatalog" as const] : pageQueries[page];
       // Cada consulta se pinta al llegar: una lenta o rota no para a las demás.
       await Promise.all([...core, ...(extra ?? [])].map(async query => {
@@ -189,8 +190,8 @@ export function App() {
       {error && <p className="notice error" role="alert">{error}</p>}
       <p className="dim">{task ? taskStates[task.state] ?? task.state : starting ? "Iniciando…" : "Sin tareas"}</p>
       <pre aria-live="polite">{taskText || "La salida de la tarea aparecerá aquí."}</pre>
-      {busy && task && <div className="actions"><Button disabled={native} onClick={() => cancel(task.id)}>Cancelar tarea</Button></div>}
-      {busy && native && <p className="dim">Espera a que termine: en Windows no se puede cancelar.</p>}
+      {busy && task && <div className="actions"><Button disabled={native && ["critical", "cancelling"].includes(task.state)} onClick={() => cancel(task.id)}>Cancelar tarea</Button></div>}
+      {busy && native && task?.state === "critical" && <p className="dim">La fase actual debe terminar para proteger los datos.</p>}
     </aside>}
     {task?.state === "password" && <Dialog title="Permiso de administrador" onClose={() => { setPassword(""); cancel(task.id); }}><form onSubmit={sendPassword}>
       <p className="dim">La tarea pide la contraseña de sudo. Solo se envía al proceso de esta tarea.</p>

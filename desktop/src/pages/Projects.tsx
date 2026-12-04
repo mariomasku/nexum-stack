@@ -41,7 +41,8 @@ export function Projects() {
       <div className="hero-actions"><div className="buttons">
         <Button icon={<Logo name="globo" />} disabled={!projects.web} onClick={() => open(projects.web)}>Abrir web</Button>
         <Button icon={<Icon name="code" />} pending>VS Code</Button>
-        <Button icon={<Logo name="phpmyadmin" />} disabled={!current || !stack.running} pending={native} onClick={() => open("http://127.0.0.1/phpmyadmin/")}>phpMyAdmin</Button>
+        <Button icon={<Logo name="phpmyadmin" />} disabled={!current || !stack.running || !stack.phpMyAdminUrl}
+          onClick={() => open(stack.phpMyAdminUrl)}>phpMyAdmin</Button>
         {loaded.kind && <Button icon={<KindIcon kind={loaded.kind} />} pending>Panel</Button>}
         <Button icon={<Logo name="docker" />} pending>Docker</Button>
         <Button icon={<Logo name="cloudflare" />} pending>Compartir</Button>

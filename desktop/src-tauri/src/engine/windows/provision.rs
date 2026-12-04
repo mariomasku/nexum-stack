@@ -25,8 +25,9 @@ use crate::{model::{EngineError, Record, Result}, process};
 
 pub(super) const HTTP_PORT: u16 = 8080;
 pub(super) const DB_PORT: u16 = 3307;
+pub(super) const PHPMYADMIN_DIRECTORY: &str = "phpmyadmin";
 const MAX_EXTRACTED: u64 = 1024 * 1024 * 1024;
-const MAX_ENTRIES: usize = 20_000;
+const MAX_ENTRIES: usize = 30_000;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +49,8 @@ struct Catalog {
     apache: Package,
     php: Package,
     mariadb: Package,
+    phpmyadmin: Package,
+    perl: Package,
 }
 
 fn catalog() -> Result<Catalog> {
@@ -103,20 +106,139 @@ impl Drop for Stage {
     fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
 }
 
+pub(super) fn phpmyadmin_version(stack: &Path) -> Result<Option<String>> {
+    let component = stack.join(PHPMYADMIN_DIRECTORY);
+    if !exists(&component)? { return Ok(None); }
+    for (path, directory) in [(component.clone(), true), (component.join("www"), true),
+        (component.join("ini"), true), (component.join("tmp"), true),
+        (component.join("httpd.conf"), false), (component.join("ini/phpmyadmin.ini"), false),
+        (component.join("www/config.inc.php"), false), (component.join("www/index.php"), false),
+        (component.join("version"), false)] {
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if !is_reparse(&metadata)
+                && (if directory { metadata.is_dir() } else { metadata.is_file() }) => {}
+            Ok(_) => return Err(EngineError::new("invalidComponent", "La carpeta de phpMyAdmin contiene una ruta no válida.")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(EngineError::new("invalidComponent", "La carpeta de phpMyAdmin existe, pero la instalación está incompleta."));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let version = fs::read_to_string(component.join("version"))?;
+    Ok(Some(super::identifier(version.trim())?.to_owned()))
+}
+
+pub(super) fn phpmyadmin_options(command: &mut tokio::process::Command, component: &Path) -> Result<()> {
+    let config = config_path(&component.join("httpd.conf"))?;
+    command.arg("-c").arg(format!("Include \"{config}\""))
+        .env("PHP_INI_SCAN_DIR", component.join("ini"));
+    Ok(())
+}
+
+pub(super) async fn install_phpmyadmin(stack: &Path, php: &str) -> Result<String> {
+    let catalog = catalog()?;
+    if php != catalog.php.version {
+        return Err(EngineError::new("unsupportedPhp", "Este paquete de phpMyAdmin está preparado para la pila PHP del catálogo Windows."));
+    }
+    let package = catalog.phpmyadmin;
+    let destination = stack.join(PHPMYADMIN_DIRECTORY);
+    config_path(&destination)?;
+    if exists(&destination)? {
+        return Err(EngineError::new("componentExists", "La carpeta de phpMyAdmin ya está ocupada."));
+    }
+    require_acl_support(stack)?;
+    let work = stack.join(format!(".install-phpmyadmin-{}", uuid::Uuid::new_v4().simple()));
+    private_directory(&work)?;
+    let stage = Stage(work);
+    let result = prepare_phpmyadmin(stack, &stage.0, &destination, &package).await;
+    if let Err(mut error) = result {
+        if fs::remove_dir_all(&stage.0).is_err() {
+            error.message.push_str(&format!(" Quedó una carpeta temporal privada en {}.", stage.0.display()));
+        }
+        return Err(error);
+    }
+    Ok(package.version)
+}
+
+async fn prepare_phpmyadmin(stack: &Path, work: &Path, destination: &Path, package: &Package) -> Result<()> {
+    let archive = work.join("phpmyadmin.zip");
+    let unpacked = work.join("unpacked");
+    download(&download_client()?, "phpMyAdmin", package, &archive).await?;
+    extract_package(&archive, &unpacked).await?;
+    let directory = package.directory.as_deref()
+        .ok_or_else(|| EngineError::new("invalidCatalog", "Falta la carpeta de phpMyAdmin en el catálogo."))?;
+    let www = work.join("www");
+    fs::rename(unpacked.join(directory), &www)?;
+    fs::remove_dir(unpacked)?;
+    fs::remove_file(archive)?;
+    if !www.join("index.php").is_file() || !www.join("vendor/autoload.php").is_file() {
+        return Err(EngineError::new("invalidComponent", "El paquete de phpMyAdmin no contiene la aplicación completa."));
+    }
+    crate::native_task::critical("Configurando phpMyAdmin y registrando el componente.")?;
+    fs::create_dir(work.join("tmp"))?;
+    fs::create_dir(work.join("ini"))?;
+    fs::write(work.join("ini/phpmyadmin.ini"), "extension=sodium\n")?;
+    let secret = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+    File::create_new(www.join("config.inc.php"))?.write_all(format!(r#"<?php
+$cfg['blowfish_secret'] = hex2bin('{secret}');
+$cfg['TempDir'] = dirname(__DIR__) . '/tmp';
+$cfg['AllowArbitraryServer'] = false;
+$cfg['LoginCookieRecall'] = false;
+$cfg['Servers'][1]['host'] = '127.0.0.1';
+$cfg['Servers'][1]['port'] = '{DB_PORT}';
+$cfg['Servers'][1]['auth_type'] = 'cookie';
+$cfg['Servers'][1]['AllowNoPassword'] = false;
+"#).as_bytes())?;
+
+    write_phpmyadmin_apache_config(work, work)?;
+    let mut apache = WindowsEngine::apache_command(stack);
+    phpmyadmin_options(&mut apache, work)?;
+    apache.arg("-t");
+    if process::capture(apache, 20).await?.code != 0 {
+        return Err(EngineError::new("apacheConfiguration", "Apache no aceptó la configuración local de phpMyAdmin."));
+    }
+    write_phpmyadmin_apache_config(work, destination)?;
+    fs::write(work.join("version"), &package.version)?;
+    fs::rename(work, destination)?;
+    Ok(())
+}
+
+fn write_phpmyadmin_apache_config(work: &Path, component: &Path) -> Result<()> {
+    let www = config_path(&component.join("www"))?;
+    fs::write(work.join("httpd.conf"), format!(r#"
+<IfModule !alias_module>
+    LoadModule alias_module modules/mod_alias.so
+</IfModule>
+Alias "/phpmyadmin/" "{www}/"
+<Directory "{www}">
+    Options None
+    AllowOverride None
+    DirectoryIndex index.php
+    AddType text/javascript .mjs
+    Require all denied
+    <FilesMatch "(?i)\.php$">
+        SetHandler application/x-httpd-php
+    </FilesMatch>
+</Directory>
+<LocationMatch "^/phpmyadmin/(?:$|(?:index|url)\.php$|js/messages\.php$|favicon\.ico$|(?:js|themes)/[a-zA-Z0-9_./-]+\.(?:m?js|json|css|gif|png|svg|jpe?g|ico|webp|woff2?|ttf|eot|map)$)">
+    <RequireAll>
+        Require ip 127.0.0.1
+        Require expr "%{{HTTP_HOST}} == '127.0.0.1:{HTTP_PORT}'"
+    </RequireAll>
+</LocationMatch>
+"#))?;
+    Ok(())
+}
+
 async fn prepare(stack: &Path, destination: &Path, catalog: Catalog) -> Result<()> {
     let downloads = stack.join("downloads");
     fs::create_dir(&downloads)?;
-    let client = reqwest::Client::builder().https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(20)).timeout(Duration::from_secs(300))
-        .build().map_err(|_| EngineError::new("download", "No se pudo preparar la descarga HTTPS."))?;
+    let client = download_client()?;
     for (name, package) in [("apache", &catalog.apache), ("php", &catalog.php), ("mariadb", &catalog.mariadb)] {
         let archive = downloads.join(format!("{name}.zip"));
         download(&client, name, package, &archive).await?;
         let unpacked = downloads.join(name);
-        let (zip, unpack) = (archive.clone(), unpacked.clone());
-        tokio::task::spawn_blocking(move || extract(&zip, &unpack)).await
-            .map_err(|_| EngineError::new("archive", "Se interrumpió la extracción."))??;
+        extract_package(&archive, &unpacked).await?;
         fs::remove_file(archive)?;
         let component = stack.join(name);
         if let Some(directory) = &package.directory {
@@ -133,6 +255,7 @@ async fn prepare(stack: &Path, destination: &Path, catalog: Catalog) -> Result<(
     }
     fs::remove_dir(downloads)?;
 
+    crate::native_task::critical("Configurando e inicializando la pila privada.")?;
     configure_stack(stack, destination).await?;
     let metadata = Stack {
         id: catalog.id, php: catalog.php.version, apache: catalog.apache.version,
@@ -146,12 +269,153 @@ async fn prepare(stack: &Path, destination: &Path, catalog: Catalog) -> Result<(
     Ok(())
 }
 
+fn download_client() -> Result<reqwest::Client> {
+    reqwest::Client::builder().https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(20)).timeout(Duration::from_secs(300))
+        .build().map_err(|_| EngineError::new("download", "No se pudo preparar la descarga HTTPS."))
+}
+
+pub(super) fn perl_version(stack: &Path) -> Result<Option<String>> {
+    let component = stack.join("perl");
+    if !exists(&component)? { return Ok(None); }
+    for (path, directory) in [(component.clone(), true), (component.join("perl"), true),
+        (component.join("perl/bin"), true), (component.join("perl/bin/perl.exe"), false),
+        (component.join("nexum-version"), false)] {
+        let metadata = fs::symlink_metadata(path)?;
+        if is_reparse(&metadata) || (if directory { !metadata.is_dir() } else { !metadata.is_file() }) {
+            return Err(EngineError::new("invalidComponent", "La instalación de Perl contiene una ruta no válida."));
+        }
+    }
+    let version = fs::read_to_string(component.join("nexum-version"))?;
+    Ok(Some(super::identifier(version.trim())?.to_owned()))
+}
+
+pub(super) async fn install_perl(stack: &Path) -> Result<String> {
+    let package = catalog()?.perl;
+    let destination = stack.join("perl");
+    if exists(&destination)? {
+        return Err(EngineError::new("componentExists", "La carpeta de Perl ya está ocupada."));
+    }
+    config_path(&destination)?;
+    require_acl_support(stack)?;
+    let work = stack.join(format!(".install-perl-{}", uuid::Uuid::new_v4().simple()));
+    private_directory(&work)?;
+    let stage = Stage(work);
+    let result = prepare_perl(stack, &stage.0, &destination, &package).await;
+    if let Err(mut error) = result {
+        if fs::remove_dir_all(&stage.0).is_err() {
+            error.message.push_str(&format!(" Quedó una carpeta temporal privada en {}.", stage.0.display()));
+        }
+        return Err(error);
+    }
+    Ok(package.version)
+}
+
+async fn prepare_perl(stack: &Path, work: &Path, destination: &Path, package: &Package) -> Result<()> {
+    // GitHub release downloads redirect once to the release asset CDN.
+    let client = reqwest::Client::builder().https_only(true)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() == 1
+                && attempt.previous()[0].host_str() == Some("github.com")
+                && attempt.url().host_str() == Some("release-assets.githubusercontent.com")
+                && attempt.url().scheme() == "https"
+                && attempt.url().username().is_empty() && attempt.url().password().is_none() {
+                attempt.follow()
+            } else { attempt.stop() }
+        }))
+        .connect_timeout(Duration::from_secs(20)).timeout(Duration::from_secs(600))
+        .build().map_err(|_| EngineError::new("download", "No se pudo preparar la descarga de Perl."))?;
+    let archive = work.join("perl.zip");
+    download(&client, "Strawberry Perl", package, &archive).await?;
+    let extracted = work.join("distribution");
+    extract_package(&archive, &extracted).await?;
+    let binary = extracted.join("perl/bin/perl.exe");
+    if !binary.is_file() || !extracted.join("c/bin").is_dir() {
+        return Err(EngineError::new("invalidComponent", "El paquete portable de Perl está incompleto."));
+    }
+    crate::native_task::critical("Verificando Perl y configurando CGI local.")?;
+    // No batch launcher: use the verified interpreter with a private environment.
+    let mut command = WindowsEngine::command(&binary);
+    command.current_dir(&extracted).env_remove("PERL5OPT").env_remove("PERL5LIB")
+        .env_remove("PERLLIB").env_remove("PERL_LOCAL_LIB_ROOT")
+        .args(["-e", "print $^V"]);
+    let search = std::env::join_paths([extracted.join("perl/bin"), extracted.join("c/bin")])
+        .map_err(|_| EngineError::new("invalidStackPath", "La ruta de Perl no es válida."))?;
+    command.env("PATH", search);
+    let output = process::capture(command, 30).await?;
+    let runtime_version = package.version.rsplit_once('.').map(|(version, _)| format!("v{version}"))
+        .ok_or_else(|| EngineError::new("invalidCatalog", "La versión de Strawberry Perl no es válida."))?;
+    if output.code != 0 || output.text.trim() != runtime_version {
+        return Err(EngineError::new("componentVersion", "El intérprete Perl no devolvió la versión del catálogo."));
+    }
+    fs::create_dir(extracted.join("cgi-bin"))?;
+    let interpreter = config_path(&destination.join("perl/bin/perl.exe"))?;
+    fs::write(extracted.join("cgi-bin/nexum.cgi"), format!(
+        "#!\"{interpreter}\"\nuse strict;\nuse warnings;\nprint \"Content-Type: text/plain; charset=UTF-8\\r\\n\\r\\n\";\nprint \"Nexum Perl $^V\\n\";\n"
+    ))?;
+    write_perl_config(&extracted, &extracted)?;
+    let mut apache = WindowsEngine::apache_command(stack);
+    perl_options(&mut apache, &extracted)?;
+    apache.arg("-t");
+    if process::capture(apache, 20).await?.code != 0 {
+        return Err(EngineError::new("apacheConfiguration", "Apache no aceptó la configuración CGI de Perl."));
+    }
+    write_perl_config(&extracted, destination)?;
+    fs::write(extracted.join("nexum-version"), &package.version)?;
+    fs::remove_file(archive)?;
+    // Publish the whole private directory only after version verification.
+    fs::rename(extracted, destination)?;
+    Ok(())
+}
+
+pub(super) fn perl_options(command: &mut tokio::process::Command, component: &Path) -> Result<()> {
+    let config = config_path(&component.join("httpd.conf"))?;
+    command.arg("-c").arg(format!("Include \"{config}\""));
+    let inherited = command.as_std().get_envs().find_map(|(name, value)| {
+        if name == OsStr::new("PATH") { value.map(|value| value.to_owned()) } else { None }
+    }).unwrap_or_else(|| std::env::var_os("PATH").unwrap_or_default());
+    let paths = [component.join("perl/bin"), component.join("c/bin")];
+    let search = std::env::join_paths(paths.into_iter().chain(std::env::split_paths(&inherited)))
+        .map_err(|_| EngineError::new("invalidStackPath", "La ruta del intérprete Perl no es válida."))?;
+    command.env("PATH", search);
+    Ok(())
+}
+
+fn write_perl_config(work: &Path, component: &Path) -> Result<()> {
+    let scripts = config_path(&component.join("cgi-bin"))?;
+    fs::write(work.join("httpd.conf"), format!(r#"
+<IfModule !alias_module>
+    LoadModule alias_module modules/mod_alias.so
+</IfModule>
+<IfModule !cgi_module>
+    LoadModule cgi_module modules/mod_cgi.so
+</IfModule>
+ScriptAlias "/cgi-bin/" "{scripts}/"
+<Directory "{scripts}">
+    Options +ExecCGI -Indexes
+    AllowOverride None
+    ScriptInterpreterSource Script
+    <RequireAll>
+        Require ip 127.0.0.1
+        Require expr "%{{HTTP_HOST}} == '127.0.0.1:{HTTP_PORT}'"
+    </RequireAll>
+</Directory>
+"#))?;
+    Ok(())
+}
+
 async fn download(client: &reqwest::Client, name: &str, package: &Package, target: &Path) -> Result<()> {
     let error = || EngineError::new("download", format!("No se pudo descargar {name} desde el catálogo Windows."));
-    let mut response = client.get(&package.url).send().await.map_err(|_| error())?;
+    crate::native_task::checkpoint()?;
+    let message = format!("Descargando {name}");
+    crate::native_task::progress(&message, Some(0));
+    let mut response = crate::native_task::cancellable(async {
+        client.get(&package.url).send().await.map_err(|_| error())
+    }).await?;
     if matches!(response.status().as_u16(), 404 | 410) {
         if let Some(url) = &package.archive_url {
-            response = client.get(url).send().await.map_err(|_| error())?;
+            response = crate::native_task::cancellable(async { client.get(url).send().await.map_err(|_| error()) }).await?;
         }
     }
     if response.status() != reqwest::StatusCode::OK { return Err(error()); }
@@ -162,11 +426,12 @@ async fn download(client: &reqwest::Client, name: &str, package: &Package, targe
     let mut file = File::create_new(target)?;
     let mut hash = Sha256::new();
     let mut size = 0;
-    while let Some(chunk) = response.chunk().await.map_err(|_| error())? {
+    while let Some(chunk) = crate::native_task::cancellable(async { response.chunk().await.map_err(|_| error()) }).await? {
         size += chunk.len() as u64;
         if size > package.bytes { return Err(integrity()); }
         hash.update(&chunk);
         file.write_all(&chunk)?;
+        crate::native_task::progress(&message, Some((size * 100 / package.bytes.max(1)).min(100) as u8));
     }
     let sha256: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
     if size != package.bytes || sha256 != package.sha256 {
@@ -175,13 +440,29 @@ async fn download(client: &reqwest::Client, name: &str, package: &Package, targe
     Ok(())
 }
 
+async fn extract_package(archive: &Path, target: &Path) -> Result<()> {
+    let (archive, target, control) = (archive.to_path_buf(), target.to_path_buf(), crate::native_task::current());
+    tokio::task::spawn_blocking(move || extract_controlled(&archive, &target, control.as_ref())).await
+        .map_err(|_| EngineError::new("archive", "Se interrumpió la extracción."))?
+}
+
+#[cfg(test)]
 fn extract(archive: &Path, target: &Path) -> Result<()> {
+    extract_controlled(archive, target, None)
+}
+
+fn extract_controlled(archive: &Path, target: &Path, control: Option<&crate::native_task::Control>) -> Result<()> {
     let invalid = || EngineError::new("archive", "ZIP dañado, ruta insegura o límite de extracción superado.");
     let mut zip = zip::ZipArchive::new(File::open(archive)?).map_err(|_| invalid())?;
     if zip.len() > MAX_ENTRIES { return Err(invalid()); }
     fs::create_dir(target)?;
     let mut total = 0;
-    for index in 0..zip.len() {
+    let entries = zip.len();
+    for index in 0..entries {
+        if let Some(control) = control {
+            control.check()?;
+            control.progress("Extrayendo paquete verificado", Some((index * 100 / entries.max(1)) as u8));
+        }
         let mut entry = zip.by_index(index).map_err(|_| invalid())?;
         let name = entry.name().trim_end_matches(['/', '\\']);
         if !name.split(['/', '\\']).all(valid_component) {
@@ -200,7 +481,17 @@ fn extract(archive: &Path, target: &Path) -> Result<()> {
         }
         fs::create_dir_all(path.parent().ok_or_else(invalid)?)?;
         let mut file = File::create_new(path)?;
-        if io::copy(&mut (&mut entry).take(size + 1), &mut file)? != size {
+        let mut reader = (&mut entry).take(size + 1);
+        let mut buffer = [0u8; 64 * 1024];
+        let mut copied = 0u64;
+        loop {
+            if let Some(control) = control { control.check()?; }
+            let count = reader.read(&mut buffer)?;
+            if count == 0 { break; }
+            file.write_all(&buffer[..count])?;
+            copied += count as u64;
+        }
+        if copied != size {
             return Err(invalid());
         }
         total += size;
@@ -255,7 +546,7 @@ fn wide(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain([0]).collect()
 }
 
-fn require_acl_support(path: &Path) -> Result<()> {
+pub(super) fn require_acl_support(path: &Path) -> Result<()> {
     let path = wide(path.as_os_str());
     let mut volume = [0u16; 260];
     let mut flags = 0;
@@ -273,7 +564,7 @@ fn require_acl_support(path: &Path) -> Result<()> {
 }
 
 // Supply a protected DACL at creation time so credentials never inherit a broad ACL.
-fn private_directory(path: &Path) -> Result<()> {
+pub(super) fn private_directory(path: &Path) -> Result<()> {
     let path = wide(path.as_os_str());
     let sid = current_user_sid()?;
     let descriptor = wide(OsStr::new(&format!("O:{sid}D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)")));
@@ -458,4 +749,134 @@ local-infile=0
         "[client]\nprotocol=tcp\nhost=127.0.0.1\nport={DB_PORT}\nuser=root\npassword={password}\n"
     ))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{engine::Engine, model::{Operation, StackAction}};
+
+    #[tokio::test]
+    #[ignore = "Descarga y arranca los componentes en un perfil descartable. Requiere red y puertos libres."]
+    async fn windows_stack_serves_php_and_stops() {
+        for port in [HTTP_PORT, DB_PORT] {
+            std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).unwrap();
+        }
+        let root = std::env::temp_dir().join(format!("nexum-w01-{}", uuid::Uuid::new_v4().simple()));
+        private_directory(&root).unwrap();
+        let profile = Stage(root);
+        let id = catalog().unwrap().id;
+        let destination = profile.0.join("stacks").join(&id);
+        let engine = WindowsEngine { root: profile.0.clone(), runtime: Default::default() };
+        let result = async {
+            engine.execute_native(Operation::InstallNativeStack { id: id.clone() }).await?;
+            if engine.active()?.is_some() {
+                return Err(EngineError::new("probe", "La instalación activó la pila automáticamente."));
+            }
+            engine.execute_native(Operation::Activate { version: id }).await?;
+            if std::env::var_os("NEXUM_VALIDATE_PHPMYADMIN").is_some() {
+                engine.execute_native(Operation::InstallPhpMyAdmin { version: catalog()?.id }).await?;
+            }
+            engine.execute_native(Operation::Stack { action: StackAction::Start }).await?;
+            if std::env::var_os("NEXUM_VALIDATE_PHPMYADMIN").is_some() {
+                let mut probe = WindowsEngine::command(Path::new("python"));
+                probe.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/phpmyadmin-probe.py"));
+                let credentials = fs::read(destination.join("conf/client.ini"))?;
+                let output = process::capture_with_input(probe, 60, &credentials).await?;
+                if output.code != 0 {
+                    return Err(EngineError::new("probe", output.text));
+                }
+            }
+            let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build()
+                .map_err(|error| EngineError::new("probe", error.to_string()))?;
+            let response = http.get(format!("http://127.0.0.1:{HTTP_PORT}/")).send().await
+                .and_then(reqwest::Response::error_for_status)
+                .map_err(|error| EngineError::new("probe", error.to_string()))?;
+            let page = response.text().await.map_err(|error| EngineError::new("probe", error.to_string()))?;
+            if !page.starts_with("Nexum · PHP ") {
+                return Err(EngineError::new("probe", "Apache no ejecutó la página PHP."));
+            }
+            let binary = destination.join("mariadb/bin/mariadb.exe");
+            let mut client = WindowsEngine::command(&binary);
+            client.arg(format!("--defaults-file={}", destination.join("conf/client.ini").display()))
+                .args(["--batch", "--skip-column-names", "--execute=SELECT 1"]);
+            let response = process::capture(client, 10).await?;
+            if response.code != 0 || response.text.trim() != "1" {
+                return Err(EngineError::new("probe", "MariaDB no autenticó con el fichero privado."));
+            }
+            let mut client = WindowsEngine::command(&binary);
+            client.args(["--no-defaults", "--protocol=tcp", "--host=127.0.0.1", "--user=root", "--execute=SELECT 1"])
+                .arg(format!("--port={DB_PORT}"));
+            if process::capture(client, 10).await?.code == 0 {
+                return Err(EngineError::new("probe", "MariaDB aceptó root sin contraseña."));
+            }
+            Ok(())
+        }.await;
+        let shutdown = engine.shutdown().await;
+        drop(engine);
+        result.unwrap();
+        shutdown.unwrap();
+        for port in [HTTP_PORT, DB_PORT] {
+            assert!(std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_err());
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "Descarga los tres ZIP oficiales para comprobar el catálogo. Requiere red."]
+    async fn windows_catalog_downloads_and_extracts() {
+        let catalog = catalog().unwrap();
+        let client = download_client().unwrap();
+        let work = std::env::temp_dir().join(format!("nexum-w01-{}", uuid::Uuid::new_v4().simple()));
+        private_directory(&work).unwrap();
+        let stage = Stage(work);
+        for (name, package, executable) in [
+            ("apache", &catalog.apache, "bin/httpd.exe"),
+            ("php", &catalog.php, "php8apache2_4.dll"),
+            ("mariadb", &catalog.mariadb, "bin/mariadbd.exe"),
+        ] {
+            let archive = stage.0.join(format!("{name}.zip"));
+            let extracted = stage.0.join(name);
+            download(&client, name, package, &archive).await.unwrap();
+            extract(&archive, &extracted).unwrap();
+            let component = package.directory.as_ref().map_or_else(|| extracted.clone(), |directory| extracted.join(directory));
+            assert!(component.join(executable).is_file(), "{name}: falta {executable}");
+        }
+        fs::remove_dir_all(&stage.0).unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "Descarga MariaDB e inicializa un directorio descartable sin escucha. Requiere red."]
+    async fn windows_mariadb_initializes_without_listener() {
+        let package = catalog().unwrap().mariadb;
+        let client = download_client().unwrap();
+        let work = std::env::temp_dir().join(format!("nexum-w01-{}", uuid::Uuid::new_v4().simple()));
+        private_directory(&work).unwrap();
+        let stage = Stage(work);
+        let archive = stage.0.join("mariadb.zip");
+        let extracted = stage.0.join("archive");
+        download(&client, "mariadb", &package, &archive).await.unwrap();
+        extract(&archive, &extracted).unwrap();
+        fs::rename(extracted.join(package.directory.unwrap()), stage.0.join("mariadb")).unwrap();
+        for directory in ["conf", "logs", "tmp"] {
+            fs::create_dir(stage.0.join(directory)).unwrap();
+        }
+        initialize_database(&stage.0, &stage.0).await.unwrap();
+        assert!(stage.0.join("data/mysql/global_priv.MAD").is_file());
+        assert!(!stage.0.join("data/my.ini").exists());
+        let config = fs::read_to_string(stage.0.join("conf/my.ini")).unwrap();
+        assert!(config.contains("bind-address=127.0.0.1"));
+        let client = fs::read_to_string(stage.0.join("conf/client.ini")).unwrap();
+        assert!(client.lines().any(|line| line.strip_prefix("password=").is_some_and(|value| value.len() == 64)));
+        fs::remove_dir_all(&stage.0).unwrap();
+    }
+
+    #[test]
+    fn windows_zip_rejects_reserved_components() {
+        for name in ["..", ".", "", "aux.txt", "COM¹.dat", "file:stream", "dir. ", "dir.", "a\0b"] {
+            assert!(!valid_component(name), "{name:?}");
+        }
+        for name in ["bin", "php8apache2_4.dll", "referencia técnica.txt"] {
+            assert!(valid_component(name), "{name:?}");
+        }
+    }
 }
