@@ -387,9 +387,16 @@ json.dump({"scheme": e["T_SCHEME"], "host": e["T_HOST"], "port": int(e["T_PORT"]
     # (aparte de esta tarea: sigue abierto al cerrar la ventana, hasta su hora o tunel-cerrar. En el
     # Mac no hay setsid: TUNNEL_PY se aparta solo con os.setsid)
     nohup python3 -I -c "$TUNNEL_PY" nexum-tunel "$params" >> "$TUNNEL_LOG" 2>&1 < /dev/null &
-    for n in $(seq 120); do
+    # (hasta 3 min: si Cloudflare no lo da por el 429, TUNNEL_PY lo vuelve a pedir dos veces, y se dice)
+    avisos=0
+    for n in $(seq 360); do
         [ -s "$TUNNEL_STATE" ] && break
         kill -0 $! 2> /dev/null || break
+        ahora=$(grep -c 'se vuelve a pedir' "$TUNNEL_LOG")
+        if [ "$ahora" -gt "$avisos" ]; then
+            grep 'se vuelve a pedir' "$TUNNEL_LOG" | tail -n +$((avisos + 1)) | sed 's/^[0-9:]* //'
+            avisos=$ahora
+        fi
         sleep 0.5
     done
     url_t=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["url"])' "$TUNNEL_STATE" 2> /dev/null)
@@ -398,7 +405,11 @@ json.dump({"scheme": e["T_SCHEME"], "host": e["T_HOST"], "port": int(e["T_PORT"]
         rm -f "$params" "$TUNNEL_STATE"
         echo "No se ha podido abrir el tunel. Lo ultimo de cloudflared:"
         grep -v '^\s*$' "$TUNNEL_LOG" | tail -6 | sed 's/^/  /'
-        echo "(sin conexion a Internet, o Cloudflare no da tuneles rapidos ahora mismo: prueba en un rato)"
+        if grep -q 'status 429' "$TUNNEL_LOG"; then
+            echo "(Cloudflare no da mas tuneles rapidos ahora mismo: se le han pedido demasiados. Prueba en unos minutos)"
+        else
+            echo "(sin conexion a Internet, o Cloudflare no da tuneles rapidos ahora mismo: prueba en un rato)"
+        fi
 
         return 1
     fi

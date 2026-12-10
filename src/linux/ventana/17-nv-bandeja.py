@@ -12,6 +12,10 @@ class NvBandeja:
             return
         ind = lib.Indicator.new(APP_ID, self.icon, lib.IndicatorCategory.APPLICATION_STATUS)
         ind.set_title("Nexum Dev Stack")
+        # (con un dominio de verdad falseado, el icono de aviso, si el tema lo tiene; si no, el de siempre)
+        theme = Gtk.IconTheme.get_default()
+        ind.set_attention_icon_full("dialog-warning" if theme and theme.lookup_icon("dialog-warning", 24, 0) else self.icon,
+                                    "Dominio falseado")
         menu = Gtk.Menu()
 
         def add(key, text, cb=None):
@@ -22,6 +26,7 @@ class NvBandeja:
                 item.set_sensitive(False)
             menu.append(item)
             self.tray_items[key] = item
+        add("fake", "", self.nv_tray_hosts)
         add("open", "Abrir Nexum Dev Stack", self.nv_tray_open)
         menu.append(Gtk.SeparatorMenuItem())
         add("state", "Ninguna versión activa")
@@ -30,6 +35,8 @@ class NvBandeja:
         menu.append(Gtk.SeparatorMenuItem())
         add("quit", "Salir", self.nv_tray_quit)
         menu.show_all()
+        self.tray_items["fake"].set_no_show_all(True)
+        self.tray_items["fake"].hide()
         ind.set_menu(menu)
         ind.set_secondary_activate_target(self.tray_items["open"])
         ind.set_status(lib.IndicatorStatus.ACTIVE)
@@ -63,6 +70,47 @@ class NvBandeja:
         link = (self.projects or {}).get("link") or ""
         it["web"].set_label("Abrir %s" % (link or "web.local"))
         it["web"].set_sensitive(bool(link) and bool(running))
+        # Con un dominio de verdad falseado: el icono de aviso, su nombre al lado y, lo primero del menú, que
+        # en este equipo es tu copia (y no la web real)
+        lib, ind = self.tray[0], self.tray[1]
+        names = getattr(self, "faked_known", None) or []
+        if names:
+            it["fake"].set_label("⚠ Falseado: %s (es tu copia local, no la web real)" % ", ".join(names))
+            it["fake"].show()
+            ind.set_label(" %s falseado%s" % (names[0], " (+%d)" % (len(names) - 1) if len(names) > 1 else ""), "")
+            ind.set_status(lib.IndicatorStatus.ATTENTION)
+        else:
+            it["fake"].hide()
+            ind.set_label("", "")
+            ind.set_status(lib.IndicatorStatus.ACTIVE)
+
+    def nv_faked_update(self):
+        """Con los dominios de self.hosts: los de verdad falseados (sin los .local, que no tienen web real) al
+        icono y, los que se acaban de falsear (aquí o en la terminal), en un aviso del escritorio."""
+        if self.hosts is None:
+            return
+        names = sorted({h["name"] for h in self.hosts if h["fake"] and not h["name"].lower().endswith(".local")})
+        old = getattr(self, "faked_known", None)
+        if names == old:
+            return
+        self.faked_known = names
+        new = [n for n in names if n not in (old or [])]
+        try:
+            if new:
+                note = Gio.Notification.new("%s: ahora es tu copia local" % ", ".join(new))
+                note.set_body("Mientras esté falseado, en este equipo %s no es la web real, sino la copia de Nexum. "
+                              "Se deja de falsear en Dominios y hosts." % ", ".join(new))
+                note.set_priority(Gio.NotificationPriority.HIGH)
+                self.send_notification("nexum-falseado", note)
+            elif not names:
+                self.withdraw_notification("nexum-falseado")
+        except Exception:  # noqa: BLE001 - sin servicio de avisos, lo siguen diciendo el icono y la barra de estado
+            pass
+        self.nv_tray_update()
+
+    def nv_tray_hosts(self):
+        self.nv_tray_open()
+        self.show_tab("hosts")
 
     def on_tray_data(self, rc, out):
         """gui-bandeja (escondida junto al reloj, cada minuto): A|activa|en marcha|… Si ha cambiado algo de eso, el
@@ -70,6 +118,8 @@ class NvBandeja:
         a = next((f for f in parse_lines(out) if f[0] == "A" and len(f) >= 6), None)
         if rc != 0 or a is None:
             return False
+        # (y los dominios, por si se ha falseado alguno en la terminal: el icono lo dice)
+        self.on_hosts_data(rc, out)
         d = self.data or {}
         live = (a[1], a[2] == "1")
         if live != (d.get("active") or "", bool(d.get("running"))):
@@ -359,6 +409,14 @@ class NvBandeja:
         tbox.pack_start(label("Terminal"), False, False, 0)
         self.term_btn.add(tbox)
         self.term_btn.connect("toggled", lambda b: self.nv_term_show(b.get_active()))
+        # Registro de tareas: a mano, encima del Correo (en Mantenimiento: lo que ha hecho y está haciendo cada tarea)
+        self.tasks_btn = css(Gtk.Button(relief=Gtk.ReliefStyle.NONE, tooltip_text="Lo que ha hecho y está haciendo cada tarea"),
+                             "nv-lateral-boton")
+        kbox = Gtk.Box(spacing=12)
+        kbox.pack_start(symbol("document-open-recent-symbolic", 20), False, False, 0)
+        kbox.pack_start(label("Registro de tareas"), False, False, 0)
+        self.tasks_btn.add(kbox)
+        self.tasks_btn.connect("clicked", lambda *_: self.nv_tools_show("Registro de tareas"))
         # Correo de pruebas: la bandeja de Mailpit, con los correos sin leer a la derecha (se pregunta solo con la
         # ventana activa). Con el correo de pruebas apagado no sale
         self.mail_btn = css(Gtk.Button(relief=Gtk.ReliefStyle.NONE), "nv-lateral-boton")

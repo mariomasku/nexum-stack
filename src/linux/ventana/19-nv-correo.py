@@ -84,7 +84,46 @@ class NvCorreo:
             self.open_uri(m["url"])
             GLib.timeout_add_seconds(3, lambda: (self.nv_mail_poll(), False)[1])
         else:
-            self.nv_tools_show("Correo de pruebas (Mailpit)")
+            self.show_tab("correo")
+
+    def nv_mail_page(self):
+        """La página del botón Correo: solo la bandeja de Mailpit (o por qué no se ve), con Vaciar y, para cambiar algo,
+        sus Ajustes. Se rehace solo si cambia lo que enseña (encendido, instalado, en marcha y su dirección)."""
+        m = self.nv_mail()
+        key = (bool(m.get("on")), bool(m.get("installed")), bool(m.get("running")), m.get("url"),
+               getattr(self, "mail_web_dead", False))
+        if key == self.mail_page_key:
+            return
+        self.mail_page_key = key
+        box = self.mail_page
+        for w in box.get_children():
+            w.destroy()
+        clear_btn = busy_guard(Gtk.Button(label="Vaciar", tooltip_text="Vaciar la bandeja", valign=Gtk.Align.CENTER,
+                                          sensitive=bool(m.get("running"))), self.busy)
+        clear_btn.connect("clicked", lambda *_: self.on_mail_clear())
+        conf = nv_button("emblem-system-symbolic", "Ajustes del correo", "Encenderlo, WordPress y Mailpit",
+                         lambda *_: self.nv_tools_show("Correo de pruebas (Mailpit)"))
+        buttons = Gtk.Box(spacing=8)
+        buttons.pack_start(clear_btn, False, False, 0)
+        buttons.pack_start(conf, False, False, 0)
+        tl, _t, _s = self.nv_page_title(box, "mail-unread-symbolic", "Correo",
+                                        "Lo que mandan las webs de este equipo: no llega a nadie, se queda aquí", buttons)
+        # (con el correo de pruebas encendido, el logotipo de Mailpit en lugar del sobre)
+        if m.get("on") and tl.get_children():
+            old = tl.get_children()[0]
+            tl.remove(old)
+            old.destroy()
+            mark = logo("mailpit", 26)
+            tl.pack_start(mark, False, False, 0)
+            tl.reorder_child(mark, 0)
+        if not m.get("installed"):
+            box.pack_start(label("Mailpit no está instalado: se instala en Ajustes, Correo de pruebas.", "nv-tenue",
+                                 xalign=0, wrap=True), False, False, 0)
+        else:
+            view = self.nv_mail_view(m)
+            view.set_vexpand(True)
+            box.pack_start(view, True, True, 0)
+        box.show_all()
 
     def nv_mail_webkit(self):
         """El módulo del visor web (WebKitGTK para GTK 3) o None si no está instalado. Se carga la primera
@@ -309,6 +348,11 @@ class NvCorreo:
                            sensitive=m["running"]), self.busy)
             b.connect("clicked", lambda *_: self.on_mail_clear())
             row.add_suffix(b)
+            # (la bandeja, en su página: la del botón Correo del menú lateral)
+            b = Gtk.Button(label="Abrir", tooltip_text="La bandeja, en su página (el botón Correo del menú lateral)",
+                           valign=Gtk.Align.CENTER, sensitive=m["on"])
+            b.connect("clicked", lambda *_: self.nv_open_mail())
+            row.add_suffix(b)
         else:
             row = ActionRow("Mailpit no está instalado",
                             "Sin él, el correo de las webs no sale ni se ve. Se descarga de GitHub (Mailpit %s) y se "
@@ -319,8 +363,6 @@ class NvCorreo:
             b.connect("clicked", lambda *_: self.on_mail_install())
             row.add_suffix(b)
         lb.add(row)
-        if m["installed"]:
-            box.pack_start(self.nv_mail_view(m), True, True, 0)
         self.tools_box.pack_start(box, False, False, 0)
         self.tools_box.reorder_child(box, 2)
         box.show_all()
@@ -375,6 +417,14 @@ class NvCorreo:
 
     def show_tab(self, name):
         name = {"hosts": "dominios", "herramientas": "config", "servicios": "versiones"}.get(name, name)
+        # (la bandeja del correo no está en el menú lateral: su página, sin ninguna pestaña elegida)
+        if name == "correo":
+            for lb in self.tab_lists:
+                lb.unselect_all()
+            self.side_box.queue_draw()
+            self.nv_mail_page()
+            self.stack.set_visible_child_name("correo")
+            return
         # (Configuración ya no es una pestaña: la de su apartado abierto, Ajustes o Sistema)
         if name == "config":
             name = config_tab_of(getattr(self, "tools_section", None))

@@ -311,6 +311,10 @@ let TECH_NAMES: [String: String] = [
 
 /// El icono de un proyecto en las listas: el logotipo de con qué está hecho (con su nombre al pasar el ratón) o, si
 /// no se sabe, el de su tipo o la carpeta
+/// El logotipo de cada tipo de proyecto de Node (el kind de gui-node); los demás, el de Node
+let NODE_KIND_LOGO: [String: String] = ["Astro": "astro", "Next": "nextdotjs", "Nuxt": "nuxtdotjs", "SvelteKit": "svelte",
+                                        "Vite": "vite"]
+
 struct TechIcon: View {
     let project: Project
     var size: CGFloat = 18

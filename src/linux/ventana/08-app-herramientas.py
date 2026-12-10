@@ -51,14 +51,7 @@ class AppHerramientas:
             row.add_suffix(b)
             lb.add(row)
 
-        box, lb = tile_group("Configuración",
-                        "Los vhosts y los hosts del sistema son del administrador: se edita una "
-                        "copia y se aplica con Aplicar (pide la contraseña).")
-        # (en la demostración, las rutas de siempre: las de verdad son las de su carpeta de ejemplo)
-        add_row(lb, "Virtual hosts", "/opt/lampp/etc/extra/httpd-vhosts.conf" if DEMO else d["vhosts"], "Editar…",
-                self.on_vhosts)
-        add_row(lb, "Hosts del sistema", "/etc/hosts" if DEMO else d["hosts"], "Editar…", self.on_hosts)
-        self.tools_box.pack_start(box, False, False, 0)
+        # (los vhosts y el fichero de hosts se editan en Dominios y hosts, con sus botones de arriba)
 
         if d["unregistered"]:
             box, lb = tile_group("XAMPP sin registrar",

@@ -109,6 +109,14 @@ check "hosts: un fichero con \\r\\n (Windows) si se aplica" '[ $rc -eq 0 ] && gr
 printf '127.0.0.1 localhost\n203.0.113.7 github.com\n' > "$W/copia-otra"
 out=$(HOME=$W edit_hosts --aplicar "$W/copia-otra" 2>&1); rc=$?
 check "hosts: un dominio a otra IP sigue sin aplicarse" '[ $rc -ne 0 ] && ! grep -q github "$HOSTS_FILE"'
+# (1.66.1) Dejar de falsear en un fichero que comenta con ; (hosts-falsear comenta igual): se aplica
+printf '127.0.0.1 localhost\n;192.168.1.10 nas\n127.0.0.1 tienda.es www.tienda.es\n' > "$HOSTS_FILE"
+printf '127.0.0.1 localhost\n;192.168.1.10 nas\n;127.0.0.1 tienda.es www.tienda.es\n' > "$W/copia-pyc"
+out=$(HOME=$W edit_hosts --aplicar "$W/copia-pyc" 2>&1); rc=$?
+check "hosts: comentar una linea con ; (dejar de falsear) se aplica (1.66.1)" '[ $rc -eq 0 ] && grep -qx ";127.0.0.1 tienda.es www.tienda.es" "$HOSTS_FILE"'
+printf '127.0.0.1 localhost\n;203.0.113.7 github.com\n203.0.113.7 github.com\n' > "$W/copia-pyc2"
+out=$(HOME=$W edit_hosts --aplicar "$W/copia-pyc2" 2>&1); rc=$?
+check "... pero una linea a otra IP junto a una con ; sigue sin aplicarse (1.66.1)" '[ $rc -ne 0 ] && ! grep -q "^203" "$HOSTS_FILE"'
 
 # --- Rangos de bash: solo ASCII aunque el equipo este en español (tambien con LC_ALL)
 if locale -a 2> /dev/null | grep -qi '^es_ES.utf-\?8$'; then
@@ -181,7 +189,7 @@ out=$(load_project_domain paypal-checkout base)
 check "tienda montada desde un repositorio: su dominio no se falsea ni lleva vhost" '! grep -q "VHOST" <<< "$out" && grep -q "^HOSTS cargar$" <<< "$out" && grep -q "Nuevo proyecto con dominio falseado" <<< "$out"'
 vhost_points_to() { true; }
 out=$(load_project_domain paypal-checkout base)
-check "... salvo si ya tiene su vhost (creado a mano en Hosts)" 'grep -q "VHOST paypal.com" <<< "$out" && grep -q "^HOSTS cargar paypal.com$" <<< "$out"'
+check "... salvo si ya tiene su vhost (creado a mano en Hosts), y se carga sin falsear (1.66.1)" 'grep -q "VHOST paypal.com" <<< "$out" && grep -q "^HOSTS cargar$" <<< "$out" && grep -q "paypal.com no se falsea al cargar" <<< "$out"'
 vhost_points_to() { false; }
 out=$(load_project_domain tienda-propia base)
 check "una tienda que no se ha montado desde un repositorio, como antes" 'grep -q "VHOST paypal.com" <<< "$out"'
@@ -321,4 +329,39 @@ if [ $MAC -eq 1 ]; then
     check "Mac: lo de dentro que no es de root se ve (no las bases)" 'grep -q "apache2/bin/httpd$" <<< "$out" && ! grep -q var/mysql <<< "$out"'
     check "Mac: trusted_version_dir lo mira" 'sed -n "/^function trusted_version_dir() {/,/^}/p" "$SRC" | grep -q version_unsafe_files'
 fi
+# --- (1.66.1) extension-chrome: la extension de Chrome de las copias locales, en ~/nexum-extension-chrome
+extract "$SRC" chrome_extension || exit 1
+eval "$(sed -n "/^CHROME_EXT_MANIFEST=/,/^CHROME_EXT_DIR=/p" "$SRC")"
+mkdir -p "$W/ext-home" "$W/ext-bin"
+# (sin abrir ningun Chrome de verdad: setsid y open, de mentira)
+for b in setsid open; do printf '#!/bin/sh\necho "$*" > "%s/ext-abierto"\n' "$W" > "$W/ext-bin/$b"; chmod +x "$W/ext-bin/$b"; done
+CHROME_EXT_DIR=$W/ext-home/nexum-extension-chrome
+out=$(DRY=0 PATH="$W/ext-bin:$PATH" chrome_extension 2>&1); rc=$?
+check "extension-chrome: deja manifest.json, fondo.js, aviso.js y su panel (1.66.1, 1.66.2)" '[ $rc -eq 0 ] && [ -s "$CHROME_EXT_DIR/fondo.js" ] && [ -s "$CHROME_EXT_DIR/aviso.js" ] && [ -s "$CHROME_EXT_DIR/panel.html" ] && [ -s "$CHROME_EXT_DIR/panel.js" ] && grep -q "<script src=\"panel.js\"></script>" "$CHROME_EXT_DIR/panel.html" && python3 -I -c "import json, sys; m = json.load(open(sys.argv[1])); sys.exit(m[\"manifest_version\"] != 3 or m[\"background\"][\"service_worker\"] != \"fondo.js\")" "$CHROME_EXT_DIR/manifest.json"'
+check "... y dice como cargarla en Chrome (1.66.1)" 'grep -q "Cargar descomprimida" <<< "$out" && grep -q "Modo de desarrollador" <<< "$out"'
+check "... solo mira la direccion: sin permiso para cambiar lo que manda la web (1.66.1)" '! grep -qE "webRequestBlocking|declarativeNetRequest|\"scripting\"|\"tabs\"" "$CHROME_EXT_DIR/manifest.json" && grep -q "pointer-events" "$CHROME_EXT_DIR/aviso.js"'
+SRCDIR=$(dirname "$SRC")/src/comun/extension-chrome
+[ -d "$SRCDIR" ] || SRCDIR=$(dirname "$SRC")/../src/comun/extension-chrome
+if [ -d "$SRCDIR" ]; then
+    check "... los ficheros, iguales a los de src/comun/extension-chrome (1.66.1)" 'cmp -s "$SRCDIR/manifest.json" "$CHROME_EXT_DIR/manifest.json" && cmp -s "$SRCDIR/fondo.js" "$CHROME_EXT_DIR/fondo.js" && cmp -s "$SRCDIR/aviso.js" "$CHROME_EXT_DIR/aviso.js" && cmp -s "$SRCDIR/panel.html" "$CHROME_EXT_DIR/panel.html" && cmp -s "$SRCDIR/panel.js" "$CHROME_EXT_DIR/panel.js"'
+fi
+check "... la etiqueta solo dice COPIA LOCAL, junto a la barra de WordPress o PrestaShop, y se apaga desde el icono (1.66.2)" 'grep -q "tag.textContent = \"COPIA LOCAL\";" "$CHROME_EXT_DIR/aviso.js" && grep -q "\"#wp-admin-bar-top-secondary\"," "$CHROME_EXT_DIR/aviso.js" && grep -q "\"#header-employee-container\"" "$CHROME_EXT_DIR/aviso.js" && grep -q "changes.aviso.newValue ? draw() : clear()" "$CHROME_EXT_DIR/aviso.js" && grep -q "\"default_popup\": \"panel.html\"" "$CHROME_EXT_DIR/manifest.json"'
+ln -s "$W/ext-bin" "$W/ext-enlace"
+CHROME_EXT_DIR=$W/ext-enlace
+out=$(DRY=0 PATH="$W/ext-bin:$PATH" chrome_extension 2>&1); rc=$?
+check "extension-chrome: una carpeta que es un enlace, no se toca (1.66.1)" '[ $rc -ne 0 ] && [ ! -e "$W/ext-bin/fondo.js" ]'
+# (cuando es una copia local: un dominio de verdad, traido de este equipo; nunca .local, .test, localhost ni una IP)
+if command -v node > /dev/null; then
+    out=$(node -e '
+const src = require("fs").readFileSync(process.argv[1], "utf8");
+const fn = new Function(src.match(/const NOT_REAL = .*?;/)[0] + src.match(/function realDomain[\s\S]*?\n}\n/)[0] + src.match(/function loopback[\s\S]*?\n}\n/)[0] + "return [realDomain, loopback];");
+const [real, lo] = fn();
+const cases = [["tienda.es", "127.0.0.1", true], ["www.tienda.es", "::1", true], ["tienda.es", "[::1]", true],
+  ["tienda.es", "::ffff:127.0.0.1", true], ["tienda.es", "93.184.216.34", false], ["web.local", "127.0.0.1", false],
+  ["clinica.local", "127.0.0.1", false], ["proyecto.docker.test", "127.0.0.2", false], ["localhost", "127.0.0.1", false],
+  ["a.localhost", "127.0.0.1", false], ["127.0.0.1", "127.0.0.1", false], ["::1", "::1", false]];
+console.log(cases.filter(([h, ip, want]) => (real(h) && lo(ip)) !== want).map(c => c.join(" ")).join("; ") || "bien");' "$CHROME_EXT_DIR/../ext-home/nexum-extension-chrome/fondo.js" 2>&1)
+    check "extension-chrome: copia local solo un dominio de verdad traido de este equipo (1.66.1)" '[ "$out" == bien ]'
+fi
+
 exit $fail

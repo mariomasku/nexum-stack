@@ -130,6 +130,24 @@ final class TrayIcon: NSObject, NSMenuDelegate {
         m.autoenablesItems = false
         i.menu = m
         item = i
+        refresh()
+    }
+
+    /// Con un dominio de verdad falseado, su nombre junto al icono, con el aviso (⚠︎); si no, solo el icono
+    func refresh() {
+        guard let i = item, let b = i.button else { return }
+        let names = AppModel.current?.fakedKnown ?? []
+        if names.isEmpty {
+            i.length = NSStatusItem.squareLength
+            b.title = ""
+            b.imagePosition = .imageOnly
+            b.toolTip = "Nexum Dev Stack"
+        } else {
+            i.length = NSStatusItem.variableLength
+            b.title = " ⚠︎ \(names[0]) falseado" + (names.count > 1 ? " (+\(names.count - 1))" : "")
+            b.imagePosition = .imageLeft
+            b.toolTip = "Falseado: \(names.joined(separator: ", ")). En este Mac es tu copia local, no la web real."
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -144,6 +162,11 @@ final class TrayIcon: NSObject, NSMenuDelegate {
             it.target = self
             it.isEnabled = enabled && sel != nil
             menu.addItem(it)
+        }
+        // (con un dominio de verdad falseado, lo primero: que en este Mac es tu copia, y no la web real)
+        let faked = model?.fakedKnown ?? []
+        if !faked.isEmpty {
+            add("⚠︎ Falseado: \(faked.joined(separator: ", ")) (es tu copia local, no la web real)", #selector(openHosts))
         }
         add("Abrir Nexum Dev Stack", #selector(openWindow))
         menu.addItem(.separator())
@@ -167,6 +190,11 @@ final class TrayIcon: NSObject, NSMenuDelegate {
                                         targetDescriptor: NSAppleEventDescriptor(processIdentifier: ProcessInfo.processInfo.processIdentifier),
                                         returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
         _ = try? ev.sendEvent(options: [.noReply], timeout: 5)
+    }
+
+    @objc func openHosts() {
+        openWindow()
+        AppModel.current?.tab = "dominios"
     }
 
     @objc func power() {

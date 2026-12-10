@@ -65,7 +65,8 @@ extension AppModel {
                 }
             }
         } else {
-            openTools("correo")
+            // (solo la bandeja, en su página: la configuración del correo sigue en Ajustes)
+            tab = "correo"
         }
     }
 
@@ -157,7 +158,7 @@ extension AppModel {
 
     func setAside() {
         if !confirm("¿Apartar el XAMPP oficial?",
-                    "/Applications/XAMPP tiene que ser un enlace a la versión activa. Sin borrar nada, se para, se copian sus BBDD (.zip, a ~/nexum-backups), sus proyectos y sus vhosts, y se mueve a /Applications/XAMPP-oficial-<fecha>.\n\nDespués, carga sus BBDD en Sistema, XAMPP oficial (ahí también puedes volver a él). Pide la contraseña de administrador.",
+                    "/Applications/XAMPP tiene que ser un enlace a la versión activa. Sin borrar nada, se para, se copian sus BBDD (.zip, a ~/nexum-backups), sus proyectos y sus vhosts, y se mueve a /Applications/XAMPP-oficial-<fecha>.\n\nDespués, carga sus BBDD en Mantenimiento, XAMPP oficial (ahí también puedes volver a él). Pide la contraseña de administrador.",
                     "Apartar el XAMPP oficial") { return }
         runTask("Apartando el XAMPP oficial", ["apartar"], doneText: "XAMPP oficial apartado. Sus BBDD están copiadas en ~/nexum-backups")
     }

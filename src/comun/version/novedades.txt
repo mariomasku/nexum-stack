@@ -7,6 +7,108 @@
 # por «[linux] » o «[mac] » solo sale en ese sistema (la primera entrada, siempre para los dos). Las
 # líneas que empiezan por # son comentarios de este fichero. El texto va tal cual (sin escapar nada)
 
+1.67.4 (9 dic 2026)
+[linux] - Al acabar de montar un proyecto, «Más tarde» en «¿En qué rama
+[linux]   empiezas a trabajar?» ya no deja la ventana de Nexum sin poder
+[linux]   usarse: la de «Montando el proyecto» se quedaba detrás, escondida,
+[linux]   y la bloqueaba. Ahora, al cerrarse un diálogo, la ventana que había
+[linux]   debajo vuelve al frente, con su botón «Cerrar».
+
+1.67.3 (9 dic 2026)
+[linux] - Las ventanas de las tareas ya no se quedan escondidas detrás de
+[linux]   la de Nexum, bloqueándola sin que se vea por qué: al acabar de
+[linux]   montar un proyecto, se cerraba «Nuevo proyecto» y la de la tarea,
+[linux]   que colgaba de ella, pasaba detrás. Ahora, cuando se cierra una
+[linux]   ventana, lo que tenía abierto encima pasa a la de debajo y se trae
+[linux]   al frente.
+[linux] - Y al volver a abrir Nexum desde el icono junto al reloj, los
+[linux]   diálogos que se quedaron abiertos vuelven encima de la ventana.
+
+1.67.2 (8 dic 2026)
+- Una ventana que se abre con otra delante ya no se queda debajo de
+  ella sin poder usarse (había que cerrar el programa): al acabar
+  «Abriendo el túnel», su ventana se cierra antes de abrirse la de la
+  dirección y la contraseña.
+- [linux] Y en general: lo que se abre con una ventana a la vista
+  (un aviso desde un diálogo, una tarea que vuelve de segundo plano)
+  va siempre encima de la que tiene el control.
+- [linux] Proyectos: los chips de las versiones de PHP y de Docker
+  pasan a una segunda línea si no caben, y la ventana se puede
+  estrechar más.
+- [linux] Docker: con el aviso de las BBDD perdidas («Docker se ha
+  quedado sin las BBDD de…»), la ventana ya no se ensancha más que la
+  pantalla: los textos de los avisos de arriba se parten en varias
+  líneas, como en el Mac.
+
+1.67.1 (4 dic 2026)
+- Dominios y hosts: arriba, junto a «Aviso en Chrome», los botones
+  «Virtual hosts» y «Hosts del sistema», que abren cada fichero para
+  editarlo (se aplica con la contraseña). Ya no está «Ver fichero de
+  hosts» ni el bloque de abajo con los dos ficheros.
+- Node: cada proyecto lleva delante el logotipo de con qué está hecho
+  (Astro, Next, Nuxt, SvelteKit o Vite; si no, el de Node), como en
+  Proyectos.
+
+1.67.0 (4 dic 2026)
+- Ajustes y Mantenimiento, ordenados: en Ajustes, todo lo que se
+  configura, por grupos (Programa: General, Apariencia y Carpetas;
+  Servidor y dominios: Seguridad entre webs, Nginx, Docker y el túnel;
+  Pruebas: el correo y el administrador; Cuentas: GitHub). La pestaña
+  Sistema pasa a llamarse Mantenimiento y tiene lo que solo se mira, se
+  comprueba o se limpia: Registro de tareas, Registro de errores (ahora
+  aparte), Actualizaciones (parches nuevos y el programa), Limpieza,
+  XAMPP sin registrar/oficial e Información.
+- Los vhosts y el fichero de hosts se editan en Dominios y hosts (antes,
+  Vhosts y hosts de Ajustes).
+- Correo, en el menú lateral, abre solo la bandeja de Mailpit, en su
+  página, con Vaciar y «Ajustes del correo»; su configuración sigue en
+  Ajustes, Correo de pruebas. Con el correo de pruebas apagado, el botón
+  no sale.
+- Registro de tareas, a mano en el menú lateral, encima del Correo. El
+  menú lateral, algo más ancho.
+- Apariencia: «Logotipos en el menú lateral» ya no cambia el de PHP. Al
+  pulsar la fila se despliega de cuáles: Docker y Node, con una casilla
+  cada uno.
+
+1.66.2 (4 dic 2026)
+- Aviso en Chrome: la etiqueta solo dice «COPIA LOCAL» y va a la
+  derecha, sin tapar nada: en la barra de administración de WordPress,
+  antes de «Hola, …»; en el back office de PrestaShop, antes de «Ver mi
+  tienda», las notificaciones y el empleado; en el editor de Elementor,
+  abajo a la derecha (arriba están sus barras). Al pulsar el icono de la
+  extensión, un interruptor apaga o enciende el marco y la etiqueta en
+  todas las pestañas al momento; «LOC» en el icono sale siempre. Para
+  tenerla al día: «Aviso en Chrome» otra vez y, en chrome://extensions,
+  la flecha de recargar de la extensión.
+
+1.66.1 (3 dic 2026)
+- Túnel de Cloudflare: si Cloudflare no lo da porque se le han pedido
+  demasiados túneles rápidos (su error 429), se vuelve a pedir solo dos
+  veces, tras 20 y 40 segundos, y se ve que está esperando. Si aun así
+  no lo da, el aviso lo dice claro (antes: «sin conexión a Internet, o
+  Cloudflare no da túneles rápidos»).
+- Dominios falseados: dejar de falsear uno ya no falla con «La copia
+  editada lleva dominios a otros equipos» en un /etc/hosts que comenta
+  sus líneas con «;» en vez de «#» (el dominio se quedaba falseado).
+- Cargar un proyecto con dominio propio (una tienda PrestaShop, o uno de
+  «Nuevo proyecto con dominio falseado») ya no falsea su dominio: todos
+  llevan a la web real, y lo falseas tú en Hosts (o con su interruptor
+  en Proyectos) cuando quieras verlo en local con él. Al cargarlo se
+  dice. Una tienda PrestaShop solo se ve con su dominio: hasta que lo
+  falsees, abrirla lleva a la tienda real.
+- Dominio falseado, siempre a la vista: mientras haya uno, el icono de
+  Nexum junto al reloj se pone en aviso, lleva su nombre al lado y lo
+  dice lo primero de su menú. Al falsearlo (aquí o en la terminal) sale
+  un aviso del sistema: «tienda.es: ahora es tu copia local».
+- Aviso en Chrome (en Dominios y hosts, o nexum extension-chrome): una
+  extensión de Chrome que, en una web de verdad que se está viendo
+  desde este equipo, pone un marco rojo con «COPIA LOCAL · tienda.es —
+  no es la web real» y su icono en rojo. Lo sabe por la dirección a la
+  que se conecta Chrome, sin cambiar nada de la web (los clics
+  atraviesan el marco). Se carga una vez en Chrome: chrome://extensions,
+  «Modo de desarrollador» y «Cargar descomprimida» con la carpeta
+  ~/nexum-extension-chrome.
+
 1.66.0 (2 dic 2026)
 - Proyectos: cada proyecto lleva en la lista el logotipo de con qué está
   hecho (y su nombre al pasar el ratón): WordPress, PrestaShop, Laravel,

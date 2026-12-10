@@ -32,12 +32,13 @@ for k in ("docker", "docker-letras", "node-claro", "node-oscuro", "php"):
 print("%d|node sin máscara" % all(k in got and b"Mask" not in base64.b64decode(got[k]) for k in ("node-claro", "node-oscuro")))
 PY
     while IFS='|' read -r good k; do check "Mac: logotipo $k en PDF" '[ "$good" = 1 ]'; done < "$W/pdf"
-    check "Mac: Docker y Node, su icono y al lado su logotipo de letras (1.57.11)" 'sed -n "/^struct NavRow: View {/,/^}/p" "$SRC" | grep -A3 -F "if look.marcas && (key == \"docker\" || key == \"node\") {" | grep -qF "navIcon(on, color: look.color)" && grep -qF "BrandImage(key: key == \"docker\" ? \"docker-letras\" : key" "$SRC"'
+    check "Mac: Docker y Node, su icono y al lado su logotipo de letras (1.57.11)" 'sed -n "/^struct NavRow: View {/,/^}/p" "$SRC" | grep -A3 -F "if look.marcas && look.logotipos.contains(key) && (key == \"docker\" || key == \"node\") {" | grep -qF "navIcon(on, color: look.color)" && grep -qF "BrandImage(key: key == \"docker\" ? \"docker-letras\" : key" "$SRC"'
     check "Mac: Bases de datos y Node con su icono" 'grep -qF "(\"bbdd\", \"Bases de datos\", \"logo:bbdd\")" "$SRC" && grep -qF "(\"node\", \"Node\", \"logo:node\")" "$SRC"'
     check "Mac: se guarda al cambiar y, si se oculta el apartado abierto, a Proyectos" 'grep -A5 "@Published var look = loadLook() {" "$SRC" | grep -qF "saveLook(look)" && grep -A5 "@Published var look = loadLook() {" "$SRC" | grep -qF "if look.ocultos.contains(tab) { openTab(\"proyectos\") }"'
     check "Mac: en la simulacion no se guarda" 'sed -n "/^func saveLook/,/^}/p" "$SRC" | grep -qF "if SIMULATE { return }"'
     check "Mac: Proyectos, Ajustes y Sistema, siempre" 'grep -qF "let NAV_FIXED: Set<String> = [\"proyectos\", \"ajustes\", \"sistema\"]" "$SRC" && grep -qF "group.1.filter { NAV_FIXED.contains(\$0.0) || (!model.look.ocultos.contains(\$0.0) && (\$0.0 != \"nginx\" || model.nginxUsed)) }" "$SRC"'
-    check "Mac: Docker y Node con su logotipo, PHP en color" 'grep -qF "if look.marcas && (key == \"docker\" || key == \"node\") {" "$SRC" && grep -qF "if look.marcas && look.color && key == \"versiones\" {" "$SRC"'
+    check "Mac: Docker y Node con su logotipo, los que se elijan; PHP ya no (1.67.0)" 'grep -qF "if look.marcas && look.logotipos.contains(key) && (key == \"docker\" || key == \"node\") {" "$SRC" && ! grep -qF "key == \"versiones\" {" "$SRC" && grep -qF "let LOOK_LOGOS: [(String, String)] = [(\"docker\", \"Docker\"), (\"node\", \"Node\")]" "$SRC" && grep -qF ".toggleStyle(CheckboxToggleStyle()).labelsHidden()" "$SRC" && grep -qF "\"logotipos\": logotipos" "$SRC"'
+    check "Mac: el menu lateral, algo mas ancho, con el Registro de tareas encima del Correo (1.67.0)" 'grep -A3 -F "SideToolRow(text: \"Registro de tareas\"" "$SRC" | grep -qF "model.openTools(\"tareas\")" && grep -B3 -F "SideToolRow(text: \"Correo\"" "$SRC" | grep -qF "if let m = model.data?.mail, m.on {" && sed -n "/^struct Sidebar: View {/,/^}/p" "$SRC" | grep -qF ".frame(width: 250)"'
     check "Mac: apartado Apariencia" 'grep -qF "(\"apariencia\", \"Apariencia\", \"paintpalette\")" "$SRC" && grep -qF "case \"apariencia\":" "$SRC" && grep -q "^struct AppearanceCard: View {" "$SRC"'
     check "Mac: las imagenes se leen una vez" 'grep -A2 "^func brandImage" "$SRC" | grep -qF "if let i = brandImages[key] { return i }"'
     check "Mac: el logotipo de un color se dibuja aparte (sin plantilla y sin compartir la imagen sin tinte)" '! sed -n "/^struct BrandImage: View {/,/^}/p" "$SRC" | grep -qF "renderingMode(.template)" && sed -n "/^struct BrandImage: View {/,/^}/p" "$SRC" | grep -qF "brandImage(k, tint: brandTintColor(c))" && sed -n "/^func brandImage(_ key: String, tint: NSColor)/,/^}/p" "$SRC" | grep -qF "rect.fill(using: .sourceAtop)"'
@@ -52,12 +53,12 @@ code = t[start:t.index("\nclass MonoLogo(Gtk.DrawingArea):", start)]
 g = {"os": os, "json": json, "LOG_DIR": w, "SIMULATE": False}
 exec(code, g)
 c = g["look_conf"]()
-print("%d|sin fichero: de un color, sin logotipos y todo a la vista" % (c == {"color": False, "marcas": False, "ocultos": set(), "zoom": 100, "cristal": False, "visor": "arriba", "iconos": {}, "clave": 15}))
+print("%d|sin fichero: de un color, sin logotipos y todo a la vista" % (c == {"color": False, "marcas": False, "logotipos": {"docker", "node"}, "ocultos": set(), "zoom": 100, "cristal": False, "visor": "arriba", "iconos": {}, "clave": 15}))
 open(g["LOOK_FILE"], "w").write("no es json")
 print("%d|un fichero roto no rompe nada" % (g["look_conf"]()["ocultos"] == set()))
 json.dump({"color": True, "marcas": "si", "ocultos": ["node", "proyectos", "config", "inventado", 3]}, open(g["LOOK_FILE"], "w"))
 c = g["look_conf"]()
-print("%d|solo lo que vale: Proyectos, Ajustes, Sistema y lo desconocido no se ocultan" % (c == {"color": True, "marcas": False, "ocultos": {"node"}, "zoom": 100, "cristal": False, "visor": "arriba", "iconos": {}, "clave": 15}))
+print("%d|solo lo que vale: Proyectos, Ajustes, Mantenimiento y lo desconocido no se ocultan" % (c == {"color": True, "marcas": False, "logotipos": {"docker", "node"}, "ocultos": {"node"}, "zoom": 100, "cristal": False, "visor": "arriba", "iconos": {}, "clave": 15}))
 c["marcas"] = True; c["ocultos"] = {"docker", "repos"}
 g["look_save"](c)
 print("%d|se guarda y se vuelve a leer igual" % (g["look_conf"]() == c and not os.path.exists(g["LOOK_FILE"] + ".nuevo")))
@@ -79,7 +80,9 @@ PY
     check "Linux: el menu se rehace solo (no la ventana entera)" 'sed -n "/^    def nv_look_set/,/^    def nv_look_tools/p" "$SRC" | grep -qF "self.nv_sidebar_fill()"'
     check "Linux: apartado Apariencia" 'grep -qF "(\"Apariencia\", \"Apariencia\", \"preferences-desktop-appearance-symbolic\")" "$SRC" && grep -qF "self.nv_look_tools()" "$SRC"'
     check "Linux: los logotipos se dibujan una vez por tamaño" 'grep -A3 "^def brand_pixbuf" "$SRC" | grep -qF "if k not in _brand_cache:"'
-    check "Linux: Docker y Node, su icono y al lado su logotipo de letras (1.57.11)" 'grep -A3 -F "if look[\"marcas\"] and name in (\"docker\", \"node\"):" "$SRC" | grep -qF "inner.pack_start(MonoLogo(ic[5:], 20, colored=look[\"color\"]), False, False, 0)" && grep -qF "BrandLogo(\"docker-letras\" if name == \"docker\" else \"node\"" "$SRC"'
+    check "Linux: Docker y Node, su icono y al lado su logotipo de letras (1.57.11)" 'grep -A3 -F "if look[\"marcas\"] and name in look[\"logotipos\"] and name in (\"docker\", \"node\"):" "$SRC" | grep -qF "inner.pack_start(MonoLogo(ic[5:], 20, colored=look[\"color\"]), False, False, 0)" && grep -qF "BrandLogo(\"docker-letras\" if name == \"docker\" else \"node\"" "$SRC"'
+    check "Linux: los logotipos, los que se elijan (casillas al desplegar la fila); PHP ya no (1.67.0)" '! grep -qF "BrandLogo(\"php\", 20)" "$SRC" && grep -qF "LOOK_LOGOS = ((\"docker\", \"Docker\"), (\"node\", \"Node\"))" "$SRC" && grep -qF "logos = ExpanderRow(\"Logotipos en el menú lateral\"," "$SRC" && grep -qF "c.connect(\"toggled\", lambda w, k=key: self.nv_look_logo(k, w.get_active()))" "$SRC"'
+    check "Linux: el menu lateral, algo mas ancho, con el Registro de tareas encima del Correo (1.67.0)" 'grep -qF "box.set_size_request(260, -1)" "$SRC" && grep -A1 -F "self.side_tools.pack_start(self.tasks_btn, False, False, 0)" "$SRC" | grep -qF "self.side_tools.pack_start(self.mail_btn, False, False, 0)" && grep -qF "self.tasks_btn.connect(\"clicked\", lambda *_: self.nv_tools_show(\"Registro de tareas\"))" "$SRC"'
     DL=$(python3 -I - "$SRC" << 'PY'
 import base64, re, sys, zlib
 t = open(sys.argv[1], encoding="utf-8").read()

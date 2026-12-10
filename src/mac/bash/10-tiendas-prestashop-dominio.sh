@@ -5,7 +5,8 @@
 # ver por web.local. Se monta como en el manual de XAMPP del equipo: un vhost por dominio (http y
 # https) con DocumentRoot en la carpeta del proyecto, un certificado autofirmado (en el Mac, en
 # XAMPP-compartido/ssl, junto al de web.local) y el dominio falseado en /etc/hosts (127.0.0.1 y ::1).
-# Al cargar otro proyecto, el dominio deja de estar falseado y vuelve a llevar a la web real.
+# Se falsea a mano en Dominios y hosts: al cargar la tienda o cualquier proyecto, ningun dominio queda
+# falseado (llevan a la web real).
 # (LVM_SSL_CERTS/LVM_SSL_KEYS solo para pruebas)
 SSL_CERTS_DIR=${LVM_SSL_CERTS:-$COMMON/ssl}
 SSL_KEYS_DIR=${LVM_SSL_KEYS:-$COMMON/ssl}

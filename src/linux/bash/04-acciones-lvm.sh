@@ -295,7 +295,9 @@ def active(path):
     # Las lineas, solo por \n (como las lee el sistema: un \r suelto no corta la linea)
     for line in open(path, encoding="utf-8", errors="replace", newline="\n"):
         f = line.split("#", 1)[0].split()
-        if len(f) >= 2:
+        # (una que empieza por ; es una comentada con ; que hosts-falsear usa si el fichero ya lo
+        # hace: para el sistema no es ninguna direccion, y no lleva a ningun sitio)
+        if len(f) >= 2 and not f[0].startswith(";"):
             out.add((f[0], tuple(f[1:])))
     return out
 old = active(sys.argv[1])

@@ -1345,7 +1345,14 @@ function load_project_domain() {
             ps_vhost "$folder" "$domain" || return 1
         fi
     fi
-    hosts_fake cargar $domain || return 1
+    # Su dominio se carga sin falsear, y los demas vuelven a la web real: se falsea a mano (pestaña
+    # Hosts) si se quiere ver con el, para no estar nunca en la copia creyendo estar en la web real
+    hosts_fake cargar || return 1
+    if [ -n "$domain" ]; then
+        echo "$domain no se falsea al cargar: sigue llevando a la web real. Para verlo en este equipo"
+        echo "con su dominio, falsealo en la pestaña Hosts (o: nexum hosts-falsear $domain si)."
+        is_prestashop "$folder" && echo "Una tienda PrestaShop solo se ve con su dominio: hasta falsearlo, abrirla lleva a la tienda real."
+    fi
     if [ "$PS_RELOAD" -eq 1 ] && [ -f /opt/lampp/logs/httpd.pid ]; then
         echo "Recargando Apache para aplicar el vhost y el certificado..."
         run sudo /opt/lampp/lampp reloadapache > /dev/null || { echo "No se ha podido recargar Apache. Reinicia la version activa."; return 1; }

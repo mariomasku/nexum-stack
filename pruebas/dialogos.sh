@@ -13,6 +13,7 @@ if grep -q "^let ERROR_LOG = " "$SRC"; then
     check "Mac: con otra tarea en marcha, la pregunta dice que va a la cola, nombrándola" 'grep -qF "    return runDialog(title: title, text: task ? withTaskNote(text) : text, okLabel: okLabel," "$SRC" && grep -qF "        TASK_NOTE = { [weak self] in self?.taskNote }" "$SRC" && grep -qF "sigue en marcha: esta se pone en la cola y empieza cuando acabe." "$SRC"'
     check "Mac: Instalar versiones se puede pulsar con otra tarea (y lo dice)" 'grep -qF ".disabled(model.selected.isEmpty)" "$SRC" && ! grep -qF ".disabled(model.selected.isEmpty || model.busy)" "$SRC"'
     check "Mac: ya no hay listas con viñetas en los diálogos" '! grep -qE "confirm\(.*map \{ \"• \" \+" "$SRC"'
+    check "Mac: la tarea que se cierra sola se quita antes de su onDone (1.67.2)" 'grep -A1 -F "        if ok && autoClose { model?.task = nil }" "$SRC" | grep -qF "        onDone?(ok, self, p)"'
 else
     check "Linux: confirm acepta los pasos" 'grep -qF "def confirm(parent, title, text, ok_label, destructive=False, extra=None, steps=None, task=True):" "$SRC"'
     check "Linux: «Qué se va a realizar», numerado y a la izquierda" 'grep -qF "head.set_markup(\"<b>Qué se va a realizar</b>\")" "$SRC" && grep -qF "% (GREEN, i))" "$SRC"'
@@ -68,6 +69,72 @@ print("guarda|%s|%d|%s" % (any(x.startswith("¿Instalar") for x in seen), len(no
 PY
         check "Linux (pintado): «Qué se va a realizar» y los pasos 1. y 2., a la izquierda" 'grep -qx "Qué se va a realizar|0.0" "$W/out" && grep -qx "1.|1.0" "$W/out" && grep -qx "Uno.|0.0" "$W/out" && grep -qx "2.|1.0" "$W/out" && grep -qx "Se pide la contraseña de sudo.|0.0" "$W/out"'
         check "Linux (pintado): con otra tarea en marcha, confirm pregunta con la nota de la cola (salvo lo de la propia tarea)" 'grep -qx "guarda|True|1|True" "$W/out"'
+    fi
+    # (1.67.2: lo que se abre con una ventana modal a la vista, encima de ella; la tarea que se cierra sola, fuera antes
+    # de su on_done. Si no, la de las claves del túnel se quedaba debajo de «Abriendo el túnel» y había que cerrar todo)
+    check "Linux: lo que se abre con una modal a la vista cuelga de la de más arriba" 'grep -qF "def keep_on_top(win, main=None):" "$SRC" && grep -qF "                keep_on_top(widget, getattr(self, \"win\", None))" "$SRC" && grep -qF "    win.set_transient_for(top)" "$SRC"'
+    check "Linux: la tarea que se cierra sola se esconde antes de su on_done" 'grep -B3 -F "            self.on_done(ok, self, p)" "$SRC" | grep -qF "            self.dlg.hide()"'
+    # (1.67.3: la ventana que se esconde o se cierra deja lo que cuelga de ella en la de debajo y al frente. La tarea
+    # de Montar proyecto colgaba de Nuevo proyecto, que se esconde al acabar: se quedaba detrás de la principal,
+    # modal, y la principal no se podía pulsar)
+    check "Linux: al volver la principal, lo que cuelga de ella otra vez encima" 'grep -qF "def restack_children(win):" "$SRC" && grep -qF "        self.win.connect(\"map\", lambda w: GLib.idle_add(lambda: (restack_children(w), False)[1]))" "$SRC"'
+    check "Linux: al esconderse una ventana, lo que cuelga de ella pasa a la de debajo" 'grep -qF "def adopt_orphans(gone, main=None):" "$SRC" && grep -qF "                    widget.connect(\"unmap\", lambda w: (adopt_orphans(w, getattr(self, \"win\", None))," "$SRC"'
+    # (1.67.4: «Más tarde» en el diálogo de la rama dejaba «Montando el proyecto», modal, detrás de la principal: el
+    # gestor de ventanas de Wayland le daba el foco a la principal. Se esconde y se vuelve a enseñar)
+    check "Linux: al cerrarse un diálogo, la modal de debajo vuelve con el foco (1.67.4)" 'grep -qF "def regain_modal(gone, main=None):" "$SRC" && grep -qF "                                                       regain_modal(w, getattr(self, \"win\", None))))" "$SRC" && grep -qF "        if below.get_visible() and below.get_modal() and not below.is_active() and main.is_active():" "$SRC"'
+    if [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && python3 -c "import gi" 2> /dev/null; then
+        W2=$(mktemp -d "$TMPBASE/dialogos.XXXXXX") || exit 1
+        trap 'rm -rf "${W:-/nada}" "${W2:?}"' EXIT
+        awk '/cat <<.LVM_GUI_PY.$/{f=1;next} /^LVM_GUI_PY$/{f=0} f' "$SRC" > "$W2/gui.py"
+        timeout 30 python3 -I - "$W2/gui.py" > "$W2/out" 2>&1 << 'PY'
+import re, sys
+g = open(sys.argv[1], encoding="utf-8").read()
+def fn(name):
+    return re.search(r"^def %s\(.*?(?=^\S)" % name, g, re.S | re.M).group(0)
+code = 'import gi\ngi.require_version("Gtk", "3.0")\nfrom gi.repository import Gtk, GLib\n'
+code += "".join(fn(n) for n in ("top_modal", "keep_on_top", "adopt_orphans", "restack_children"))
+ns = {}
+exec(code, ns)
+Gtk, GLib = ns["Gtk"], ns["GLib"]
+main = Gtk.Window(title="principal")
+def hook(w, *_):
+    if isinstance(w, Gtk.Window) and w is not main and w.get_window_type() == Gtk.WindowType.TOPLEVEL:
+        ns["keep_on_top"](w, main)
+        if not getattr(w, "nv_adopts", False):
+            w.nv_adopts = True
+            w.connect("unmap", lambda x: ns["adopt_orphans"](x, main))
+    return True
+from gi.repository import GObject
+GObject.add_emission_hook(Gtk.Widget, "realize", hook)
+main.show_all()
+np = Gtk.Window(title="Nuevo proyecto", transient_for=main, modal=False)
+np.show_all()
+np.present()
+res = []
+def step1():
+    # (la tarea, colgada de «Nuevo proyecto», como la deja keep_on_top cuando este tiene el foco)
+    global task
+    task = Gtk.Dialog(title="Montando", transient_for=np, modal=True)
+    task.show_all()
+    GLib.timeout_add(400, step2)
+    return False
+def step2():
+    res.append("antes|%s" % (task.get_transient_for() is np))
+    np.hide()
+    res.append("despues|%s|%s" % (task.get_transient_for() is main, task.get_visible()))
+    # (la principal junto al reloj y de vuelta: la tarea sigue colgada de ella y a la vista)
+    main.hide()
+    main.show()
+    ns["restack_children"](main)
+    res.append("vuelta|%s|%s" % (task.get_transient_for() is main, task.get_visible()))
+    Gtk.main_quit()
+    return False
+GLib.timeout_add(500, step1)
+GLib.timeout_add(10000, Gtk.main_quit)
+Gtk.main()
+print("\n".join(res))
+PY
+        check "Linux (pintado): la tarea modal de Nuevo proyecto, al esconderse este, cuelga de la principal y se ve" 'grep -qx "antes|True" "$W2/out" && grep -qx "despues|True|True" "$W2/out" && grep -qx "vuelta|True|True" "$W2/out"'
     fi
 fi
 exit $fail

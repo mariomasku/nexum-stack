@@ -308,8 +308,8 @@ function gui_memo_end() {
 }
 
 # A|activa|en marcha (1/0)|/opt/lampp sin registrar (1/0)|binarios x86_64 (1/0)|acceso del menu (1/0): la
-# linea A de gui-datos, y lo unico que da gui-bandeja (lo que pide la ventana cada minuto escondida junto
-# al reloj, para el menu de su icono)
+# linea A de gui-datos, y lo que da gui-bandeja con gui-hosts (lo que pide la ventana cada minuto escondida
+# junto al reloj, para el menu de su icono)
 function gui_active_line() {
     local active=$(active_dir)
     echo "A|${active#/opt/lampp-}|$(lampp_running && echo 1 || echo 0)|$([ -e /opt/lampp ] && [ ! -L /opt/lampp ] && echo 1 || echo 0)|$(native_binaries && echo 1 || echo 0)|$(launcher_exists && echo 1 || echo 0)"
@@ -317,6 +317,8 @@ function gui_active_line() {
 
 function gui_tray() {
     gui_active_line
+    # (y los dominios: con uno de verdad falseado, aunque sea en la terminal, el icono lo dice)
+    gui_hosts
     return 0
 }
 

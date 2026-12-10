@@ -207,6 +207,8 @@ final class AppModel: ObservableObject {
     /// Icono en la barra de menús (Configuración, Programa): con él, cerrar la ventana no cierra la aplicación
     @Published var trayOn = trayWanted()
     private var trayTicks = 0
+    /// Los dominios de verdad falseados que se conocen (nil hasta la primera lectura de los hosts)
+    var fakedKnown: [String]?
 
     func setTray(_ on: Bool) {
         try? FileManager.default.createDirectory(atPath: LOG_DIR, withIntermediateDirectories: true)
@@ -381,7 +383,11 @@ final class AppModel: ObservableObject {
             if let self = self, !self.busy, TrayIcon.shared.on,
                !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
                 self.trayTicks = (self.trayTicks + 1) % 3
-                if self.trayTicks == 0 { runQuick(["gui-datos"]) { rc, out in self.onData(rc, out) } }
+                if self.trayTicks == 0 {
+                    runQuick(["gui-datos"]) { rc, out in self.onData(rc, out) }
+                    // (y los dominios, por si se ha falseado alguno en la terminal: el icono lo dice)
+                    runQuick(["gui-hosts"]) { rc, out in self.onHosts(rc, out) }
+                }
                 return
             }
             // (con la ventana cerrada, la aplicacion sigue abierta: sin ventana no hace falta leer nada)

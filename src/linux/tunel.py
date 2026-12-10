@@ -350,9 +350,10 @@ server = Server(("127.0.0.1", 0), Proxy)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 port = server.server_address[1]
 # (sin la configuracion de ~/.cloudflared, que haria otro tipo de tunel, ni actualizarse solo)
-proc = subprocess.Popen([P["cloudflared"], "tunnel", "--no-autoupdate", "--config", os.devnull,
-                         "--url", "http://127.0.0.1:%d" % port],
-                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+CMD = [P["cloudflared"], "tunnel", "--no-autoupdate", "--config", os.devnull, "--url", "http://127.0.0.1:%d" % port]
+# Si Cloudflare no lo da porque se le han pedido demasiados tuneles rapidos (429), se vuelve a pedir tras
+# estas pausas, en segundos
+RETRY_WAITS = [20, 40]
 stop = threading.Event()
 
 
@@ -376,24 +377,37 @@ def write_state(url):
     os.replace(tmp, STATE)
 
 
-def read_output():
+def read_output(p, limited):
     global tunnel_host
-    for raw in proc.stdout:
+    for raw in p.stdout:
         line = raw.decode("utf-8", "replace").rstrip()
         print("cloudflared:", line, flush=True)
+        if "status 429" in line:
+            limited.set()
         m = re.search(r"https://([a-z0-9-]+\.trycloudflare\.com)", line)
         if m and not tunnel_host:
             tunnel_host = m.group(1)
             write_state("https://" + tunnel_host)
             log("Tunel abierto: https://%s (hasta las %s)" % (tunnel_host, time.strftime("%H:%M", time.localtime(EXPIRES))))
-    stop.set()
 
 
-threading.Thread(target=read_output, daemon=True).start()
-while not stop.wait(5):
-    if time.time() >= EXPIRES:
-        log("Se ha cumplido su hora: se cierra")
+# (hasta que cloudflared se cierra, se pide cerrar o se cumple su hora; si no lo ha dado por el 429, otra vez)
+for attempt in range(len(RETRY_WAITS) + 1):
+    limited = threading.Event()
+    proc = subprocess.Popen(CMD, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    reader = threading.Thread(target=read_output, args=(proc, limited), daemon=True)
+    reader.start()
+    while reader.is_alive() and not stop.is_set() and time.time() < EXPIRES:
+        reader.join(5)
+    if reader.is_alive() or stop.is_set() or tunnel_host or not limited.is_set() or attempt == len(RETRY_WAITS):
         break
+    proc.wait()
+    log("Cloudflare no da mas tuneles rapidos ahora mismo (429): se vuelve a pedir en %d s (intento %d de %d)"
+        % (RETRY_WAITS[attempt], attempt + 2, len(RETRY_WAITS) + 1))
+    if stop.wait(RETRY_WAITS[attempt]):
+        break
+if time.time() >= EXPIRES:
+    log("Se ha cumplido su hora: se cierra")
 proc.terminate()
 try:
     proc.wait(10)

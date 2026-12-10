@@ -68,8 +68,10 @@ class NvDocker:
             r = css(Gtk.Box(spacing=10), "nv-stat")
             r.pack_start(css(icon("dialog-warning-symbolic"), "nv-aviso-icono"), False, False, 0)
             tt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            tt.pack_start(label(text), False, False, 0)
-            tt.pack_start(label(sub, "nv-chico", "nv-tenue"), False, False, 0)
+            # (en varias líneas: en una, un aviso largo, como el de las BBDD perdidas, ensanchaba la ventana más que la
+            # pantalla)
+            tt.pack_start(label(text, wrap=True), False, False, 0)
+            tt.pack_start(label(sub, "nv-chico", "nv-tenue", wrap=True), False, False, 0)
             r.pack_start(tt, True, True, 0)
             r.pack_end(nv_button(None, btn[0], None, btn[1]), False, False, 0)
             box.pack_start(r, False, False, 0)

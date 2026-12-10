@@ -210,8 +210,8 @@
 #
 #   nexum cargar-proyecto <carpeta> [version] [base]
 #       Apunta web.local a htdocs/<carpeta> (y monta antes esa version). Tienda PrestaShop o
-#       proyecto nuevo: crea lo que falte de su vhost y su certificado y falsea su dominio en
-#       /etc/hosts; los demas dominios dejan de estar falseados. Tienda sin base en
+#       proyecto nuevo: crea lo que falte de su vhost y su certificado, sin falsear su dominio
+#       (se falsea en Dominios y hosts); ningun dominio queda falseado. Tienda sin base en
 #       app/config/parameters.php (recien clonada): lo crea con la base (la indicada, la
 #       recordada o ps_<final de la carpeta>); la primera vez vacia su var/cache. Si su
 #       configuracion usa otra base (codigo de produccion volcado encima), vuelve a la de la
@@ -298,6 +298,11 @@
 #       Falsea (127.0.0.1 y ::1) o deja de falsear el dominio de un vhost. Un .local se mantiene
 #       siempre en /etc/hosts salvo que se apague aqui (no): se recuerda en
 #       ~/.nexum/locales-apagados y con si se vuelve a mantener
+#
+#   nexum extension-chrome
+#       Deja en ~/nexum-extension-chrome la extension de Chrome que avisa, en la propia pagina,
+#       de que una web es tu copia local (su dominio falseado): se carga una vez en
+#       chrome://extensions (Modo de desarrollador, Cargar descomprimida). Otra vez, la pone al dia
 #
 #   nexum media-produccion <dominio .local> <dominio de produccion>|quitar
 #       Lo que falte en local de wp-content/uploads o img (no van en git) se pide a la web de

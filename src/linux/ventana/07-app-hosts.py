@@ -16,11 +16,13 @@ class AppHosts:
             # (la barra de estado dice si el dominio del proyecto cargado está falseado)
             if hasattr(self, "nv_status_update"):
                 self.nv_status_update()
+            if hasattr(self, "nv_faked_update"):
+                self.nv_faked_update()
         return False
 
     def build_hosts(self):
         """Dominios de los vhosts y si están falseados en /etc/hosts (llevan a este equipo). Al
-        cargar una tienda PrestaShop se falsea su dominio y el resto vuelve a la web real."""
+        cargar un proyecto, todos vuelven a la web real: su dominio se falsea aquí, a mano."""
         clear(self.hosts_box)
         if self.hosts is None:
             self.loading(self.hosts_box)
@@ -95,10 +97,9 @@ class AppHosts:
         head.pack_start(nv_dot(bool(fake)), False, False, 0)
         head.pack_start(label("DOMINIOS Y HOSTS FALSEADOS", "nv-seccion"), False, False, 0)
         head.pack_start(info_icon(
-            "Llevan a este equipo y no a internet. Los .local, siempre; el dominio de una tienda PrestaShop, "
-            "mientras está cargada (al cargarla se crea lo que le falte, su vhost y su certificado, y al cargar "
-            "otro proyecto vuelve a llevar a la web real), y los que falsees tú. Apagado, el dominio baja a "
-            "«Dominios de los vhosts» y lleva a su web real."), False, False, 0)
+            "Llevan a este equipo y no a internet. Los .local, siempre, y los dominios que falsees tú (al cargar un "
+            "proyecto, todos vuelven a la web real). Apagado, el dominio baja a «Dominios de los vhosts» y lleva a "
+            "su web real."), False, False, 0)
         if fake:
             head.pack_end(label("%d %s a este equipo" % (len(fake), "lleva" if len(fake) == 1 else "llevan"),
                                 "nv-chico", "nv-tenue"), False, False, 0)
@@ -347,20 +348,10 @@ class AppHosts:
         return [h for h in self.hosts or []
                 if h["folder"] == name and not h["name"].lower().endswith(".local")]
 
-    def on_view_hosts(self, *_):
-        """El fichero de hosts, solo para verlo (para cambiarlo: Editar, en Configuración), con los
-        dominios que se pueden falsear delante: un dominio con vhost no sale en él hasta falsearlo."""
-        path = self.data["hosts"] if self.data else "/etc/hosts"
-        vhosts = self.data["vhosts"] if self.data else ""
-        try:
-            with open(path, errors="replace") as f:
-                text = f.read()
-        except OSError as exc:
-            message(self.win, "No se ha podido leer %s" % path, str(exc), Gtk.MessageType.ERROR)
-            return
-        self.show_text(path, "Dominios que se pueden falsear y contenido del fichero (solo lectura)",
-                       hosts_view_text(self.hosts or [], path, vhosts, text), self.on_view_hosts,
-                       lines=1000000, to_end=False)
+    def on_chrome_extension(self, *_):
+        """extension-chrome: la deja en ~/nexum-extension-chrome, abre chrome://extensions y dice cómo cargarla."""
+        self.run_task("Extensión de Chrome para las copias locales", ["extension-chrome"],
+                      done_text="Lista: cárgala en Chrome como dice arriba")
 
     def on_media_proxy(self, h):
         """media-produccion: el dominio de producción al que se piden las imágenes que faltan en un

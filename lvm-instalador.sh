@@ -278,8 +278,8 @@
 #
 #   nexum cargar-proyecto <carpeta> [version] [base]
 #       Apunta web.local a /opt/htdocs/<carpeta> (y monta antes esa version). Tienda
-#       PrestaShop o proyecto nuevo: crea lo que falte de su vhost y su certificado y falsea
-#       su dominio en /etc/hosts; los demas dominios dejan de estar falseados. Tienda sin base
+#       PrestaShop o proyecto nuevo: crea lo que falte de su vhost y su certificado, sin
+#       falsear su dominio (se falsea en la pestaña Hosts); ningun dominio queda falseado. Tienda sin base
 #       en app/config/parameters.php (recien clonada): lo crea con la base (la indicada, la
 #       recordada o ps_<final de la carpeta>); la primera vez vacia su var/cache. Si su
 #       configuracion usa otra base (codigo de produccion volcado encima), vuelve a la de la
@@ -365,6 +365,11 @@
 #
 #   nexum hosts-falsear <dominio> si|no
 #       Falsea (127.0.0.1) o deja de falsear el dominio de un vhost
+#
+#   nexum extension-chrome
+#       Deja en ~/nexum-extension-chrome la extension de Chrome que avisa, en la propia pagina,
+#       de que una web es tu copia local (su dominio falseado): se carga una vez en
+#       chrome://extensions (Modo de desarrollador, Cargar descomprimida). Otra vez, la pone al dia
 #
 #   nexum media-produccion <dominio .local> <dominio de produccion>|quitar
 #       Lo que falte en local de wp-content/uploads o img (no van en git) se pide a la web de
@@ -1012,7 +1017,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.66.0"
+APP_VERSION="1.67.4"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -2283,7 +2288,9 @@ def active(path):
     # Las lineas, solo por \n (como las lee el sistema: un \r suelto no corta la linea)
     for line in open(path, encoding="utf-8", errors="replace", newline="\n"):
         f = line.split("#", 1)[0].split()
-        if len(f) >= 2:
+        # (una que empieza por ; es una comentada con ; que hosts-falsear usa si el fichero ya lo
+        # hace: para el sistema no es ninguna direccion, y no lleva a ningun sitio)
+        if len(f) >= 2 and not f[0].startswith(";"):
             out.add((f[0], tuple(f[1:])))
     return out
 old = active(sys.argv[1])
@@ -6090,8 +6097,8 @@ function load_project_steps() {
 # PrestaShop redirige siempre al dominio guardado en su base (tabla shop_url), asi que no se puede
 # ver por web.local. Se monta como en el manual de XAMPP del equipo: un vhost por dominio (http y
 # https) con DocumentRoot en la carpeta del proyecto, un certificado autofirmado en /opt/config/ssl
-# (junto al de web.local) y el dominio falseado en /etc/hosts (127.0.0.1). Al cargar otro proyecto,
-# el dominio deja de estar falseado y vuelve a llevar a la web real. Hasta la 1.39 iban en
+# (junto al de web.local) y el dominio falseado en /etc/hosts (127.0.0.1), a mano en la pestaña Hosts:
+# al cargar la tienda o cualquier proyecto, ningun dominio queda falseado (llevan a la web real). Hasta la 1.39 iban en
 # /etc/ssl/certs, donde el sistema los toma como certificados de confianza (los pasa
 # arreglar-certificados). (LVM_SSL_CERTS/LVM_SSL_KEYS solo para pruebas)
 SSL_CERTS_DIR=${LVM_SSL_CERTS:-$(dirname "$VHOSTS_FILE")/ssl}
@@ -7286,6 +7293,327 @@ function hosts_fake_one() {
     else
         echo "$domain ya no esta falseado: lleva a la web real"
     fi
+}
+
+# La extension de Chrome que avisa de las copias locales (extension-chrome): sus ficheros, de src/comun/extension-chrome
+CHROME_EXT_MANIFEST=$(cat <<'JSEOF'
+{
+  "manifest_version": 3,
+  "name": "Nexum Dev Stack: copia local",
+  "version": "1.1.0",
+  "description": "Avisa cuando una web de verdad se está viendo desde este equipo (su dominio, falseado en /etc/hosts): es tu copia local, no la web real.",
+  "permissions": ["webRequest", "storage"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {"service_worker": "fondo.js"},
+  "content_scripts": [{"matches": ["http://*/*", "https://*/*"], "js": ["aviso.js"], "run_at": "document_start"}],
+  "action": {"default_title": "Nexum Dev Stack: esta pestaña no es una copia local", "default_popup": "panel.html"}
+}
+JSEOF
+)
+CHROME_EXT_BACKGROUND=$(cat <<'JSEOF'
+// Nexum Dev Stack: copia local. Una web de verdad (ni .local, ni .test, ni localhost) cuya página se ha
+// traído de este mismo equipo (127.x o ::1) tiene su dominio falseado en /etc/hosts: es la copia local de
+// Nexum, no la web real. Se mira en cada página que se abre, con la dirección a la que se ha conectado el
+// navegador: no se pregunta nada a Nexum ni se lee ningún fichero. No se cambia nada de lo que manda la web.
+
+const NOT_REAL = /(^|\.)(local|test|localhost)$/;
+
+function realDomain(host) {
+  // (un nombre con punto, que no es una dirección IP ni uno de los de este equipo)
+  return host.includes(".") && !NOT_REAL.test(host) && !/^[0-9.]+$/.test(host) && !host.includes(":");
+}
+
+function loopback(ip) {
+  ip = (ip || "").toLowerCase().replace(/^\[|\]$/g, "");
+  return ip.startsWith("127.") || ip === "::1" || ip.startsWith("::ffff:127.");
+}
+
+// Pestaña -> dominio falseado que se ve en ella ("" si ninguno), y dominio -> falseado la última vez que se vio
+// (para una página que sale de la caché del navegador, sin dirección). En la sesión del navegador: el
+// proceso de fondo de una extensión se para y vuelve a arrancar solo
+const tabs = {};
+const hosts = {};
+const ready = chrome.storage.session.get(null).then(s => {
+  Object.assign(tabs, s.tabs || {});
+  Object.assign(hosts, s.hosts || {});
+});
+
+function save() {
+  chrome.storage.session.set({tabs, hosts}).catch(() => {});
+}
+
+function show(tabId, host) {
+  const p = [
+    chrome.action.setBadgeText({tabId, text: host ? "LOC" : ""}),
+    chrome.action.setBadgeBackgroundColor({tabId, color: "#d93025"}),
+    chrome.action.setTitle({tabId, title: host ? "COPIA LOCAL: " + host + " se está viendo desde este equipo (dominio falseado). No es la web real."
+                                               : "Nexum Dev Stack: esta pestaña no es una copia local"}),
+  ];
+  // (la pestaña puede haberse cerrado entretanto)
+  Promise.all(p).catch(() => {});
+}
+
+chrome.webRequest.onResponseStarted.addListener(d => {
+  if (d.tabId < 0) return;
+  let host;
+  try {
+    host = new URL(d.url).hostname.toLowerCase();
+  } catch (e) {
+    return;
+  }
+  ready.then(() => {
+    let fake;
+    if (d.ip) {
+      fake = realDomain(host) && loopback(d.ip);
+      hosts[host] = fake;
+    } else {
+      fake = hosts[host] === true;
+    }
+    tabs[d.tabId] = fake ? host : "";
+    save();
+    show(d.tabId, tabs[d.tabId]);
+  });
+}, {urls: ["http://*/*", "https://*/*"], types: ["main_frame"]});
+
+// La página (aviso.js) pregunta al empezar a cargarse: si es una copia local, su dominio. Y entonces vuelve a
+// poner el aviso del icono (Chrome lo quita de la pestaña al cambiar de página)
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  // (el panel del icono: si la pestaña de delante es una copia local)
+  if (msg && msg.nexum === "pestaña" && !sender.tab && Number.isInteger(msg.tabId)) {
+    ready.then(() => reply({host: tabs[msg.tabId] || ""}));
+    return true;
+  }
+  if (!msg || msg.nexum !== "estado" || !sender.tab || sender.frameId !== 0) return false;
+  ready.then(() => {
+    const host = tabs[sender.tab.id] || "";
+    show(sender.tab.id, host);
+    reply({host});
+  });
+  return true;
+});
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  ready.then(() => {
+    delete tabs[tabId];
+    save();
+  });
+});
+JSEOF
+)
+CHROME_EXT_PAGE=$(cat <<'JSEOF'
+// Nexum Dev Stack: copia local. Si esta página es la copia local de una web de verdad (lo sabe fondo.js), un
+// marco rojo alrededor y la etiqueta «COPIA LOCAL», a la derecha: en la barra de administración de WordPress
+// o en la cabecera del back office de PrestaShop, justo antes del nombre del usuario; en el editor de Elementor,
+// abajo a la derecha (arriba están sus barras); en lo demás, arriba a la derecha. Se apaga y se enciende desde
+// el icono de la extensión (el aviso del icono, «LOC», sale siempre). Va encima de todo y los clics lo
+// atraviesan (no tapa ningún botón). Fuera de la página: en su propio elemento, con sus estilos cerrados (ni
+// los de la web lo cambian ni los suyos cambian la web), y con estilos puestos desde aquí, no con una hoja (lo
+// que una web prohíbe con su Content-Security-Policy no le afecta). No cambia nada de la web.
+(() => {
+  if (window.top !== window) return;
+
+  // Lo que está a la derecha de la barra de arriba y no hay que tapar (el nombre del usuario y lo que lleva al
+  // lado): la etiqueta va a la izquierda del primero que se vea
+  const ANCHORS = [
+    // WordPress: la parte derecha de su barra (la búsqueda y «Hola, …»)
+    "#wp-admin-bar-top-secondary",
+    // PrestaShop 1.7, 8 y 9: depuración, mantenimiento, «Ver mi tienda», notificaciones y el empleado
+    "#header-debug-mode-container", "#header-maintenance-mode-container", "#header-shop-list-container",
+    "#header-notifications-container", "#header-employee-container", ".employee-dropdown",
+    // PrestaShop 1.6: la tienda y el empleado
+    "#header_shop", "#header_employee_box", "#employee_infos",
+  ];
+  const MARGIN = 10;
+
+  const set = (el, css) => {
+    for (const [k, v] of Object.entries(css)) el.style.setProperty(k, v, "important");
+  };
+  let box = null, tag = null, timer = 0;
+
+  function anchor() {
+    // (de los que se ven arriba, en la mitad derecha, el de más a la izquierda)
+    let best = null;
+    for (const s of ANCHORS) {
+      const el = document.querySelector(s);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.top < 80 && r.bottom > 0 && r.left > innerWidth / 2 && (!best || r.left < best.left)) {
+        best = r;
+      }
+    }
+    return best;
+  }
+
+  function place() {
+    if (!tag) return;
+    const h = tag.offsetHeight || 20;
+    const r = anchor();
+    const pos = {top: "auto", bottom: "auto", left: "auto", right: "auto"};
+    if (r) {
+      pos.right = Math.max(MARGIN, innerWidth - r.left + MARGIN) + "px";
+      pos.top = Math.max(0, r.top + (r.height - h) / 2) + "px";
+    } else if (document.body && document.body.classList.contains("elementor-editor-active")) {
+      pos.right = MARGIN + "px";
+      pos.bottom = MARGIN + "px";
+    } else {
+      pos.right = MARGIN + "px";
+      pos.top = "6px";
+    }
+    set(tag, pos);
+  }
+
+  function draw() {
+    if (box) return;
+    box = document.createElement("nexum-copia-local");
+    set(box, {all: "initial", position: "fixed", inset: "0", "pointer-events": "none", "z-index": "2147483647",
+              display: "block", margin: "0", padding: "0"});
+    const root = box.attachShadow({mode: "closed"});
+    const frame = document.createElement("div");
+    set(frame, {position: "absolute", inset: "0", border: "3px solid #d93025", "box-sizing": "border-box",
+                "pointer-events": "none"});
+    tag = document.createElement("div");
+    set(tag, {position: "absolute", background: "#d93025", color: "#fff", font: "700 11px/1.7 system-ui, sans-serif",
+              padding: "0 9px", "border-radius": "10px", "white-space": "nowrap", "pointer-events": "none",
+              "letter-spacing": "0.04em", "box-shadow": "0 1px 3px rgba(0, 0, 0, .3)"});
+    tag.textContent = "COPIA LOCAL";
+    root.append(frame, tag);
+    const put = () => {
+      if (box && !box.isConnected && document.documentElement) document.documentElement.appendChild(box);
+      place();
+    };
+    put();
+    // (la barra de la web puede llegar después o moverse; y si la web rehace la página entera y lo quita, vuelve)
+    timer = setInterval(put, 1000);
+    addEventListener("resize", place);
+  }
+
+  function clear() {
+    if (!box) return;
+    clearInterval(timer);
+    removeEventListener("resize", place);
+    box.remove();
+    box = tag = null;
+  }
+
+  try {
+    chrome.runtime.sendMessage({nexum: "estado"}, r => {
+      if (chrome.runtime.lastError || !r || !r.host || r.host !== location.hostname.toLowerCase()) return;
+      // (encendido salvo que se haya apagado desde el icono; al cambiarlo, al momento)
+      chrome.storage.local.get({aviso: true}, s => {
+        if (!chrome.runtime.lastError && s.aviso) draw();
+      });
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes.aviso) changes.aviso.newValue ? draw() : clear();
+      });
+    });
+  } catch (e) {
+    // (la extensión se ha recargado o quitado: esta página ya no puede hablar con ella)
+  }
+})();
+JSEOF
+)
+CHROME_EXT_PANEL=$(cat <<'JSEOF'
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexum Dev Stack: copia local</title>
+<style>
+  body { margin: 0; width: 300px; font: 13px/1.45 system-ui, sans-serif; color: #1f2328; background: #fff; }
+  main { padding: 14px 16px; }
+  h1 { margin: 0 0 8px; font-size: 14px; }
+  #estado { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: #f1f3f4; }
+  #estado.local { background: #fce8e6; color: #a50e0e; font-weight: 600; }
+  label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  input { margin: 2px 0 0; accent-color: #d93025; }
+  small { display: block; margin-top: 10px; color: #5f6368; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nexum Dev Stack: copia local</h1>
+  <p id="estado">Esta pestaña no es una copia local.</p>
+  <label><input type="checkbox" id="aviso"> <span>Mostrar en la página el marco rojo y «COPIA LOCAL»</span></label>
+  <small>El aviso del icono («LOC» en rojo) sale siempre en una copia local: una web de verdad que se está viendo
+    desde este equipo, con su dominio falseado.</small>
+</main>
+<script src="panel.js"></script>
+</body>
+</html>
+JSEOF
+)
+CHROME_EXT_PANEL_JS=$(cat <<'JSEOF'
+// Nexum Dev Stack: copia local. El panel del icono: si la pestaña de delante es una copia local y el interruptor
+// del aviso en la página (marco rojo y «COPIA LOCAL»), que se guarda y vale para todas las pestañas al momento.
+const box = document.getElementById("aviso");
+chrome.storage.local.get({aviso: true}, s => {
+  box.checked = !!s.aviso;
+});
+box.addEventListener("change", () => {
+  chrome.storage.local.set({aviso: box.checked});
+});
+chrome.tabs.query({active: true, currentWindow: true}, tabs => {
+  if (!tabs || !tabs.length) return;
+  chrome.runtime.sendMessage({nexum: "pestaña", tabId: tabs[0].id}, r => {
+    if (chrome.runtime.lastError || !r || !r.host) return;
+    const p = document.getElementById("estado");
+    p.textContent = "Esta pestaña es tu copia local de " + r.host + ": no es la web real.";
+    p.className = "local";
+  });
+});
+JSEOF
+)
+# extension-chrome: la extension de Chrome que avisa, en la propia pagina, de que una web de verdad es tu
+# copia local (su dominio falseado en /etc/hosts): un marco rojo con «COPIA LOCAL» y su icono en
+# rojo. Lo sabe por la direccion a la que se conecta Chrome (este equipo), sin preguntar nada a Nexum ni
+# cambiar nada de la web. Sus ficheros (CHROME_EXT_MANIFEST, CHROME_EXT_BACKGROUND, CHROME_EXT_PAGE y los del panel, de
+# src/comun/extension-chrome) se dejan en CHROME_EXT_DIR y se carga una vez en Chrome: chrome://extensions,
+# «Modo de desarrollador», «Cargar descomprimida». Chrome la lee de esa carpeta: volver a ejecutar esto la
+# pone al dia (y luego, en chrome://extensions, su boton de recargar). El marco y la etiqueta de la pagina se
+# apagan y se encienden desde el panel de su icono (CHROME_EXT_PANEL y CHROME_EXT_PANEL_JS)
+CHROME_EXT_DIR="$HOME/nexum-extension-chrome"
+function chrome_extension() {
+    local dir=$CHROME_EXT_DIR f b
+    if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; }; then
+        echo "$dir no es una carpeta (o es un enlace): no se escribe nada en ella."
+
+        return 1
+    fi
+    if [ "$DRY" -eq 1 ]; then
+        echo "  [simulacion] la extension de Chrome en $dir (manifest.json, fondo.js, aviso.js, panel.html y panel.js)"
+    else
+        mkdir -p -m 755 "$dir" || return 1
+        # (sin seguir enlaces: lo que haya con esos nombres se quita y se escribe de nuevo)
+        for f in manifest.json fondo.js aviso.js panel.html panel.js; do
+            rm -f "${dir:?}/$f" || return 1
+        done
+        { printf '%s\n' "$CHROME_EXT_MANIFEST" > "$dir/manifest.json" && printf '%s\n' "$CHROME_EXT_BACKGROUND" > "$dir/fondo.js" \
+            && printf '%s\n' "$CHROME_EXT_PAGE" > "$dir/aviso.js" && printf '%s\n' "$CHROME_EXT_PANEL" > "$dir/panel.html" \
+            && printf '%s\n' "$CHROME_EXT_PANEL_JS" > "$dir/panel.js"; } || return 1
+    fi
+    echo "Extension de Chrome lista en $dir"
+    echo "Para ponerla (una sola vez en cada Chrome):"
+    echo "  1. Abre chrome://extensions"
+    echo "  2. Enciende «Modo de desarrollador» (arriba a la derecha)"
+    echo "  3. Pulsa «Cargar descomprimida» y elige la carpeta $dir"
+    echo "Si ya la tenias, pulsa su boton de recargar (la flecha en circulo) en chrome://extensions."
+    echo "Desde entonces, una web de verdad que se vea desde este equipo (su dominio falseado) sale con un marco"
+    echo "rojo y «COPIA LOCAL», y el icono de la extension en rojo («LOC»). El marco y la etiqueta se apagan desde"
+    echo "su icono (pulsandolo); «LOC» sale siempre. No borres la carpeta: Chrome la lee de ahi."
+    [ "$DRY" -eq 1 ] && return 0
+    # (chrome://extensions, en el Chrome que haya; si no se abre, se abre a mano)
+    if [ "$(uname -s)" == Darwin ]; then
+        [ -d "/Applications/Google Chrome.app" ] && open -a "Google Chrome" "chrome://extensions" > /dev/null 2>&1
+    else
+        for b in google-chrome google-chrome-stable chromium chromium-browser; do
+            if command -v "$b" > /dev/null; then
+                setsid "$b" "chrome://extensions" < /dev/null > /dev/null 2>&1 &
+                break
+            fi
+        done
+    fi
+
+    return 0
 }
 
 # media-produccion <dominio .local> <dominio de produccion>|quitar: lo que falte en local de
@@ -10668,7 +10996,14 @@ function load_project_domain() {
             ps_vhost "$folder" "$domain" || return 1
         fi
     fi
-    hosts_fake cargar $domain || return 1
+    # Su dominio se carga sin falsear, y los demas vuelven a la web real: se falsea a mano (pestaña
+    # Hosts) si se quiere ver con el, para no estar nunca en la copia creyendo estar en la web real
+    hosts_fake cargar || return 1
+    if [ -n "$domain" ]; then
+        echo "$domain no se falsea al cargar: sigue llevando a la web real. Para verlo en este equipo"
+        echo "con su dominio, falsealo en la pestaña Hosts (o: nexum hosts-falsear $domain si)."
+        is_prestashop "$folder" && echo "Una tienda PrestaShop solo se ve con su dominio: hasta falsearlo, abrirla lleva a la tienda real."
+    fi
     if [ "$PS_RELOAD" -eq 1 ] && [ -f /opt/lampp/logs/httpd.pid ]; then
         echo "Recargando Apache para aplicar el vhost y el certificado..."
         run sudo /opt/lampp/lampp reloadapache > /dev/null || { echo "No se ha podido recargar Apache. Reinicia la version activa."; return 1; }
@@ -17577,6 +17912,108 @@ QUE HACE
 
 VERSIONES
 
+1.67.4 (9 dic 2026)
+- Al acabar de montar un proyecto, «Más tarde» en «¿En qué rama
+  empiezas a trabajar?» ya no deja la ventana de Nexum sin poder
+  usarse: la de «Montando el proyecto» se quedaba detrás, escondida,
+  y la bloqueaba. Ahora, al cerrarse un diálogo, la ventana que había
+  debajo vuelve al frente, con su botón «Cerrar».
+
+1.67.3 (9 dic 2026)
+- Las ventanas de las tareas ya no se quedan escondidas detrás de
+  la de Nexum, bloqueándola sin que se vea por qué: al acabar de
+  montar un proyecto, se cerraba «Nuevo proyecto» y la de la tarea,
+  que colgaba de ella, pasaba detrás. Ahora, cuando se cierra una
+  ventana, lo que tenía abierto encima pasa a la de debajo y se trae
+  al frente.
+- Y al volver a abrir Nexum desde el icono junto al reloj, los
+  diálogos que se quedaron abiertos vuelven encima de la ventana.
+
+1.67.2 (8 dic 2026)
+- Una ventana que se abre con otra delante ya no se queda debajo de
+  ella sin poder usarse (había que cerrar el programa): al acabar
+  «Abriendo el túnel», su ventana se cierra antes de abrirse la de la
+  dirección y la contraseña.
+- [linux] Y en general: lo que se abre con una ventana a la vista
+  (un aviso desde un diálogo, una tarea que vuelve de segundo plano)
+  va siempre encima de la que tiene el control.
+- [linux] Proyectos: los chips de las versiones de PHP y de Docker
+  pasan a una segunda línea si no caben, y la ventana se puede
+  estrechar más.
+- [linux] Docker: con el aviso de las BBDD perdidas («Docker se ha
+  quedado sin las BBDD de…»), la ventana ya no se ensancha más que la
+  pantalla: los textos de los avisos de arriba se parten en varias
+  líneas, como en el Mac.
+
+1.67.1 (4 dic 2026)
+- Dominios y hosts: arriba, junto a «Aviso en Chrome», los botones
+  «Virtual hosts» y «Hosts del sistema», que abren cada fichero para
+  editarlo (se aplica con la contraseña). Ya no está «Ver fichero de
+  hosts» ni el bloque de abajo con los dos ficheros.
+- Node: cada proyecto lleva delante el logotipo de con qué está hecho
+  (Astro, Next, Nuxt, SvelteKit o Vite; si no, el de Node), como en
+  Proyectos.
+
+1.67.0 (4 dic 2026)
+- Ajustes y Mantenimiento, ordenados: en Ajustes, todo lo que se
+  configura, por grupos (Programa: General, Apariencia y Carpetas;
+  Servidor y dominios: Seguridad entre webs, Nginx, Docker y el túnel;
+  Pruebas: el correo y el administrador; Cuentas: GitHub). La pestaña
+  Sistema pasa a llamarse Mantenimiento y tiene lo que solo se mira, se
+  comprueba o se limpia: Registro de tareas, Registro de errores (ahora
+  aparte), Actualizaciones (parches nuevos y el programa), Limpieza,
+  XAMPP sin registrar/oficial e Información.
+- Los vhosts y el fichero de hosts se editan en Dominios y hosts (antes,
+  Vhosts y hosts de Ajustes).
+- Correo, en el menú lateral, abre solo la bandeja de Mailpit, en su
+  página, con Vaciar y «Ajustes del correo»; su configuración sigue en
+  Ajustes, Correo de pruebas. Con el correo de pruebas apagado, el botón
+  no sale.
+- Registro de tareas, a mano en el menú lateral, encima del Correo. El
+  menú lateral, algo más ancho.
+- Apariencia: «Logotipos en el menú lateral» ya no cambia el de PHP. Al
+  pulsar la fila se despliega de cuáles: Docker y Node, con una casilla
+  cada uno.
+
+1.66.2 (4 dic 2026)
+- Aviso en Chrome: la etiqueta solo dice «COPIA LOCAL» y va a la
+  derecha, sin tapar nada: en la barra de administración de WordPress,
+  antes de «Hola, …»; en el back office de PrestaShop, antes de «Ver mi
+  tienda», las notificaciones y el empleado; en el editor de Elementor,
+  abajo a la derecha (arriba están sus barras). Al pulsar el icono de la
+  extensión, un interruptor apaga o enciende el marco y la etiqueta en
+  todas las pestañas al momento; «LOC» en el icono sale siempre. Para
+  tenerla al día: «Aviso en Chrome» otra vez y, en chrome://extensions,
+  la flecha de recargar de la extensión.
+
+1.66.1 (3 dic 2026)
+- Túnel de Cloudflare: si Cloudflare no lo da porque se le han pedido
+  demasiados túneles rápidos (su error 429), se vuelve a pedir solo dos
+  veces, tras 20 y 40 segundos, y se ve que está esperando. Si aun así
+  no lo da, el aviso lo dice claro (antes: «sin conexión a Internet, o
+  Cloudflare no da túneles rápidos»).
+- Dominios falseados: dejar de falsear uno ya no falla con «La copia
+  editada lleva dominios a otros equipos» en un /etc/hosts que comenta
+  sus líneas con «;» en vez de «#» (el dominio se quedaba falseado).
+- Cargar un proyecto con dominio propio (una tienda PrestaShop, o uno de
+  «Nuevo proyecto con dominio falseado») ya no falsea su dominio: todos
+  llevan a la web real, y lo falseas tú en Hosts (o con su interruptor
+  en Proyectos) cuando quieras verlo en local con él. Al cargarlo se
+  dice. Una tienda PrestaShop solo se ve con su dominio: hasta que lo
+  falsees, abrirla lleva a la tienda real.
+- Dominio falseado, siempre a la vista: mientras haya uno, el icono de
+  Nexum junto al reloj se pone en aviso, lleva su nombre al lado y lo
+  dice lo primero de su menú. Al falsearlo (aquí o en la terminal) sale
+  un aviso del sistema: «tienda.es: ahora es tu copia local».
+- Aviso en Chrome (en Dominios y hosts, o nexum extension-chrome): una
+  extensión de Chrome que, en una web de verdad que se está viendo
+  desde este equipo, pone un marco rojo con «COPIA LOCAL · tienda.es —
+  no es la web real» y su icono en rojo. Lo sabe por la dirección a la
+  que se conecta Chrome, sin cambiar nada de la web (los clics
+  atraviesan el marco). Se carga una vez en Chrome: chrome://extensions,
+  «Modo de desarrollador» y «Cargar descomprimida» con la carpeta
+  ~/nexum-extension-chrome.
+
 1.66.0 (2 dic 2026)
 - Proyectos: cada proyecto lleva en la lista el logotipo de con qué está
   hecho (y su nombre al pasar el ratón): WordPress, PrestaShop, Laravel,
@@ -20759,8 +21196,8 @@ function gui_memo_end() {
 }
 
 # A|activa|en marcha (1/0)|/opt/lampp sin registrar (1/0)|binarios x86_64 (1/0)|acceso del menu (1/0): la
-# linea A de gui-datos, y lo unico que da gui-bandeja (lo que pide la ventana cada minuto escondida junto
-# al reloj, para el menu de su icono)
+# linea A de gui-datos, y lo que da gui-bandeja con gui-hosts (lo que pide la ventana cada minuto escondida
+# junto al reloj, para el menu de su icono)
 function gui_active_line() {
     local active=$(active_dir)
     echo "A|${active#/opt/lampp-}|$(lampp_running && echo 1 || echo 0)|$([ -e /opt/lampp ] && [ ! -L /opt/lampp ] && echo 1 || echo 0)|$(native_binaries && echo 1 || echo 0)|$(launcher_exists && echo 1 || echo 0)"
@@ -20768,6 +21205,8 @@ function gui_active_line() {
 
 function gui_tray() {
     gui_active_line
+    # (y los dominios: con uno de verdad falseado, aunque sea en la terminal, el icono lo dice)
+    gui_hosts
     return 0
 }
 
@@ -24667,9 +25106,16 @@ json.dump({"scheme": e["T_SCHEME"], "host": e["T_HOST"], "port": int(e["T_PORT"]
     : > "$TUNNEL_LOG" && chmod 600 "$TUNNEL_LOG"
     # (aparte de esta tarea: sigue abierto al cerrar la ventana, hasta su hora o tunel-cerrar)
     setsid python3 -I -c "$TUNNEL_PY" nexum-tunel "$params" >> "$TUNNEL_LOG" 2>&1 < /dev/null &
-    for n in $(seq 120); do
+    # (hasta 3 min: si Cloudflare no lo da por el 429, TUNNEL_PY lo vuelve a pedir dos veces, y se dice)
+    avisos=0
+    for n in $(seq 360); do
         [ -s "$TUNNEL_STATE" ] && break
         kill -0 $! 2> /dev/null || break
+        ahora=$(grep -c 'se vuelve a pedir' "$TUNNEL_LOG")
+        if [ "$ahora" -gt "$avisos" ]; then
+            grep 'se vuelve a pedir' "$TUNNEL_LOG" | tail -n +$((avisos + 1)) | sed 's/^[0-9:]* //'
+            avisos=$ahora
+        fi
         sleep 0.5
     done
     url_t=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["url"])' "$TUNNEL_STATE" 2> /dev/null)
@@ -24678,7 +25124,11 @@ json.dump({"scheme": e["T_SCHEME"], "host": e["T_HOST"], "port": int(e["T_PORT"]
         rm -f "$params" "$TUNNEL_STATE"
         echo "No se ha podido abrir el tunel. Lo ultimo de cloudflared:"
         grep -v '^\s*$' "$TUNNEL_LOG" | tail -6 | sed 's/^/  /'
-        echo "(sin conexion a Internet, o Cloudflare no da tuneles rapidos ahora mismo: prueba en un rato)"
+        if grep -q 'status 429' "$TUNNEL_LOG"; then
+            echo "(Cloudflare no da mas tuneles rapidos ahora mismo: se le han pedido demasiados. Prueba en unos minutos)"
+        else
+            echo "(sin conexion a Internet, o Cloudflare no da tuneles rapidos ahora mismo: prueba en un rato)"
+        fi
 
         return 1
     fi
@@ -25053,9 +25503,10 @@ server = Server(("127.0.0.1", 0), Proxy)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 port = server.server_address[1]
 # (sin la configuracion de ~/.cloudflared, que haria otro tipo de tunel, ni actualizarse solo)
-proc = subprocess.Popen([P["cloudflared"], "tunnel", "--no-autoupdate", "--config", os.devnull,
-                         "--url", "http://127.0.0.1:%d" % port],
-                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+CMD = [P["cloudflared"], "tunnel", "--no-autoupdate", "--config", os.devnull, "--url", "http://127.0.0.1:%d" % port]
+# Si Cloudflare no lo da porque se le han pedido demasiados tuneles rapidos (429), se vuelve a pedir tras
+# estas pausas, en segundos
+RETRY_WAITS = [20, 40]
 stop = threading.Event()
 
 
@@ -25079,24 +25530,37 @@ def write_state(url):
     os.replace(tmp, STATE)
 
 
-def read_output():
+def read_output(p, limited):
     global tunnel_host
-    for raw in proc.stdout:
+    for raw in p.stdout:
         line = raw.decode("utf-8", "replace").rstrip()
         print("cloudflared:", line, flush=True)
+        if "status 429" in line:
+            limited.set()
         m = re.search(r"https://([a-z0-9-]+\.trycloudflare\.com)", line)
         if m and not tunnel_host:
             tunnel_host = m.group(1)
             write_state("https://" + tunnel_host)
             log("Tunel abierto: https://%s (hasta las %s)" % (tunnel_host, time.strftime("%H:%M", time.localtime(EXPIRES))))
-    stop.set()
 
 
-threading.Thread(target=read_output, daemon=True).start()
-while not stop.wait(5):
-    if time.time() >= EXPIRES:
-        log("Se ha cumplido su hora: se cierra")
+# (hasta que cloudflared se cierra, se pide cerrar o se cumple su hora; si no lo ha dado por el 429, otra vez)
+for attempt in range(len(RETRY_WAITS) + 1):
+    limited = threading.Event()
+    proc = subprocess.Popen(CMD, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    reader = threading.Thread(target=read_output, args=(proc, limited), daemon=True)
+    reader.start()
+    while reader.is_alive() and not stop.is_set() and time.time() < EXPIRES:
+        reader.join(5)
+    if reader.is_alive() or stop.is_set() or tunnel_host or not limited.is_set() or attempt == len(RETRY_WAITS):
         break
+    proc.wait()
+    log("Cloudflare no da mas tuneles rapidos ahora mismo (429): se vuelve a pedir en %d s (intento %d de %d)"
+        % (RETRY_WAITS[attempt], attempt + 2, len(RETRY_WAITS) + 1))
+    if stop.wait(RETRY_WAITS[attempt]):
+        break
+if time.time() >= EXPIRES:
+    log("Se ha cumplido su hora: se cierra")
 proc.terminate()
 try:
     proc.wait(10)
@@ -27630,26 +28094,6 @@ def host_switch_tip(h):
     return "Host falseado" if h["fake"] else "Falsear Host"
 
 
-def hosts_view_text(hosts, path, vhosts, text):
-    """Lo que enseña el visor del fichero de hosts: los dominios que se pueden falsear (los que tienen
-    vhost, estén o no en el fichero) y, debajo, el fichero tal cual."""
-    head = ["# DOMINIOS QUE SE PUEDEN FALSEAR (tienen vhost%s)" % (" en %s" % vhosts if vhosts else "")]
-    states = []
-    for h in hosts:
-        local = h["name"].lower().endswith(".local")
-        states.append(("encendido" if h["fake"] else "apagado") if local
-                      else ("falseado" if h["fake"] else "sin falsear"))
-    state_w = max([len(x) for x in states] or [0])
-    name_w = max([len(h["name"]) for h in hosts] or [0])
-    for h, state in zip(hosts, states):
-        head.append("#   %s  %s  ->  %s" % (state.ljust(state_w), h["name"].ljust(name_w),
-                                            h["folder"] or "sin carpeta"))
-    if not hosts:
-        head.append("#   (ninguno)")
-    head += ["#", "# CONTENIDO DE %s" % path, ""]
-    return "\n".join(head) + "\n" + text
-
-
 def project_folders():
     """Carpetas de proyectos de /opt/htdocs (sin enlaces como web.local ni ocultas)."""
     try:
@@ -29507,17 +29951,20 @@ SIDEBAR = [("ENTORNO", [("proyectos", "Proyectos", "folder-symbolic"), ("repos",
                         ("nginx", "Nginx", "logo:nginx")]),
            ("SISTEMA", [("dominios", "Dominios y hosts", "network-workgroup-symbolic"),
                         ("ajustes", "Ajustes", "emblem-system-symbolic"),
-                        ("sistema", "Sistema", "computer-symbolic")])]
-# (siempre se ven: sin Ajustes ni Sistema no se podrían volver a enseñar)
+                        ("sistema", "Mantenimiento", "applications-engineering-symbolic")])]
+# (siempre se ven: sin Ajustes ni Mantenimiento no se podrían volver a enseñar)
 SIDEBAR_FIXED = ("proyectos", "ajustes", "sistema")
-# Lo que antes era Configuración, en dos pestañas que comparten página: Ajustes (lo que hay que configurar
-# para que funcionen otras partes del programa) y Sistema (el resto: registros, aspecto, limpieza, información)
+# Lo que antes era Configuración, en dos pestañas que comparten página: Ajustes (todo lo que se configura: el
+# programa, el servidor y los dominios, las pruebas y las cuentas) y Mantenimiento (la clave sigue siendo
+# «sistema»: lo que solo se mira, se comprueba o se limpia: registros, actualizaciones, limpieza, información)
 CONFIG_TABS = ("ajustes", "sistema")
-CONFIG_SYSTEM = ("Mantenimiento", "Registro de tareas", "Apariencia", "Limpieza", "XAMPP sin registrar", "Información")
+CONFIG_SYSTEM = ("Registro de tareas", "Registro de errores", "Actualizaciones", "Limpieza", "XAMPP sin registrar",
+                 "Información")
 
 
 def config_tab_of(section):
-    """La pestaña (ajustes o sistema) de un apartado de Configuración (su título, como en TOOLS_SECTIONS)."""
+    """La pestaña (ajustes o sistema, la de Mantenimiento) de un apartado de Configuración (su título, como en
+    TOOLS_SECTIONS)."""
     return "sistema" if section in CONFIG_SYSTEM else "ajustes"
 
 
@@ -29668,7 +30115,8 @@ _look_sim = {}
 
 
 def look_conf():
-    """color (iconos en color), marcas (Docker, Node y PHP con su logotipo), ocultos (apartados que no se ven),
+    """color (iconos en color), marcas (logotipos en el menú lateral, encendidos o no) y logotipos (de cuáles: los de
+    LOOK_LOGOS; sin elegir, todos), ocultos (apartados que no se ven),
     zoom (el tamaño de la ventana, en %), cristal (paneles translúcidos sobre un fondo de color) y visor (arriba, el de
     serie: los botones del proyecto cargado en la barra de arriba y los datos de la versión en la de abajo; clasico:
     el recuadro de la versión arriba y los botones en Proyectos)."""
@@ -29683,7 +30131,9 @@ def look_conf():
         conf = {}
     keys = {k for _g, items in SIDEBAR for k, _t, _i in items} - set(SIDEBAR_FIXED)
     hidden = conf.get("ocultos")
+    logos = conf.get("logotipos")
     return {"color": conf.get("color") is True, "marcas": conf.get("marcas") is True,
+            "logotipos": {k for k in logos if k in dict(LOOK_LOGOS)} if isinstance(logos, list) else set(dict(LOOK_LOGOS)),
             "ocultos": {k for k in hidden if k in keys} if isinstance(hidden, list) else set(),
             "zoom": conf.get("zoom") if conf.get("zoom") in LOOK_ZOOMS else 100, "cristal": conf.get("cristal") is True,
             "visor": "clasico" if conf.get("visor") == "clasico" else "arriba",
@@ -29701,10 +30151,13 @@ SUDO_KEEP_DEFAULT = 15
 
 # Tamaño de la ventana (Apariencia): en tanto por ciento
 LOOK_ZOOMS = (80, 90, 100, 110)
+# Los apartados del menú lateral que pueden ir con su logotipo y su tipografía en lugar del nombre (Apariencia)
+LOOK_LOGOS = (("docker", "Docker"), ("node", "Node"))
 
 
 def look_save(conf):
-    data = {"color": conf["color"], "marcas": conf["marcas"], "ocultos": sorted(conf["ocultos"]),
+    data = {"color": conf["color"], "marcas": conf["marcas"], "logotipos": sorted(conf.get("logotipos", dict(LOOK_LOGOS))),
+            "ocultos": sorted(conf["ocultos"]),
             "zoom": conf.get("zoom", 100), "cristal": conf.get("cristal") is True,
             "visor": "clasico" if conf.get("visor") == "clasico" else "arriba",
             "iconos": {k: v for k, v in conf.get("iconos", {}).items() if k in ("actualizar", "log", "unlink") and v in (1, 2)}
@@ -30322,6 +30775,93 @@ def airy_dialog(dlg):
         area.set_spacing(max(area.get_spacing(), 16))
         area.set_margin_top(max(area.get_margin_top(), 8))
         area.set_margin_bottom(max(area.get_margin_bottom(), 12))
+
+
+def top_modal(exclude=None):
+    """La ventana modal de más arriba que se ve (la última de su cadena de transient_for; si hay varias, la que tiene
+    el foco), o None. exclude: una que no cuenta (la que se está abriendo)."""
+    wins = [w for w in Gtk.Window.list_toplevels() if w is not exclude and w.get_visible() and w.get_modal()
+            and w.get_window_type() == Gtk.WindowType.TOPLEVEL]
+    parents = {w.get_transient_for() for w in wins}
+    leaves = [w for w in wins if w not in parents]
+    return next((w for w in leaves if w.is_active()), leaves[-1] if leaves else None)
+
+
+def keep_on_top(win, main=None):
+    """Una ventana que se abre con otra modal a la vista (una tarea que acaba y abre otra, un aviso desde un diálogo):
+    cuelga de la de más arriba y es modal (sin modales, de la que tiene el foco, si no es la principal). Si colgara de la principal, como la otra, el gestor de ventanas podía
+    dejarla debajo de la que se queda sin el control: ninguna de las dos se podía usar ni cerrar, y había que cerrar
+    el programa. Así, la que manda siempre está encima y, al cerrarla, vuelve la de debajo."""
+    if win is main or win.get_window_type() != Gtk.WindowType.TOPLEVEL:
+        return
+    top = top_modal(win)
+    if top is None:
+        # (sin ninguna modal: la que tiene el foco, si no es la principal, como Nuevo proyecto, que no es modal)
+        top = next((w for w in Gtk.Window.list_toplevels() if w is not win and w is not main and w.is_active()
+                    and w.get_visible() and w.get_window_type() == Gtk.WindowType.TOPLEVEL), None)
+    if top is None or top is win.get_transient_for():
+        return
+    p = top
+    while p is not None:
+        if p is win:
+            return
+        p = p.get_transient_for()
+    win.set_transient_for(top)
+    if top.get_modal():
+        win.set_modal(True)
+
+
+def adopt_orphans(gone, main=None):
+    """Una ventana que se esconde o se cierra con otras colgando de ella a la vista (la tarea de Montar proyecto,
+    de Nuevo proyecto, que se esconde al acabar bien): pasan a colgar de la de debajo que se vea (o de la principal)
+    y se traen al frente. Si no, la modal se quedaba sin su ventana, el gestor de ventanas la dejaba detrás de la
+    principal y esta no se podía pulsar: no se veía qué la bloqueaba."""
+    if gone is main:
+        return
+    parent = gone.get_transient_for()
+    while parent is not None and not parent.get_visible():
+        parent = parent.get_transient_for()
+    if parent is None and main is not None and main.get_visible():
+        parent = main
+    for w in Gtk.Window.list_toplevels():
+        if w is not gone and w.get_transient_for() is gone and w.get_visible():
+            w.set_transient_for(parent)
+            w.present()
+            restack_children(w)
+
+
+def regain_modal(gone, main=None):
+    """Al cerrarse una ventana que colgaba de una modal (el diálogo de en qué rama se empieza, encima de «Montando el
+    proyecto»): si el gestor de ventanas le da el foco a la principal en vez de a la modal de debajo, esa se queda
+    detrás, sin verse, y la principal no se puede pulsar. Con present() en Wayland no vuelve (no deja quitarle el
+    foco a otra ventana): se esconde y se vuelve a enseñar, y así vuelve encima y con el foco. Solo si el foco se lo
+    ha llevado la principal: si se ha ido a otro programa o a una ventana nueva, no se toca."""
+    if gone is main or main is None:
+        return
+    below = gone.get_transient_for()
+    while below is not None and not below.get_visible():
+        below = below.get_transient_for()
+    if below is None or below is main or not below.get_modal():
+        return
+
+    def check():
+        if below.get_visible() and below.get_modal() and not below.is_active() and main.is_active():
+            below.hide()
+            below.show()
+        return False
+    GLib.timeout_add(150, check)
+
+
+def restack_children(win):
+    """Lo que cuelga de win a la vista, otra vez colgado de ella y al frente (de abajo arriba: la modal de más arriba
+    queda encima). Al volver la ventana principal de junto al reloj: en Wayland, al esconderse, las que colgaban
+    de ella se quedaban sueltas y, al volver, detrás de ella, sin poder pulsar ninguna de las dos."""
+    for w in Gtk.Window.list_toplevels():
+        if w is not win and w.get_transient_for() is win and w.get_visible():
+            w.set_transient_for(None)
+            w.set_transient_for(win)
+            w.present()
+            restack_children(w)
 
 
 def run_dialog(dlg):
@@ -32580,6 +33120,7 @@ class Task:
         if hasattr(self.app, "nv_task_badge"):
             self.app.nv_task_badge(None)
         self.dlg.set_modal(True)
+        keep_on_top(self.dlg, self.app.win)
         self.dlg.present()
 
     def finish(self, rc):
@@ -32630,14 +33171,21 @@ class Task:
         if ok and self.progress and self.part_rows_present():
             for st in self.part_rows:
                 st.set_visible_child_name("ok")
+        # (la que se cierra sola, fuera antes de lo que venga después: si lo siguiente abre otra ventana, como la de la
+        # dirección y la contraseña al abrir un túnel, esta se quedaba encima, modal y sin botón de cerrar, y la
+        # nueva debajo: ninguna de las dos se podía usar)
+        if ok and self.auto_close:
+            self.dlg.hide()
         if self.on_done:
             self.on_done(ok, self, p)
         if ok and self.auto_close:
             self.dlg.destroy()
             self.app.toast(self.done_text or "Terminado")
         elif hidden:
-            # (en segundo plano: vuelve para enseñar cómo ha ido; si ha fallado, con su registro)
+            # (en segundo plano: vuelve para enseñar cómo ha ido; si ha fallado, con su registro. Encima de la modal
+            # que haya abierta)
             self.dlg.set_modal(True)
+            keep_on_top(self.dlg, self.app.win)
             self.dlg.present()
 
     def log_text(self):
@@ -33498,11 +34046,13 @@ class AppHosts:
             # (la barra de estado dice si el dominio del proyecto cargado está falseado)
             if hasattr(self, "nv_status_update"):
                 self.nv_status_update()
+            if hasattr(self, "nv_faked_update"):
+                self.nv_faked_update()
         return False
 
     def build_hosts(self):
         """Dominios de los vhosts y si están falseados en /etc/hosts (llevan a este equipo). Al
-        cargar una tienda PrestaShop se falsea su dominio y el resto vuelve a la web real."""
+        cargar un proyecto, todos vuelven a la web real: su dominio se falsea aquí, a mano."""
         clear(self.hosts_box)
         if self.hosts is None:
             self.loading(self.hosts_box)
@@ -33577,10 +34127,9 @@ class AppHosts:
         head.pack_start(nv_dot(bool(fake)), False, False, 0)
         head.pack_start(label("DOMINIOS Y HOSTS FALSEADOS", "nv-seccion"), False, False, 0)
         head.pack_start(info_icon(
-            "Llevan a este equipo y no a internet. Los .local, siempre; el dominio de una tienda PrestaShop, "
-            "mientras está cargada (al cargarla se crea lo que le falte, su vhost y su certificado, y al cargar "
-            "otro proyecto vuelve a llevar a la web real), y los que falsees tú. Apagado, el dominio baja a "
-            "«Dominios de los vhosts» y lleva a su web real."), False, False, 0)
+            "Llevan a este equipo y no a internet. Los .local, siempre, y los dominios que falsees tú (al cargar un "
+            "proyecto, todos vuelven a la web real). Apagado, el dominio baja a «Dominios de los vhosts» y lleva a "
+            "su web real."), False, False, 0)
         if fake:
             head.pack_end(label("%d %s a este equipo" % (len(fake), "lleva" if len(fake) == 1 else "llevan"),
                                 "nv-chico", "nv-tenue"), False, False, 0)
@@ -33829,20 +34378,10 @@ class AppHosts:
         return [h for h in self.hosts or []
                 if h["folder"] == name and not h["name"].lower().endswith(".local")]
 
-    def on_view_hosts(self, *_):
-        """El fichero de hosts, solo para verlo (para cambiarlo: Editar, en Configuración), con los
-        dominios que se pueden falsear delante: un dominio con vhost no sale en él hasta falsearlo."""
-        path = self.data["hosts"] if self.data else "/etc/hosts"
-        vhosts = self.data["vhosts"] if self.data else ""
-        try:
-            with open(path, errors="replace") as f:
-                text = f.read()
-        except OSError as exc:
-            message(self.win, "No se ha podido leer %s" % path, str(exc), Gtk.MessageType.ERROR)
-            return
-        self.show_text(path, "Dominios que se pueden falsear y contenido del fichero (solo lectura)",
-                       hosts_view_text(self.hosts or [], path, vhosts, text), self.on_view_hosts,
-                       lines=1000000, to_end=False)
+    def on_chrome_extension(self, *_):
+        """extension-chrome: la deja en ~/nexum-extension-chrome, abre chrome://extensions y dice cómo cargarla."""
+        self.run_task("Extensión de Chrome para las copias locales", ["extension-chrome"],
+                      done_text="Lista: cárgala en Chrome como dice arriba")
 
     def on_media_proxy(self, h):
         """media-produccion: el dominio de producción al que se piden las imágenes que faltan en un
@@ -33967,14 +34506,7 @@ class AppHerramientas:
             row.add_suffix(b)
             lb.add(row)
 
-        box, lb = tile_group("Configuración",
-                        "Los vhosts y los hosts del sistema son del administrador: se edita una "
-                        "copia y se aplica con Aplicar (pide la contraseña).")
-        # (en la demostración, las rutas de siempre: las de verdad son las de su carpeta de ejemplo)
-        add_row(lb, "Virtual hosts", "/opt/lampp/etc/extra/httpd-vhosts.conf" if DEMO else d["vhosts"], "Editar…",
-                self.on_vhosts)
-        add_row(lb, "Hosts del sistema", "/etc/hosts" if DEMO else d["hosts"], "Editar…", self.on_hosts)
-        self.tools_box.pack_start(box, False, False, 0)
+        # (los vhosts y el fichero de hosts se editan en Dominios y hosts, con sus botones de arriba)
 
         if d["unregistered"]:
             box, lb = tile_group("XAMPP sin registrar",
@@ -37015,13 +37547,16 @@ class AppBasesDatos:
             GLib.timeout_add(120, lambda: smooth_scroll(getattr(self, "proj_scroll", self.page_projects)) and False)
 
             def got(_rc, out):
-                # Tienda PrestaShop: su dominio queda falseado (se ve en la pestaña Hosts)
-                fake = [f[1] for f in parse_lines(out)
-                        if f[0] == "F" and len(f) >= 9 and f[3] == folder and f[4] == "1"]
+                # Con dominio propio (tienda PrestaShop, proyecto de la pestaña Hosts): se carga sin
+                # falsear, y se dice dónde se falsea
+                own = [f for f in parse_lines(out) if f[0] == "F" and len(f) >= 9 and f[3] == folder]
+                fake = [f[1] for f in own if f[4] == "1"]
+                plain = [f[1] for f in own if f[4] != "1"]
                 self.on_hosts_data(_rc, out)
                 self.toast("Proyecto cargado: %s → %s (PHP %s)%s"
                            % (link, folder, inst["php"],
-                              "  ·  %s falseado (pestaña Hosts)" % fake[0] if fake else ""))
+                              "  ·  %s falseado (pestaña Hosts)" % fake[0] if fake else
+                              "  ·  %s sin falsear: se falsea en la pestaña Hosts" % plain[0] if plain else ""))
                 return False
             run_quick(["gui-hosts"], got)
         self.run_task("Cargando el proyecto %s" % folder, ["cargar-proyecto", folder, target, db],
@@ -37930,7 +38465,7 @@ class AppAcerca:
     # El capítulo del manual de cada pestaña y de cada apartado de Configuración (los id de ayuda/index.html)
     HELP_TABS = {"proyectos": "proyectos", "repos": "repositorios", "versiones": "versiones", "bbdd": "bbdd",
                  "docker": "docker", "node": "node", "nginx": "nginx", "dominios": "dominios", "config": "configuracion"}
-    HELP_SECTIONS = {"General": "general", "Mantenimiento": "general", "Configuración": "vhosts", "Seguridad entre webs": "seguridad-webs",
+    HELP_SECTIONS = {"General": "general", "Actualizaciones": "general", "Registro de errores": "general", "Configuración": "vhosts", "Seguridad entre webs": "seguridad-webs",
                      "Correo de pruebas (Mailpit)": "correo", "Administrador de pruebas": "admin-pruebas-config",
                      "Docker": "docker-config",
                      "Túnel de Cloudflare": "tunel-config", "GitHub (Repositorios)": "github-config",
@@ -38802,6 +39337,10 @@ TECH_NAMES = {"wordpress": "WordPress", "prestashop": "PrestaShop", "laravel": "
               "vite": "Vite", "node": "Node.js", "php": "PHP", "html5": "HTML"}
 
 
+# El logotipo de cada tipo de proyecto de Node (el kind de gui-node); los demás, el de Node
+NODE_KIND_LOGO = {"Astro": "astro", "Next": "nextdotjs", "Nuxt": "nuxtdotjs", "SvelteKit": "svelte", "Vite": "vite"}
+
+
 def project_tech(x):
     """El logotipo de con qué está hecho el proyecto x (de gui-proyectos), o None si no se sabe."""
     t = (x or {}).get("tech", "")
@@ -38956,6 +39495,10 @@ class NvBandeja:
             return
         ind = lib.Indicator.new(APP_ID, self.icon, lib.IndicatorCategory.APPLICATION_STATUS)
         ind.set_title("Nexum Dev Stack")
+        # (con un dominio de verdad falseado, el icono de aviso, si el tema lo tiene; si no, el de siempre)
+        theme = Gtk.IconTheme.get_default()
+        ind.set_attention_icon_full("dialog-warning" if theme and theme.lookup_icon("dialog-warning", 24, 0) else self.icon,
+                                    "Dominio falseado")
         menu = Gtk.Menu()
 
         def add(key, text, cb=None):
@@ -38966,6 +39509,7 @@ class NvBandeja:
                 item.set_sensitive(False)
             menu.append(item)
             self.tray_items[key] = item
+        add("fake", "", self.nv_tray_hosts)
         add("open", "Abrir Nexum Dev Stack", self.nv_tray_open)
         menu.append(Gtk.SeparatorMenuItem())
         add("state", "Ninguna versión activa")
@@ -38974,6 +39518,8 @@ class NvBandeja:
         menu.append(Gtk.SeparatorMenuItem())
         add("quit", "Salir", self.nv_tray_quit)
         menu.show_all()
+        self.tray_items["fake"].set_no_show_all(True)
+        self.tray_items["fake"].hide()
         ind.set_menu(menu)
         ind.set_secondary_activate_target(self.tray_items["open"])
         ind.set_status(lib.IndicatorStatus.ACTIVE)
@@ -39007,6 +39553,47 @@ class NvBandeja:
         link = (self.projects or {}).get("link") or ""
         it["web"].set_label("Abrir %s" % (link or "web.local"))
         it["web"].set_sensitive(bool(link) and bool(running))
+        # Con un dominio de verdad falseado: el icono de aviso, su nombre al lado y, lo primero del menú, que
+        # en este equipo es tu copia (y no la web real)
+        lib, ind = self.tray[0], self.tray[1]
+        names = getattr(self, "faked_known", None) or []
+        if names:
+            it["fake"].set_label("⚠ Falseado: %s (es tu copia local, no la web real)" % ", ".join(names))
+            it["fake"].show()
+            ind.set_label(" %s falseado%s" % (names[0], " (+%d)" % (len(names) - 1) if len(names) > 1 else ""), "")
+            ind.set_status(lib.IndicatorStatus.ATTENTION)
+        else:
+            it["fake"].hide()
+            ind.set_label("", "")
+            ind.set_status(lib.IndicatorStatus.ACTIVE)
+
+    def nv_faked_update(self):
+        """Con los dominios de self.hosts: los de verdad falseados (sin los .local, que no tienen web real) al
+        icono y, los que se acaban de falsear (aquí o en la terminal), en un aviso del escritorio."""
+        if self.hosts is None:
+            return
+        names = sorted({h["name"] for h in self.hosts if h["fake"] and not h["name"].lower().endswith(".local")})
+        old = getattr(self, "faked_known", None)
+        if names == old:
+            return
+        self.faked_known = names
+        new = [n for n in names if n not in (old or [])]
+        try:
+            if new:
+                note = Gio.Notification.new("%s: ahora es tu copia local" % ", ".join(new))
+                note.set_body("Mientras esté falseado, en este equipo %s no es la web real, sino la copia de Nexum. "
+                              "Se deja de falsear en Dominios y hosts." % ", ".join(new))
+                note.set_priority(Gio.NotificationPriority.HIGH)
+                self.send_notification("nexum-falseado", note)
+            elif not names:
+                self.withdraw_notification("nexum-falseado")
+        except Exception:  # noqa: BLE001 - sin servicio de avisos, lo siguen diciendo el icono y la barra de estado
+            pass
+        self.nv_tray_update()
+
+    def nv_tray_hosts(self):
+        self.nv_tray_open()
+        self.show_tab("hosts")
 
     def on_tray_data(self, rc, out):
         """gui-bandeja (escondida junto al reloj, cada minuto): A|activa|en marcha|… Si ha cambiado algo de eso, el
@@ -39014,6 +39601,8 @@ class NvBandeja:
         a = next((f for f in parse_lines(out) if f[0] == "A" and len(f) >= 6), None)
         if rc != 0 or a is None:
             return False
+        # (y los dominios, por si se ha falseado alguno en la terminal: el icono lo dice)
+        self.on_hosts_data(rc, out)
         d = self.data or {}
         live = (a[1], a[2] == "1")
         if live != (d.get("active") or "", bool(d.get("running"))):
@@ -39303,6 +39892,14 @@ class NvBandeja:
         tbox.pack_start(label("Terminal"), False, False, 0)
         self.term_btn.add(tbox)
         self.term_btn.connect("toggled", lambda b: self.nv_term_show(b.get_active()))
+        # Registro de tareas: a mano, encima del Correo (en Mantenimiento: lo que ha hecho y está haciendo cada tarea)
+        self.tasks_btn = css(Gtk.Button(relief=Gtk.ReliefStyle.NONE, tooltip_text="Lo que ha hecho y está haciendo cada tarea"),
+                             "nv-lateral-boton")
+        kbox = Gtk.Box(spacing=12)
+        kbox.pack_start(symbol("document-open-recent-symbolic", 20), False, False, 0)
+        kbox.pack_start(label("Registro de tareas"), False, False, 0)
+        self.tasks_btn.add(kbox)
+        self.tasks_btn.connect("clicked", lambda *_: self.nv_tools_show("Registro de tareas"))
         # Correo de pruebas: la bandeja de Mailpit, con los correos sin leer a la derecha (se pregunta solo con la
         # ventana activa). Con el correo de pruebas apagado no sale
         self.mail_btn = css(Gtk.Button(relief=Gtk.ReliefStyle.NONE), "nv-lateral-boton")
@@ -39809,7 +40406,7 @@ class NvTerminal:
 
     def nv_sidebar(self):
         box = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "nv-lateral")
-        box.set_size_request(230, -1)
+        box.set_size_request(260, -1)
         self.side_box, self.tabs, self.tab_lists = box, {}, []
         # (los apartados, en una zona que se desplaza si no caben: el menú lateral no obliga a la ventana a ser más
         # alta que la pantalla; Correo y Terminal, fijos debajo)
@@ -39820,8 +40417,9 @@ class NvTerminal:
         box.pack_start(groups, True, True, 0)
         self.foot = label("", "nv-chico", "nv-tenue", xalign=0.5, wrap=True, max_width_chars=26, margin=12)
         box.pack_end(self.foot, False, False, 0)
-        # Abajo del todo, Correo y Terminal: son del programa, no de un proyecto (los crea nv_header)
+        # Abajo del todo, Registro de tareas, Correo y Terminal: son del programa, no de un proyecto (los crea nv_header)
         self.side_tools = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, margin_bottom=4), "nv-lateral-pie")
+        self.side_tools.pack_start(self.tasks_btn, False, False, 0)
         self.side_tools.pack_start(self.mail_btn, False, False, 0)
         self.side_tools.pack_start(self.term_btn, False, False, 0)
         box.pack_end(self.side_tools, False, False, 0)
@@ -39845,15 +40443,13 @@ class NvTerminal:
             for name, text, ic in items:
                 row = Gtk.ListBoxRow()
                 inner = Gtk.Box(spacing=12)
-                if look["marcas"] and name in ("docker", "node"):
+                if look["marcas"] and name in look["logotipos"] and name in ("docker", "node"):
                     # (su icono, como los demás, y al lado su logotipo de letras en lugar del nombre)
                     inner.pack_start(MonoLogo(ic[5:], 20, colored=look["color"]), False, False, 0)
                     inner.pack_start(BrandLogo("docker-letras" if name == "docker" else "node", 15 if name == "docker" else 20,
                                                mono=not look["color"]), False, False, 0)
                 else:
-                    if look["marcas"] and look["color"] and name == "versiones":
-                        w = BrandLogo("php", 20)
-                    elif ic.startswith("logo:"):
+                    if ic.startswith("logo:"):
                         # (en color, cada uno el suyo; si no, de un color, como los iconos del tema)
                         w = MonoLogo(ic[5:], 20, colored=look["color"] and ic != "logo:github")
                     else:
@@ -39897,6 +40493,12 @@ class NvTerminal:
                 self.nv_build_projects()
             return
         self.nv_sidebar_fill()
+
+    def nv_look_logo(self, key, on):
+        """Apariencia, una casilla de los logotipos: ese apartado con su logotipo (si están encendidos) o no."""
+        chosen = set(look_conf()["logotipos"])
+        (chosen.add if on else chosen.discard)(key)
+        self.nv_look_set("logotipos", chosen)
 
     def nv_apply_look(self):
         """Apariencia, tamaño y cristal, al momento. El tamaño: las letras con la resolución (gtk-xft-dpi, la de
@@ -39952,8 +40554,19 @@ class NvTerminal:
         lb = block("Iconos del menú lateral", "Cómo se dibujan los iconos de la columna de la izquierda")
         switch(lb, "Iconos en color", "Cada apartado con su color; apagado, de un color, como el texto",
                "color", look["color"])
-        switch(lb, "Logotipos de Docker, Node y PHP", "Con su logotipo y su tipografía en lugar del nombre",
-               "marcas", look["marcas"])
+        # Logotipos: el interruptor los enciende o los apaga; al pulsar la fila se despliega de cuáles (LOOK_LOGOS)
+        logos = ExpanderRow("Logotipos en el menú lateral",
+                            "Con su logotipo y su tipografía en lugar del nombre. Pulsa la fila para elegir cuáles")
+        s = Gtk.Switch(active=look["marcas"], valign=Gtk.Align.CENTER)
+        s.connect("notify::active", lambda w, _p: self.nv_look_set("marcas", w.get_active()))
+        logos.add_suffix(s)
+        for key, name in LOOK_LOGOS:
+            r = ActionRow(name, "%s con su logotipo" % name)
+            c = Gtk.CheckButton(active=key in look["logotipos"], valign=Gtk.Align.CENTER)
+            c.connect("toggled", lambda w, k=key: self.nv_look_logo(k, w.get_active()))
+            r.add_suffix(c)
+            logos.add_row(r)
+        lb.add(logos)
         lb = block("Tamaño y aspecto", "Más pequeña para que quepa más, y el aspecto de cristal")
         row = ActionRow("Tamaño de la ventana", "Letras, márgenes y botones. 100 %: el de siempre")
         zoom = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
@@ -39966,7 +40579,7 @@ class NvTerminal:
         switch(lb, "Cristal", "Paneles translúcidos sobre un fondo de color. Gasta algo más al redibujar la ventana, "
                "nada mientras no cambia", "cristal", look["cristal"])
         lb = block("Apartados del menú lateral",
-                   "Cuáles se ven en la columna de la izquierda (Proyectos, Ajustes y Sistema salen siempre)")
+                   "Cuáles se ven en la columna de la izquierda (Proyectos, Ajustes y Mantenimiento salen siempre)")
         # (en tres columnas, por orden: de arriba abajo y de izquierda a derecha)
         b = lb.get_parent()
         b.remove(lb)
@@ -40157,7 +40770,46 @@ class NvCorreo:
             self.open_uri(m["url"])
             GLib.timeout_add_seconds(3, lambda: (self.nv_mail_poll(), False)[1])
         else:
-            self.nv_tools_show("Correo de pruebas (Mailpit)")
+            self.show_tab("correo")
+
+    def nv_mail_page(self):
+        """La página del botón Correo: solo la bandeja de Mailpit (o por qué no se ve), con Vaciar y, para cambiar algo,
+        sus Ajustes. Se rehace solo si cambia lo que enseña (encendido, instalado, en marcha y su dirección)."""
+        m = self.nv_mail()
+        key = (bool(m.get("on")), bool(m.get("installed")), bool(m.get("running")), m.get("url"),
+               getattr(self, "mail_web_dead", False))
+        if key == self.mail_page_key:
+            return
+        self.mail_page_key = key
+        box = self.mail_page
+        for w in box.get_children():
+            w.destroy()
+        clear_btn = busy_guard(Gtk.Button(label="Vaciar", tooltip_text="Vaciar la bandeja", valign=Gtk.Align.CENTER,
+                                          sensitive=bool(m.get("running"))), self.busy)
+        clear_btn.connect("clicked", lambda *_: self.on_mail_clear())
+        conf = nv_button("emblem-system-symbolic", "Ajustes del correo", "Encenderlo, WordPress y Mailpit",
+                         lambda *_: self.nv_tools_show("Correo de pruebas (Mailpit)"))
+        buttons = Gtk.Box(spacing=8)
+        buttons.pack_start(clear_btn, False, False, 0)
+        buttons.pack_start(conf, False, False, 0)
+        tl, _t, _s = self.nv_page_title(box, "mail-unread-symbolic", "Correo",
+                                        "Lo que mandan las webs de este equipo: no llega a nadie, se queda aquí", buttons)
+        # (con el correo de pruebas encendido, el logotipo de Mailpit en lugar del sobre)
+        if m.get("on") and tl.get_children():
+            old = tl.get_children()[0]
+            tl.remove(old)
+            old.destroy()
+            mark = logo("mailpit", 26)
+            tl.pack_start(mark, False, False, 0)
+            tl.reorder_child(mark, 0)
+        if not m.get("installed"):
+            box.pack_start(label("Mailpit no está instalado: se instala en Ajustes, Correo de pruebas.", "nv-tenue",
+                                 xalign=0, wrap=True), False, False, 0)
+        else:
+            view = self.nv_mail_view(m)
+            view.set_vexpand(True)
+            box.pack_start(view, True, True, 0)
+        box.show_all()
 
     def nv_mail_webkit(self):
         """El módulo del visor web (WebKitGTK para GTK 3) o None si no está instalado. Se carga la primera
@@ -40382,6 +41034,11 @@ class NvCorreo:
                            sensitive=m["running"]), self.busy)
             b.connect("clicked", lambda *_: self.on_mail_clear())
             row.add_suffix(b)
+            # (la bandeja, en su página: la del botón Correo del menú lateral)
+            b = Gtk.Button(label="Abrir", tooltip_text="La bandeja, en su página (el botón Correo del menú lateral)",
+                           valign=Gtk.Align.CENTER, sensitive=m["on"])
+            b.connect("clicked", lambda *_: self.nv_open_mail())
+            row.add_suffix(b)
         else:
             row = ActionRow("Mailpit no está instalado",
                             "Sin él, el correo de las webs no sale ni se ve. Se descarga de GitHub (Mailpit %s) y se "
@@ -40392,8 +41049,6 @@ class NvCorreo:
             b.connect("clicked", lambda *_: self.on_mail_install())
             row.add_suffix(b)
         lb.add(row)
-        if m["installed"]:
-            box.pack_start(self.nv_mail_view(m), True, True, 0)
         self.tools_box.pack_start(box, False, False, 0)
         self.tools_box.reorder_child(box, 2)
         box.show_all()
@@ -40448,6 +41103,14 @@ class NvCorreo:
 
     def show_tab(self, name):
         name = {"hosts": "dominios", "herramientas": "config", "servicios": "versiones"}.get(name, name)
+        # (la bandeja del correo no está en el menú lateral: su página, sin ninguna pestaña elegida)
+        if name == "correo":
+            for lb in self.tab_lists:
+                lb.unselect_all()
+            self.side_box.queue_draw()
+            self.nv_mail_page()
+            self.stack.set_visible_child_name("correo")
+            return
         # (Configuración ya no es una pestaña: la de su apartado abierto, Ajustes o Sistema)
         if name == "config":
             name = config_tab_of(getattr(self, "tools_section", None))
@@ -40470,6 +41133,9 @@ class NvDatosAvisos:
             self.nv_power_state()
             self.nv_projects_refresh()
             self.nv_mail_header()
+            # (la bandeja, si cambia lo que enseña: encendida, en marcha, su dirección)
+            if self.stack.get_visible_child_name() == "correo" or self.mail_page_key is not None:
+                self.nv_mail_page()
             # (lo que pregunta algo, con los datos de verdad: no con lo guardado al abrir)
             if not getattr(self, "data_from_cache", False):
                 GLib.idle_add(self.nv_secure_after_update)
@@ -41374,9 +42040,10 @@ class NvProyectos:
             r = css(Gtk.Box(spacing=10), "nv-stat")
             r.pack_start(icon("dialog-warning-symbolic"), False, False, 0)
             tt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            tt.pack_start(label("Docker sin root aún no puede usar los puertos %s y %s" % (w["http"], w["https"])), False, False, 0)
+            tt.pack_start(label("Docker sin root aún no puede usar los puertos %s y %s" % (w["http"], w["https"]), wrap=True),
+                          False, False, 0)
             tt.pack_start(label("Los puertos de menos de 1024 son de root: se permite una vez (pide la contraseña). "
-                                "O elige otros en Ajustes, Docker.", "nv-chico", "nv-tenue"), False, False, 0)
+                                "O elige otros en Ajustes, Docker.", "nv-chico", "nv-tenue", wrap=True), False, False, 0)
             r.pack_start(tt, True, True, 0)
             r.pack_end(nv_button(None, "Permitir", None, lambda *_: self.run_task(
                 "Permitiendo los puertos del Apache de Docker", ["docker-web", "permitir"], auto_close=True,
@@ -41532,15 +42199,19 @@ class NvProyectos:
         dbl = label(db or "sin BBDD", "nv-mono", "nv-chico", "nv-tenue", ellipsize=3, max_width_chars=24)
         dbl.set_size_request(190, -1)
         box.pack_start(dbl, False, False, 0)
-        chips = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        # (los chips, en una línea si caben y, si no, en varias: en una, los de un proyecto con varias versiones y
+        # Docker ensanchaban la fila y con ella la ventana)
+        chips = css(Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=False, column_spacing=4, row_spacing=4,
+                                min_children_per_line=1, max_children_per_line=40, valign=Gtk.Align.CENTER),
+                    "nv-botonera", "nv-chips")
         for inst, _db in pairs:
             # (la versión entera, 8.2.36, no solo 8.2: 1.60.18; con el color de esa versión: 1.60.19)
-            chips.pack_start(label(inst["php"], "nv-chip", php_tint(inst["php"], getattr(self, "nv_php_used", [])), "nv-mono", tooltip_text="lampp-%s · %s" % (inst["folder"], _db)), False, False, 0)
+            nv_flow_add(chips, label(inst["php"], "nv-chip", php_tint(inst["php"], getattr(self, "nv_php_used", [])), "nv-mono", tooltip_text="lampp-%s · %s" % (inst["folder"], _db)))
         for dp in self.nv_docker_of(x["name"]):
             chip = css(Gtk.Box(spacing=5, tooltip_text="Docker · %s" % dp["db"]), "nv-chip", "nv-chip-docker")
             chip.pack_start(logo("docker", 13), False, False, 0)
             chip.pack_start(label("Docker %s" % dp["php"], "nv-mono"), False, False, 0)
-            chips.pack_start(chip, False, False, 0)
+            nv_flow_add(chips, chip)
         box.pack_start(chips, True, True, 0)
         # Al pasar el raton: Cargar (si no es el cargado), Montar en Docker (si tiene contenedores: con varios
         # pregunta cual) y su menu ⋮ (el hueco se guarda: la fila no salta)
@@ -42683,11 +43354,22 @@ class NvConfiguracion:
                 narrow(w, 30)
             elif isinstance(w, Gtk.Entry):
                 w.set_width_chars(30)
-        view = nv_button("text-x-generic-symbolic", "Ver fichero de hosts",
-                         "Ver %s" % (self.data["hosts"] if self.data else "/etc/hosts"),
-                         self.on_view_hosts)
+        # (los dos ficheros se editan desde aquí: una copia que se aplica con Aplicar, con la contraseña)
+        vhosts = nv_button("text-x-generic-symbolic", "Virtual hosts",
+                           "Editar %s" % ("/opt/lampp/etc/extra/httpd-vhosts.conf" if DEMO else self.data["vhosts"] if self.data
+                                          else "los virtual hosts"), lambda *_: self.on_vhosts())
+        hosts = nv_button("text-x-generic-symbolic", "Hosts del sistema",
+                          "Editar %s" % ("/etc/hosts" if DEMO else self.data["hosts"] if self.data else "/etc/hosts"),
+                          lambda *_: self.on_hosts())
+        chrome = nv_button("web-browser-symbolic", "Aviso en Chrome",
+                           "La extensión de Chrome que avisa, en la propia página (un marco rojo con «COPIA LOCAL»), "
+                           "de que una web de verdad es tu copia local: su dominio, falseado. Se prepara en "
+                           "~/nexum-extension-chrome y se carga una vez en Chrome", self.on_chrome_extension)
+        buttons = Gtk.Box(spacing=8)
+        for b in (chrome, vhosts, hosts):
+            buttons.pack_start(b, False, False, 0)
         self.nv_page_title(self.hosts_box, "network-workgroup-symbolic", "Dominios y hosts",
-                           "Los dominios de los vhosts y los que se llevan a este equipo en /etc/hosts", view)
+                           "Los dominios de los vhosts y los que se llevan a este equipo en /etc/hosts", buttons)
 
     def on_hosts_data(self, rc, out):
         old = self.hosts
@@ -42768,29 +43450,37 @@ class NvConfiguracion:
         self.nv_tools_title()
 
     # Apartados de Configuración: su nombre en la columna de la izquierda, su icono y el orden (los que no
-    # estén aquí, al final)
-    # (General, de Ajustes: la configuración del programa. Mantenimiento, de Sistema: sus registros de errores, los
-    # parches nuevos, la versión nueva del programa y su icono)
+    # estén aquí, al final). En Ajustes, lo que se configura; en Mantenimiento (config_tab_of), lo que solo se mira,
+    # se comprueba o se limpia
     TOOLS_SECTIONS = [("General", "General", "preferences-system-symbolic"),
-                      ("Mantenimiento", "Mantenimiento", "system-software-install-symbolic"),
-                      ("Registro de tareas", "Registro de tareas", "document-open-recent-symbolic"),
-                      ("Configuración", "Vhosts y hosts", "network-workgroup-symbolic"),
+                      ("Apariencia", "Apariencia", "preferences-desktop-appearance-symbolic"),
+                      ("Carpetas", "Carpetas", "folder-symbolic"),
                       ("Seguridad entre webs", "Seguridad entre webs", "security-high-symbolic"),
+                      ("Nginx", "Nginx", "logo:nginx"),
+                      ("Docker", "Docker", "logo:docker"),
+                      ("Túnel de Cloudflare", "Túnel de Cloudflare", "network-transmit-receive-symbolic"),
                       ("Correo de pruebas (Mailpit)", "Correo de pruebas", "mail-unread-symbolic"),
                       ("Administrador de pruebas", "Administrador de pruebas", "avatar-default-symbolic"),
-                      ("Docker", "Docker", "logo:docker"),
-                      ("Nginx", "Nginx", "logo:nginx"),
-                      ("Túnel de Cloudflare", "Túnel de Cloudflare", "network-transmit-receive-symbolic"),
                       ("GitHub (Repositorios)", "GitHub", "logo:github"),
-                      ("Apariencia", "Apariencia", "preferences-desktop-appearance-symbolic"),
+                      ("Registro de tareas", "Registro de tareas", "document-open-recent-symbolic"),
+                      ("Registro de errores", "Registro de errores", "dialog-error-symbolic"),
+                      ("Actualizaciones", "Actualizaciones", "software-update-available-symbolic"),
                       ("Limpieza", "Limpieza", "edit-clear-all-symbolic"),
-                      ("Carpetas", "Carpetas", "folder-symbolic"),
                       ("XAMPP sin registrar", "XAMPP sin registrar", "drive-harddisk-symbolic"),
                       ("Información", "Información", "help-about-symbolic")]
-    # Lo que va junto en Mantenimiento (de Sistema), cada uno en su bloque con su título, en este orden
-    GENERAL_PARTS = ["Registro de errores", "Parches nuevos", "Programa"]
-    GENERAL_DESC = ("Los registros de errores de la web cargada y de Apache, los parches nuevos de lo que usa Nexum y el "
-                    "propio programa")
+    # El grupo de cada apartado en la columna (su título, encima del primero de ellos)
+    TOOLS_GROUPS = {"General": "PROGRAMA", "Apariencia": "PROGRAMA", "Carpetas": "PROGRAMA",
+                    "Seguridad entre webs": "SERVIDOR Y DOMINIOS",
+                    "Nginx": "SERVIDOR Y DOMINIOS", "Docker": "SERVIDOR Y DOMINIOS",
+                    "Túnel de Cloudflare": "SERVIDOR Y DOMINIOS",
+                    "Correo de pruebas (Mailpit)": "PRUEBAS", "Administrador de pruebas": "PRUEBAS",
+                    "GitHub (Repositorios)": "CUENTAS",
+                    "Registro de tareas": "REGISTROS", "Registro de errores": "REGISTROS",
+                    "Actualizaciones": "ACTUALIZACIONES Y LIMPIEZA", "Limpieza": "ACTUALIZACIONES Y LIMPIEZA",
+                    "XAMPP sin registrar": "ACTUALIZACIONES Y LIMPIEZA", "Información": "INFORMACIÓN"}
+    # Lo que va junto en Actualizaciones (de Mantenimiento), cada uno en su bloque con su título, en este orden
+    GENERAL_PARTS = ["Parches nuevos", "Programa"]
+    GENERAL_DESC = "Los parches nuevos de lo que usa Nexum y las versiones nuevas del propio programa"
 
     def nv_tools_sections(self):
         """Configuración en dos columnas: a la izquierda, los encabezados de sus apartados; a la derecha, lo que
@@ -42836,20 +43526,20 @@ class NvConfiguracion:
                         g.reorder_child(desc, 1)
                         break
                 gen.pack_start(g, False, False, 0)
-            found.append(("Mantenimiento", -1, gen))
+            found.append(("Actualizaciones", -1, gen))
         found.sort(key=lambda x: (order.get(x[0], len(order)), x[1]))
         stack = Gtk.Stack(vhomogeneous=False, hhomogeneous=False, hexpand=True,
                           transition_type=Gtk.StackTransitionType.NONE)
         nav = css(Gtk.ListBox(valign=Gtk.Align.START), "nv-nav", "nv-subnav")
         rows = {}
-        self.tools_desc = {"Mantenimiento": self.GENERAL_DESC}
+        self.tools_desc = {"Actualizaciones": self.GENERAL_DESC}
         self.tools_extra = {}
         for title, _n, g in found:
             if title in rows:
                 continue
             # (su nombre va en el título grande de arriba: aquí, sin repetirlo; su explicación, debajo de él.
             # General no: cada uno de sus bloques lleva el suyo)
-            tlbl = None if title == "Mantenimiento" else next((w for w in self.nv_walk(g) if isinstance(w, Gtk.Label)
+            tlbl = None if title == "Actualizaciones" else next((w for w in self.nv_walk(g) if isinstance(w, Gtk.Label)
                                                          and w.get_style_context().has_class("grupo-titulo")), None)
             if tlbl is not None:
                 head = tlbl.get_parent()
@@ -42891,34 +43581,43 @@ class NvConfiguracion:
                 stack.set_visible_child_name(row.section)
                 self.nv_tools_title()
         nav.connect("row-selected", picked)
+
+        # (el título de su grupo, TOOLS_GROUPS, encima del primero de cada grupo que se ve: GTK pasa en before el de
+        # encima que se ve, así que vale igual para Ajustes que para Mantenimiento)
+        def header(row, before):
+            g = self.TOOLS_GROUPS.get(row.section, "")
+            if not g or (before is not None and self.TOOLS_GROUPS.get(before.section, "") == g):
+                row.set_header(None)
+                return
+            h = label(g, "nv-seccion", xalign=0, margin_start=12, margin_top=4 if before is None else 16, margin_bottom=2)
+            h.show()
+            row.set_header(h)
+        nav.set_header_func(header)
         if not hasattr(self, "tools_last"):
             self.tools_last = {}
         for w in self.tools_side.get_children():
             w.destroy()
-        self.tools_side_title = label("AJUSTES", "nv-seccion", margin_start=22, margin_top=16, margin_bottom=2)
-        self.tools_side.pack_start(self.tools_side_title, False, False, 0)
+        nav.set_margin_top(12)
         self.tools_side.pack_start(nav, False, False, 0)
         self.tools_side.show_all()
         self.tools_box.pack_start(stack, True, True, 0)
         self.tools_nav = rows
         stack.show_all()
-        # (la de la pestaña abierta, Ajustes o Sistema, con sus apartados)
+        # (la de la pestaña abierta, Ajustes o Mantenimiento, con sus apartados)
         tab = getattr(self, "tools_tab", None) or config_tab_of(getattr(self, "tools_section", None))
         self.nv_tools_group(tab)
 
     def nv_tools_group(self, tab):
-        """Ajustes o Sistema: en la columna de los apartados, solo los suyos (config_tab_of), y abierto el último
-        que se miró en ella (o el apartado pedido con nv_tools_show, o el primero)."""
+        """Ajustes o Mantenimiento: en la columna de los apartados, solo los suyos (config_tab_of), con los títulos de
+        sus grupos, y abierto el último que se miró en ella (o el apartado pedido con nv_tools_show, o el primero)."""
         self.tools_tab = tab
         rows = getattr(self, "tools_nav", None)
         if not rows:
             return
-        title = getattr(self, "tools_side_title", None)
-        if title is not None:
-            title.set_label("SISTEMA" if tab == "sistema" else "AJUSTES")
         mine = [t for t, row in rows.items() if config_tab_of(t) == tab]
         for t, row in rows.items():
             row.set_visible(t in mine)
+        next(iter(rows.values())).get_parent().invalidate_headers()
         last = getattr(self, "tools_last", {})
         sec = getattr(self, "tools_section", None)
         want = sec if config_tab_of(sec) == tab and sec in mine else last.get(tab)
@@ -43115,7 +43814,7 @@ class NvConfiguracion:
         ("registros-versiones", "Registros de las versiones",
          "Lo que apunta cada versión de PHP: Apache (las visitas y los errores, también los de cada web), PHP-FPM, "
          "los errores de PHP y MariaDB. Están en la carpeta logs de cada /opt/lampp-<versión> (el de MariaDB, "
-         "con sus datos). Sirven para buscar por qué falla una web (Sistema, Mantenimiento, Registro de "
+         "con sus datos). Sirven para buscar por qué falla una web (Mantenimiento, Registro de "
          "errores). Se vacían, no se borran: Apache, PHP y MariaDB siguen escribiendo en ellos sin pararse. Solo "
          "se pierde lo que decían hasta ahora; las webs y sus BBDD no cambian.",
          "se vacían los registros de Apache, PHP-FPM, PHP y MariaDB de cada versión (siguen en marcha)", True),
@@ -43227,11 +43926,11 @@ class NvConfiguracion:
                       on_done=lambda *_: self.build_tools())
 
     def nv_tools_show(self, section):
-        """Abre Configuración en ese apartado (su título, como en TOOLS_SECTIONS). Uno de los bloques de Mantenimiento
-        (GENERAL_PARTS): Mantenimiento, con ese bloque arriba."""
+        """Abre Configuración en ese apartado (su título, como en TOOLS_SECTIONS). Uno de los bloques de Actualizaciones
+        (GENERAL_PARTS): Actualizaciones, con ese bloque arriba."""
         part = section if section in self.GENERAL_PARTS else None
         if part:
-            section = "Mantenimiento"
+            section = "Actualizaciones"
         self.tools_section = section
         self.show_tab(config_tab_of(section))
         row = getattr(self, "tools_nav", {}).get(section)
@@ -43561,7 +44260,7 @@ class NvConfiguracion:
             row = ActionRow("Conviene ponerlos: son parches de seguridad",
                             "\n".join("• " + i for i in shown) + "\n\nLo de ahora sigue funcionando mientras se actualiza "
                             "(se puede seguir en segundo plano). Si no quieres cambiar nada, «Ahora no» lo deja hasta "
-                            "que salga otro parche; siguen en Sistema, Mantenimiento, Parches nuevos.")
+                            "que salga otro parche; siguen en Mantenimiento, Actualizaciones, Parches nuevos.")
             row.add_prefix(icon("software-update-available-symbolic", 18))
             later = Gtk.Button(label="Ahora no", valign=Gtk.Align.CENTER)
             later.connect("clicked", lambda *_: (self.warn_btn.get_popover().popdown(), updates_ignore(res["items"]),
@@ -43788,6 +44487,11 @@ class NvGithub:
             bits.append("sin dependencias instaladas: se instalan al arrancar")
         row = ActionRow(p["folder"], " · ".join(b for b in bits if b))
         row.add_prefix(label("●", "punto-verde" if p["running"] else "punto-gris"))
+        # (y con qué está hecho, como en Proyectos: su logotipo, con su nombre al pasar el ratón)
+        t = NODE_KIND_LOGO.get(p["kind"], "node")
+        mark = logo(t, 18)
+        mark.set_tooltip_text("Hecho con %s" % TECH_NAMES.get(t, t))
+        row.add_prefix(mark)
         path = os.path.join(HTDOCS, p["folder"])
 
         def add(image, text, tip, cb, *classes, task=True):
@@ -46038,8 +46742,10 @@ class NvDocker:
             r = css(Gtk.Box(spacing=10), "nv-stat")
             r.pack_start(css(icon("dialog-warning-symbolic"), "nv-aviso-icono"), False, False, 0)
             tt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            tt.pack_start(label(text), False, False, 0)
-            tt.pack_start(label(sub, "nv-chico", "nv-tenue"), False, False, 0)
+            # (en varias líneas: en una, un aviso largo, como el de las BBDD perdidas, ensanchaba la ventana más que la
+            # pantalla)
+            tt.pack_start(label(text, wrap=True), False, False, 0)
+            tt.pack_start(label(sub, "nv-chico", "nv-tenue", wrap=True), False, False, 0)
             r.pack_start(tt, True, True, 0)
             r.pack_end(nv_button(None, btn[0], None, btn[1]), False, False, 0)
             box.pack_start(r, False, False, 0)
@@ -46762,7 +47468,15 @@ class App2(NvBandeja,
         def dialog_hook(widget, *_):
             if isinstance(widget, Gtk.Window) and widget is not getattr(self, "win", None) \
                     and widget.get_window_type() == Gtk.WindowType.TOPLEVEL:
+                # (y encima de la modal que haya a la vista: si no, se quedaba debajo y sin poder usarse)
+                keep_on_top(widget, getattr(self, "win", None))
                 self.nv_fit_dialog(widget)
+                # (al esconderse o cerrarse, lo que cuelga de ella a la vista pasa a la de debajo, encima de todo; y la
+                # modal de debajo vuelve con el foco, si se lo ha llevado la principal)
+                if not getattr(widget, "nv_adopts", False):
+                    widget.nv_adopts = True
+                    widget.connect("unmap", lambda w: (adopt_orphans(w, getattr(self, "win", None)),
+                                                       regain_modal(w, getattr(self, "win", None))))
             return True
         # (al crearse su ventana, antes de verse: con «show», PyGObject se cae)
         GObject.add_emission_hook(Gtk.Widget, "realize", dialog_hook)
@@ -46834,11 +47548,14 @@ class App2(NvBandeja,
         self.page_nginx, self.nginx_page = new_page(940)
         self.nginx_data = None
         self.page_vers, self.vers_page = new_page(900)
+        # (la bandeja del correo de pruebas: la abre el botón Correo del menú lateral; su configuración, en Ajustes)
+        self.page_mail, self.mail_page = new_page(900)
+        self.mail_page_key = None
         # (sin fundido: la pestaña elegida sale al momento)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
         for name, w in [("proyectos", self.page_projects), ("repos", self.page_repos), ("versiones", self.page_vers),
                         ("bbdd", self.page_dbs), ("docker", self.page_docker), ("node", self.page_node), ("nginx", self.page_nginx),
-                        ("dominios", self.page_hosts), ("config", self.tools_wrap)]:
+                        ("dominios", self.page_hosts), ("config", self.tools_wrap), ("correo", self.page_mail)]:
             self.stack.add_named(w, name)
         body = Gtk.Box()
         body.pack_start(self.nv_sidebar(), False, False, 0)
@@ -46859,6 +47576,8 @@ class App2(NvBandeja,
         for box in (self.db_box, self.vers_page):
             self.loading(box)
         self.win.show_all()
+        # (al volver de junto al reloj, los diálogos que se quedaron abiertos, encima de ella otra vez)
+        self.win.connect("map", lambda w: GLib.idle_add(lambda: (restack_children(w), False)[1]))
         # (la barra de arriba y la de abajo como diga Apariencia: visor arriba o clásico)
         self.nv_visor_layout()
         # (abierta al iniciar sesión y con el icono junto al reloj: se queda en él; se esconde antes de que
@@ -46988,7 +47707,7 @@ class App2(NvBandeja,
         mail_id = os.environ.get("LVM_DEMO_CORREO_ID", "")
         if DEMO and re.fullmatch(r"[A-Za-z0-9]{6,40}", mail_id):
             def open_mail():
-                self.nv_tools_show("Correo de pruebas (Mailpit)")
+                self.show_tab("correo")
                 # (el visor se crea al verse el apartado: aquí, ya, para abrir el correo en él)
                 if getattr(self, "mail_holder", None) is not None:
                     self.nv_mail_attach(self.mail_holder)
@@ -50648,9 +51367,9 @@ if [ "${LVM_TAREA:-}" == 1 ]; then
         gui-docker-estadisticas|gui-bbdd-tamanos|gui-proyectos-tamanos|gui-parches|gui-al-dia) ;;
         gui-crear-acceso|gui-bd-comprobar|borrar-bd|marcar-bd|borrar-bd-marcadas|exportar-bd|descargar-bd) ;;
         gui-bd-info|gui-proyectos|gui-proyecto-git|exportar-proyecto|gui-exportar-proyecto|admin-pruebas) ;;
-        rama-proyecto|gui-ramas-proyecto|gui-hosts|gui-servicios|construir-pila|procesos|gui-wp-produccion) ;;
-        repo-traer|version|--version|-v|acerca|about|novedades|copias-ficheros|limpieza|gui-limpieza) ;;
-        gui-limpiar-proyecto|manual) ;;
+        rama-proyecto|gui-ramas-proyecto|gui-hosts|gui-servicios|construir-pila|procesos|extension-chrome) ;;
+        gui-wp-produccion|repo-traer|version|--version|-v|acerca|about|novedades|copias-ficheros|limpieza) ;;
+        gui-limpieza|gui-limpiar-proyecto|manual) ;;
         docker-web) [ "$2" == confiar ] || { sudo_first || exit 130; } ;;
         nginx-instalar) nginx_deps_missing && { sudo_first || exit 130; } ;;
         importar-bd) import_need_root "${@:4}" && { sudo_first || exit 130; } ;;
@@ -50793,6 +51512,7 @@ case "$1" in
     cerrar-procesos) close_processes "$2" ;;
     procesos) lampp_processes | awk -F'|' '{ printf "%-8s %-8s %-12s %-10s %s\n", $2, $3, $4, ($5 == "?" ? "anterior" : $5), $7 ($6 == 1 ? "  <- sobra" : "") }' ;;
     hosts-falsear) hosts_fake_one "$2" "$3" ;;
+    extension-chrome) chrome_extension ;;
     media-produccion) media_proxy "$2" "$3" ;;
     media-proyecto) media_project "$2" "$3" "$4" ;;
     gui-wp-produccion) gui_wp_prod "$2" ;;

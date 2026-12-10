@@ -397,9 +397,12 @@ struct NodeView: View {
         let path = HTDOCS + "/" + p.folder
         let c = VisorConf()
         let sharing = p.running && model.tunnel?.target == p.url
+        let made = NODE_KIND_LOGO[p.kind] ?? "node"
         return HStack(spacing: 8) {
             Circle().fill(p.running ? Color.green : Color.secondary.opacity(0.4)).frame(width: 9, height: 9)
                 .padding(.trailing, 4)
+            // (y con qué está hecho, como en Proyectos: su logotipo, con su nombre al pasar el ratón)
+            BrandLogo(name: made, size: 18).tip("Hecho con " + (TECH_NAMES[made] ?? made))
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.folder).font(.system(size: 13, weight: .medium))
                 Text(text).font(.caption).foregroundColor(.secondary).lineLimit(1)

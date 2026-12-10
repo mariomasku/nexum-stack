@@ -469,12 +469,15 @@ extension AppModel {
                 // (la página sube sola hasta el visor, arriba: sin desplazarla a mano)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.scrollTop += 1 }
                 if let a = self.data?.active, a != version { self.data?.active = version }
-                // Tienda PrestaShop: su dominio queda falseado (se ve en la pestaña Hosts)
+                // Con dominio propio (tienda PrestaShop, proyecto de Dominios y hosts): se carga sin
+                // falsear, y se dice dónde se falsea
                 runQuick(["gui-hosts"]) { rc, out in
                     self.onHosts(rc, out)
-                    let fake = (self.hosts ?? []).first { $0.folder == folder && $0.fake }
+                    let own = (self.hosts ?? []).filter { $0.folder == folder }
+                    let fake = own.first { $0.fake }, plain = own.first { !$0.fake }
                     self.toast("Proyecto cargado: \(req.link) → \(folder) (PHP \(php))"
-                               + (fake.map { "  ·  \($0.name) falseado (Dominios y hosts)" } ?? ""))
+                               + (fake.map { "  ·  \($0.name) falseado (Dominios y hosts)" }
+                                  ?? plain.map { "  ·  \($0.name) sin falsear: se falsea en Dominios y hosts" } ?? ""))
                 }
             }
         }

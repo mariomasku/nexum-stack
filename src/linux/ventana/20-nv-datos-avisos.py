@@ -12,6 +12,9 @@ class NvDatosAvisos:
             self.nv_power_state()
             self.nv_projects_refresh()
             self.nv_mail_header()
+            # (la bandeja, si cambia lo que enseña: encendida, en marcha, su dirección)
+            if self.stack.get_visible_child_name() == "correo" or self.mail_page_key is not None:
+                self.nv_mail_page()
             # (lo que pregunta algo, con los datos de verdad: no con lo guardado al abrir)
             if not getattr(self, "data_from_cache", False):
                 GLib.idle_add(self.nv_secure_after_update)

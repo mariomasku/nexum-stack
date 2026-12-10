@@ -16,6 +16,10 @@ print("TL_OK=%d" % bool(m))
 PY
 )"
     check "Linux: cuenta las líneas del título y del subtítulo" '[ "$TL_OK" == 1 ]'
+    # (1.67.2: en una línea, el de las BBDD perdidas de Docker ensanchaba la ventana más que la pantalla; el Stack
+    # de las páginas toma el ancho de la más ancha, así que pasaba en cualquier pestaña)
+    check "Linux: los avisos de arriba de Docker, en varias líneas" 'grep -qF "            tt.pack_start(label(text, wrap=True), False, False, 0)" "$SRC" && grep -qF "            tt.pack_start(label(sub, \"nv-chico\", \"nv-tenue\", wrap=True), False, False, 0)" "$SRC"'
+    check "Linux: el de los puertos del Apache de Docker, en varias líneas" 'grep -qF "\"O elige otros en Ajustes, Docker.\", \"nv-chico\", \"nv-tenue\", wrap=True)" "$SRC"'
 else
     check "Mac: la fila ancha, con sus botones debajo a la derecha y el texto entero" 'grep -qF "struct WideRow<Trailing: View>: View {" "$SRC" && grep -qF "                    .fixedSize(horizontal: false, vertical: true)" "$SRC"'
     check "Mac: el aviso de parches la usa (con la lista entera, no en dos líneas)" 'grep -qF "                    WideRow(\"Conviene ponerlos: son parches de seguridad\"," "$SRC"'

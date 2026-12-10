@@ -212,9 +212,18 @@ struct HostsView: View {
                 PageTitle(title: "Dominios y hosts",
                           sub: "Los dominios de los vhosts y los que se llevan a este equipo en /etc/hosts", symbol: "network")
                 Spacer(minLength: 12)
-                Button(action: { model.viewHostsFile() }) { Label { Text("Ver fichero de hosts") } icon: { TintIcon("doc.text") } }
+                Button(action: { model.chromeExtension() }) { Label { Text("Aviso en Chrome") } icon: { TintIcon("exclamationmark.shield") } }
                     .buttonStyle(OutlineButton())
-                    .tip("Ver \(model.data?.hosts ?? "/etc/hosts")")
+                    .tip("La extensión de Chrome que avisa, en la propia página (un marco rojo con «COPIA LOCAL»), de que una web de verdad es tu copia local: su dominio, falseado. Se prepara en ~/nexum-extension-chrome y se carga una vez en Chrome")
+                // (los dos ficheros se editan desde aquí: una copia que se aplica, con la contraseña)
+                Button(action: { model.editVhosts() }) { Label { Text("Virtual hosts") } icon: { TintIcon("doc.text") } }
+                    .buttonStyle(OutlineButton())
+                    .busyGuard(model.busy)
+                    .tip("Editar \(model.data?.vhosts ?? "los virtual hosts")")
+                Button(action: { model.editHosts() }) { Label { Text("Hosts del sistema") } icon: { TintIcon("doc.text") } }
+                    .buttonStyle(OutlineButton())
+                    .busyGuard(model.busy)
+                    .tip("Editar \(model.data?.hosts ?? "/etc/hosts")")
             }
             if let hosts = model.hosts {
                 // Primero, si el vhost de los proyectos no lleva a este Mac: el navegador no conecta
@@ -330,7 +339,7 @@ struct HostsView: View {
                 Text("DOMINIOS Y HOSTS FALSEADOS")
                     .font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary)
                 UIIcon("info.circle").foregroundColor(.secondary)
-                    .tip("Llevan a este Mac y no a internet. Los .local, siempre; el dominio de una tienda PrestaShop, mientras está cargada (al cargarla se crea lo que le falte, su vhost y su certificado, y al cargar otro proyecto vuelve a llevar a la web real), y los que falsees tú. Apagado, el dominio baja a «Dominios de los vhosts» y lleva a su web real.")
+                    .tip("Llevan a este Mac y no a internet. Los .local, siempre, y los dominios que falsees tú (al cargar un proyecto, todos vuelven a la web real). Apagado, el dominio baja a «Dominios de los vhosts» y lleva a su web real.")
                 Spacer()
                 if !fake.isEmpty {
                     Text("\(fake.count) \(fake.count == 1 ? "lleva" : "llevan") a este Mac")
@@ -428,25 +437,35 @@ struct ToolsView: View {
     /// Cada pestaña (Ajustes o Sistema, configTabOf) enseña solo los suyos
     /// (general, de Ajustes: la configuración del programa; mantenimiento, de Sistema: sus registros de errores y los
     /// parches nuevos, como en Linux)
+    /// (en Ajustes, lo que se configura; en Mantenimiento, configTabOf, lo que solo se mira, se comprueba o se limpia)
     static let sections: [(String, String, String)] = [
         ("general", "General", "slider.horizontal.3"),
-        ("mantenimiento", "Mantenimiento", "arrow.down.circle"),
-        ("tareas", "Registro de tareas", "clock.arrow.circlepath"),
-        ("hosts", "Vhosts y hosts", "network"),
+        ("apariencia", "Apariencia", "paintpalette"),
+        ("carpetas", "Carpetas", "folder"),
         ("seguridad", "Seguridad entre webs", "lock.shield"),
+        ("nginx", "Nginx", "logo:nginx"),
+        ("docker", "Docker", "logo:docker"),
+        ("tunel", "Túnel de Cloudflare", "cloud"),
         ("correo", "Correo de pruebas", "envelope"),
         ("admin", "Administrador de pruebas", "person.crop.circle"),
-        ("docker", "Docker", "logo:docker"),
-        ("nginx", "Nginx", "logo:nginx"),
-        ("tunel", "Túnel de Cloudflare", "cloud"),
-        ("apariencia", "Apariencia", "paintpalette"),
         ("github", "GitHub", "logo:github"),
+        ("tareas", "Registro de tareas", "clock.arrow.circlepath"),
+        ("errores", "Registro de errores", "exclamationmark.triangle"),
+        ("mantenimiento", "Actualizaciones", "arrow.down.circle"),
         ("limpieza", "Limpieza", "sparkles"),
-        ("carpetas", "Carpetas", "folder"),
         ("oficial", "XAMPP oficial", "externaldrive"),
         ("info", "Información", "info.circle")]
-    /// La explicación de Mantenimiento (cada uno de sus bloques lleva la suya)
-    static let generalDesc = "Los registros de errores de la web cargada y de Apache y los parches nuevos de lo que usa Nexum"
+    /// El grupo de cada apartado en la columna (su título, encima del primero de ellos), como en Linux
+    static let groups: [String: String] = [
+        "general": "PROGRAMA", "apariencia": "PROGRAMA", "carpetas": "PROGRAMA",
+        "seguridad": "SERVIDOR Y DOMINIOS", "nginx": "SERVIDOR Y DOMINIOS", "docker": "SERVIDOR Y DOMINIOS",
+        "tunel": "SERVIDOR Y DOMINIOS", "correo": "PRUEBAS", "admin": "PRUEBAS", "github": "CUENTAS",
+        "tareas": "REGISTROS", "errores": "REGISTROS", "mantenimiento": "ACTUALIZACIONES Y LIMPIEZA",
+        "limpieza": "ACTUALIZACIONES Y LIMPIEZA", "oficial": "ACTUALIZACIONES Y LIMPIEZA", "info": "INFORMACIÓN"]
+    /// La explicación de Actualizaciones (la clave sigue siendo «mantenimiento»)
+    static let generalDesc = "Los parches nuevos de todo lo que usa Nexum"
+    /// La explicación del Registro de errores
+    static let errorsDesc = "Si la web cargada da un error (el «error crítico» de WordPress), el motivo está en el registro de su vhost: ahí van los errores de PHP. Los de Apache (que no arranca, un vhost mal escrito…), en el general. Lo más reciente está al final."
     /// La explicación de General (Ajustes): la configuración del propio programa
     static let appDesc = "Cómo se comporta Nexum Dev Stack: cuánto recuerda la contraseña de administrador, qué hace al cerrar la ventana y si se abre al iniciar sesión."
     /// La explicación del Registro de tareas (su apartado propio en Sistema)
@@ -454,19 +473,23 @@ struct ToolsView: View {
 
     var body: some View {
         // Los apartados, en una columna pegada al menú lateral; a la derecha, lo que se puede cambiar del elegido.
-        // (Ajustes y Sistema comparten esta página: cada una, con sus apartados y su título)
+        // (Ajustes y Mantenimiento comparten esta página: cada una, con sus apartados, por grupos)
         let tab = model.tab == "sistema" ? "sistema" : "ajustes"
+        let mine = ToolsView.sections.filter { configTabOf($0.0) == tab }
         return HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(tab == "sistema" ? "SISTEMA" : "AJUSTES")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(.secondary)
-                        .padding(.leading, 12)
-                        .padding(.top, 14)
-                        .padding(.bottom, 3)
-                    ForEach(ToolsView.sections.filter { configTabOf($0.0) == tab }, id: \.0) { sec in
-                        SubNavRow(key: sec.0, text: sec.1, icon: sec.2)
+                    ForEach(Array(mine.enumerated()), id: \.element.0) { item in
+                        let g = ToolsView.groups[item.element.0] ?? ""
+                        if !g.isEmpty && (item.offset == 0 || ToolsView.groups[mine[item.offset - 1].0] != g) {
+                            Text(g)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(.secondary)
+                                .padding(.leading, 12)
+                                .padding(.top, item.offset == 0 ? 14 : 16)
+                                .padding(.bottom, 3)
+                        }
+                        SubNavRow(key: item.element.0, text: item.element.1, icon: item.element.2)
                     }
                 }
                 .padding(.horizontal, 10)
@@ -479,7 +502,7 @@ struct ToolsView: View {
                 // (el título, el del apartado abierto: su icono, su nombre y su explicación)
                 let sec = ToolsView.sections.first(where: { $0.0 == model.toolsSection })
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
-                    PageTitle(title: sec?.1 ?? (tab == "sistema" ? "Sistema" : "Ajustes"), sub: toolsDesc ?? "",
+                    PageTitle(title: sec?.1 ?? (tab == "sistema" ? "Mantenimiento" : "Ajustes"), sub: toolsDesc ?? "",
                               symbol: (sec?.2 ?? "gearshape").hasPrefix("logo:") ? nil : (sec?.2 ?? "gearshape"),
                               logo: (sec?.2 ?? "").hasPrefix("logo:") ? String((sec?.2 ?? "").dropFirst(5)) : nil)
                     // (el correo se enciende con el interruptor de su título)
@@ -504,15 +527,6 @@ struct ToolsView: View {
     @ViewBuilder
     func section(_ key: String, _ d: AppData) -> some View {
         switch key {
-        case "hosts":
-            TileCard("Vhosts y hosts", "Al aplicar los vhosts se comprueban y, si la versión activa está en marcha, se recarga Apache.") {
-                Tile("Virtual hosts", d.vhosts) {
-                    Button("Editar…") { model.editVhosts() }.busyGuard(model.busy)
-                }
-                Tile("Hosts del sistema", d.hosts) {
-                    Button("Editar…") { model.editHosts() }.busyGuard(model.busy)
-                }
-            }
         case "seguridad":
             TileCard("Seguridad entre webs", "Impide que otra web abierta en tu navegador use tus proyectos locales sin que lo sepas.",
                      wide: true) {
@@ -599,8 +613,10 @@ struct ToolsView: View {
             }
         case "oficial":
             officialCard(d)
+        case "errores":
+            errorsSection(d)
         case "tareas":
-            // (antes, un bloque de General; ahora, su apartado en Sistema)
+            // (antes, un bloque de General; ahora, su apartado en Mantenimiento)
             TaskLogsCard()
                 .preference(key: ToolsDescKey.self, value: ToolsView.tasksDesc)
         case "info":
@@ -640,19 +656,22 @@ struct ToolsView: View {
         .preference(key: ToolsDescKey.self, value: ToolsView.appDesc)
     }
 
-    /// Sistema → Mantenimiento: el registro de errores y los parches nuevos, cada uno en su bloque con su título y su
+    /// Mantenimiento → Registro de errores: el de la web cargada y el de Apache
+    func errorsSection(_ d: AppData) -> some View {
+        TileCard {
+            if let path = projectErrorLog(d) {
+                errorLogRow(d, path: path, title: "error_log de \(model.projects?.link ?? "")"
+                            + ((model.projects?.current ?? "").isEmpty ? "" : "  (\(((model.projects?.current ?? "") as NSString).lastPathComponent))"))
+            }
+            errorLogRow(d, path: ERROR_LOG, title: d.active.isEmpty ? "error_log de Apache" : "error_log de Apache (XAMPP-\(d.active))")
+        }
+        .preference(key: ToolsDescKey.self, value: ToolsView.errorsDesc)
+    }
+
+    /// Mantenimiento → Actualizaciones (clave «mantenimiento»): los parches nuevos, en su bloque con su título y su
     /// explicación a la vista
     func generalSection(_ d: AppData) -> some View {
         VStack(alignment: .leading, spacing: 30) {
-            generalBlock("Registro de errores", "Si la web cargada da un error (el «error crítico» de WordPress), el motivo está en el registro de su vhost: ahí van los errores de PHP. Los de Apache (que no arranca, un vhost mal escrito…), en el general. Lo más reciente está al final.") {
-                TileCard {
-                    if let path = projectErrorLog(d) {
-                        errorLogRow(d, path: path, title: "error_log de \(model.projects?.link ?? "")"
-                                    + ((model.projects?.current ?? "").isEmpty ? "" : "  (\(((model.projects?.current ?? "") as NSString).lastPathComponent))"))
-                    }
-                    errorLogRow(d, path: ERROR_LOG, title: d.active.isEmpty ? "error_log de Apache" : "error_log de Apache (XAMPP-\(d.active))")
-                }
-            }
             generalBlock("Parches nuevos", "Los parches de seguridad de todo lo que usa Nexum: cada versión de PHP (PHP, Apache, MariaDB, ProFTPD, Perl y phpMyAdmin, frente a lo último de su rama), Docker Desktop (frente a la que ofrece su actualizador) y las imágenes de Docker (las MariaDB comunes, phpMyAdmin y PHP, frente a Docker Hub), los Node que ha descargado Nexum (frente a lo último de su rama), Mailpit, cloudflared y Nginx. Se busca al abrir la ventana el primer arranque del día y cada pocos arranques. Las versiones XAMPP-X.Y se rehacen (la de ahora sigue funcionando mientras se compila); las XAMPP-X.Y.Z llevan su parche en el nombre: la nueva se instala a su lado. Los contenedores de Docker se rehacen en unos segundos, con sus BBDD. Docker Desktop se instala a mano: antes, «Actualizar todo» copia todas las BBDD de Docker en ~/nexum-backups y abre su descarga.") {
                 componentsCard()
             }
@@ -833,6 +852,8 @@ struct ToolsView: View {
                                 .busyGuard(model.busy)
                         }
                         Button("Vaciar") { model.clearMail() }.disabled(!m.running).busyGuard(model.busy)
+                        // (la bandeja, en su página: la del botón Correo del menú lateral)
+                        Button("Abrir") { model.openMail() }.disabled(!m.on)
                     }
                 } else {
                     Tile("Mailpit no está instalado",
@@ -843,33 +864,7 @@ struct ToolsView: View {
                     }
                 }
             }
-            if m.installed {
-                mailInbox(m)
-            }
         }
-    }
-
-    /// Debajo de las tarjetas: la bandeja de Mailpit o por qué no se ve
-    @ViewBuilder
-    func mailInbox(_ m: MailState) -> some View {
-        Group {
-            if m.running {
-                // (se crea aquí, al entrar en el apartado; si se soltó por no verse, otro nuevo: .id)
-                MailWebView(model: model, url: m.url)
-                    .id(model.mailWebGen)
-                    .onAppear { model.mailWebShown(true) }
-                    .onDisappear { model.mailWebShown(false) }
-                    // (mientras se ve, el número de sin leer de arriba sigue a lo que se lee o se borra aquí)
-                    .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in model.pollMail() }
-            } else {
-                Text("Mailpit está parado: arranca con la versión activa.")
-                    .foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .frame(height: 620)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1), lineWidth: 1))
     }
 
     func mailInboxText(_ m: MailState) -> String {
@@ -1351,5 +1346,61 @@ struct SudoKeepTile: View {
             .disabled(!keep.kept)
             .tip("Olvidar ahora la contraseña recordada: la próxima tarea la vuelve a pedir")
         }
+    }
+}
+
+/// La página del botón Correo del menú lateral: solo la bandeja de Mailpit (o por qué no se ve), con Vaciar y, para
+/// cambiar algo, sus Ajustes. Con el correo de pruebas encendido, el logotipo de Mailpit en el título
+struct MailPage: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        WidePage {
+            let m = model.data?.mail
+            HStack(alignment: .top) {
+                PageTitle(title: "Correo", sub: "Lo que mandan las webs de este Mac: no llega a nadie, se queda aquí",
+                          symbol: "envelope", logo: (m?.on ?? false) ? "mailpit" : nil)
+                Spacer(minLength: 12)
+                Button("Vaciar") { model.clearMail() }
+                    .buttonStyle(OutlineButton())
+                    .disabled(!(m?.running ?? false)).busyGuard(model.busy)
+                Button(action: { model.openTools("correo") }) { Label { Text("Ajustes del correo") } icon: { TintIcon("gearshape") } }
+                    .buttonStyle(OutlineButton())
+                    .tip("Encenderlo, WordPress y Mailpit")
+            }
+            if let m = m {
+                if m.installed {
+                    mailInbox(m)
+                } else {
+                    Text("Mailpit no está instalado: se instala en Ajustes, Correo de pruebas.")
+                        .foregroundColor(.secondary)
+                }
+            } else {
+                Loading()
+            }
+        }
+    }
+
+    /// Debajo de las tarjetas: la bandeja de Mailpit o por qué no se ve (en su página, MailPage)
+    @ViewBuilder
+    func mailInbox(_ m: MailState) -> some View {
+        Group {
+            if m.running {
+                // (se crea aquí, al entrar en el apartado; si se soltó por no verse, otro nuevo: .id)
+                MailWebView(model: model, url: m.url)
+                    .id(model.mailWebGen)
+                    .onAppear { model.mailWebShown(true) }
+                    .onDisappear { model.mailWebShown(false) }
+                    // (mientras se ve, el número de sin leer de arriba sigue a lo que se lee o se borra aquí)
+                    .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in model.pollMail() }
+            } else {
+                Text("Mailpit está parado: arranca con la versión activa.")
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(height: 620)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1), lineWidth: 1))
     }
 }

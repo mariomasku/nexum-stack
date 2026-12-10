@@ -640,6 +640,7 @@ class Task:
         if hasattr(self.app, "nv_task_badge"):
             self.app.nv_task_badge(None)
         self.dlg.set_modal(True)
+        keep_on_top(self.dlg, self.app.win)
         self.dlg.present()
 
     def finish(self, rc):
@@ -690,14 +691,21 @@ class Task:
         if ok and self.progress and self.part_rows_present():
             for st in self.part_rows:
                 st.set_visible_child_name("ok")
+        # (la que se cierra sola, fuera antes de lo que venga después: si lo siguiente abre otra ventana, como la de la
+        # dirección y la contraseña al abrir un túnel, esta se quedaba encima, modal y sin botón de cerrar, y la
+        # nueva debajo: ninguna de las dos se podía usar)
+        if ok and self.auto_close:
+            self.dlg.hide()
         if self.on_done:
             self.on_done(ok, self, p)
         if ok and self.auto_close:
             self.dlg.destroy()
             self.app.toast(self.done_text or "Terminado")
         elif hidden:
-            # (en segundo plano: vuelve para enseñar cómo ha ido; si ha fallado, con su registro)
+            # (en segundo plano: vuelve para enseñar cómo ha ido; si ha fallado, con su registro. Encima de la modal
+            # que haya abierta)
             self.dlg.set_modal(True)
+            keep_on_top(self.dlg, self.app.win)
             self.dlg.present()
 
     def log_text(self):

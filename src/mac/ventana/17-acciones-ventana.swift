@@ -9,7 +9,7 @@ extension AppModel {
     }
 
     func openTab(_ key: String) {
-        // (Configuración ya no es una pestaña: la de su apartado, Ajustes o Sistema; y cada una, con el último
+        // (Configuración ya no es una pestaña: la de su apartado, Ajustes o Mantenimiento; y cada una, con el último
         // apartado que se abrió en ella o, la primera vez, con el primero de los suyos)
         let key = key == "config" ? configTabOf(toolsSection) : key
         if CONFIG_TABS.contains(key) && configTabOf(toolsSection) != key {

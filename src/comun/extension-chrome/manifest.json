@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Nexum Dev Stack: copia local",
+  "version": "1.1.0",
+  "description": "Avisa cuando una web de verdad se está viendo desde este equipo (su dominio, falseado en /etc/hosts): es tu copia local, no la web real.",
+  "permissions": ["webRequest", "storage"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {"service_worker": "fondo.js"},
+  "content_scripts": [{"matches": ["http://*/*", "https://*/*"], "js": ["aviso.js"], "run_at": "document_start"}],
+  "action": {"default_title": "Nexum Dev Stack: esta pestaña no es una copia local", "default_popup": "panel.html"}
+}

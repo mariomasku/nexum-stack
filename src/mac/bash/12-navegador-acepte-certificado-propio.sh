@@ -553,6 +553,29 @@ function hosts_fake_one() {
     fi
 }
 
+# La extension de Chrome que avisa de las copias locales (extension-chrome): sus ficheros, de src/comun/extension-chrome
+CHROME_EXT_MANIFEST=$(cat <<'JSEOF'
+#@incluir comun/extension-chrome/manifest.json
+JSEOF
+)
+CHROME_EXT_BACKGROUND=$(cat <<'JSEOF'
+#@incluir comun/extension-chrome/fondo.js
+JSEOF
+)
+CHROME_EXT_PAGE=$(cat <<'JSEOF'
+#@incluir comun/extension-chrome/aviso.js
+JSEOF
+)
+CHROME_EXT_PANEL=$(cat <<'JSEOF'
+#@incluir comun/extension-chrome/panel.html
+JSEOF
+)
+CHROME_EXT_PANEL_JS=$(cat <<'JSEOF'
+#@incluir comun/extension-chrome/panel.js
+JSEOF
+)
+#@incluir comun/navegador-acepte-certificado-propio/chrome_extension.sh
+
 # media-produccion <dominio .local> <dominio de produccion>|quitar: lo que falte en local de
 # wp-content/uploads o img (imagenes, videos y pdf; uploads e img no van en git) se pide a la web
 # de produccion con una redireccion 302, en los vhosts de ese dominio (http y https). Solo en los

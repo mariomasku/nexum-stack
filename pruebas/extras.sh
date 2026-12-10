@@ -183,7 +183,7 @@ fi
 if grep -q "^let ERROR_LOG = " "$SRC"; then
     check "Proyectos (Mac): versión entera y su color" 'grep -qF "Chip(text: pr.0.php, tint: phpTint(pr.0.php, phpUsed))" "$SRC" && grep -qF "let PHP_TINT_TEXT_DARK: [UInt32] = [0x5AAEF0, 0xA8D84A, 0xFFC94A, 0xFF7A7A, 0xFF5CBE]" "$SRC" && grep -qF "return (order.firstIndex(of: php) ?? 0) % 5" "$SRC"'
 else
-    check "Proyectos (Linux): versión entera y su color, en claro y en oscuro" 'grep -qF "chips.pack_start(label(inst[\"php\"], \"nv-chip\", php_tint(inst[\"php\"], getattr(self, \"nv_php_used\", []))," "$SRC" && [ "$(grep -c "^\.nv-chip\.nv-php-[0-4] {" "$SRC")" = 5 ] && [ "$(grep -c "^\.nv-claro \.nv-chip\.nv-php-[0-4] {" "$SRC")" = 5 ]'
+    check "Proyectos (Linux): versión entera y su color, en claro y en oscuro" 'grep -qF "nv_flow_add(chips, label(inst[\"php\"], \"nv-chip\", php_tint(inst[\"php\"], getattr(self, \"nv_php_used\", []))," "$SRC" && [ "$(grep -c "^\.nv-chip\.nv-php-[0-4] {" "$SRC")" = 5 ] && [ "$(grep -c "^\.nv-claro \.nv-chip\.nv-php-[0-4] {" "$SRC")" = 5 ]'
     awk '/cat <<.LVM_GUI_PY.$/{f=1;next} /^LVM_GUI_PY$/{f=0} f' "$SRC" > "$TMPBASE/tinte.$$"
     res=$(python3 -I - "$TMPBASE/tinte.$$" << 'PY'
 import re, sys

@@ -203,6 +203,11 @@ class NvGithub:
             bits.append("sin dependencias instaladas: se instalan al arrancar")
         row = ActionRow(p["folder"], " · ".join(b for b in bits if b))
         row.add_prefix(label("●", "punto-verde" if p["running"] else "punto-gris"))
+        # (y con qué está hecho, como en Proyectos: su logotipo, con su nombre al pasar el ratón)
+        t = NODE_KIND_LOGO.get(p["kind"], "node")
+        mark = logo(t, 18)
+        mark.set_tooltip_text("Hecho con %s" % TECH_NAMES.get(t, t))
+        row.add_prefix(mark)
         path = os.path.join(HTDOCS, p["folder"])
 
         def add(image, text, tip, cb, *classes, task=True):

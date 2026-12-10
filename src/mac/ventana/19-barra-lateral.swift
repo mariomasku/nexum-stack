@@ -7,16 +7,17 @@ let NAV: [(String, [(String, String, String)])] = [
                  ("bbdd", "Bases de datos", "logo:bbdd"), ("docker", "Docker", "logo:docker"),
                  ("node", "Node", "logo:node"), ("nginx", "Nginx", "logo:nginx")]),
     ("SISTEMA", [("dominios", "Dominios y hosts", "network"), ("ajustes", "Ajustes", "gearshape"),
-                 ("sistema", "Sistema", "desktopcomputer")]),
+                 ("sistema", "Mantenimiento", "wrench.and.screwdriver")]),
 ]
 
-/// Lo que antes era Configuración, en dos pestañas que comparten página (ToolsView), como en Linux: Ajustes (lo
-/// que hay que configurar para que funcionen otras partes del programa) y Sistema (el resto: registros, aspecto,
-/// limpieza, información). Los apartados de Sistema, por su clave de ToolsView.sections; los demás, de Ajustes
+/// Lo que antes era Configuración, en dos pestañas que comparten página (ToolsView), como en Linux: Ajustes (todo lo
+/// que se configura: el programa, el servidor y los dominios, las pruebas y las cuentas) y Mantenimiento (la clave
+/// sigue siendo «sistema»: lo que solo se mira, se comprueba o se limpia). Los apartados de Mantenimiento, por su
+/// clave de ToolsView.sections; los demás, de Ajustes
 let CONFIG_TABS: Set<String> = ["ajustes", "sistema"]
-let CONFIG_SYSTEM: Set<String> = ["mantenimiento", "tareas", "apariencia", "limpieza", "oficial", "info"]
+let CONFIG_SYSTEM: Set<String> = ["tareas", "errores", "mantenimiento", "limpieza", "oficial", "info"]
 
-/// La pestaña (ajustes o sistema) de un apartado de Configuración (su clave de ToolsView.sections)
+/// La pestaña (ajustes o sistema, la de Mantenimiento) de un apartado de Configuración (su clave de ToolsView.sections)
 func configTabOf(_ section: String) -> String {
     return CONFIG_SYSTEM.contains(section) ? "sistema" : "ajustes"
 }
@@ -33,6 +34,8 @@ let NAV_TINTS: [String: Color] = ["proyectos": hexColor(0xE8A23A), "dominios": h
 struct LookConf: Equatable {
     var color = false
     var marcas = false
+    /// De cuáles (LOOK_LOGOS) van los logotipos, si están encendidos; sin elegir, todos
+    var logotipos: Set<String> = Set(LOOK_LOGOS.map { $0.0 })
     var ocultos: Set<String> = []
     /// Tamaño de la ventana, en tanto por ciento (LOOK_ZOOMS), y el cristal (translúcida, con el escritorio
     /// desenfocado detrás: lo hace macOS)
@@ -49,6 +52,8 @@ struct LookConf: Equatable {
 }
 
 let LOOK_ZOOMS = [80, 90, 100, 110]
+/// Los apartados del menú lateral que pueden ir con su logotipo y su tipografía en lugar del nombre (Apariencia)
+let LOOK_LOGOS: [(String, String)] = [("docker", "Docker"), ("node", "Node")]
 
 /// Contraseña de administrador (Ajustes → General): cuánto la recuerda el programa sin usarla, en minutos
 /// (-1: mientras esté abierta; 0: no se recuerda, se pide en cada tarea), como en Linux
@@ -63,6 +68,9 @@ func loadLook() -> LookConf {
     let keys = Set(NAV.flatMap { $0.1.map { $0.0 } }).subtracting(NAV_FIXED)
     c.color = o["color"] as? Bool ?? false
     c.marcas = o["marcas"] as? Bool ?? false
+    if let l = o["logotipos"] as? [String] {
+        c.logotipos = Set(l.filter { k in LOOK_LOGOS.contains(where: { $0.0 == k }) })
+    }
     c.ocultos = Set((o["ocultos"] as? [String] ?? []).filter { keys.contains($0) })
     if let z = o["zoom"] as? Int, LOOK_ZOOMS.contains(z) { c.zoom = z }
     c.cristal = o["cristal"] as? Bool ?? false
@@ -83,7 +91,8 @@ func saveLook(_ c: LookConf) {
     let visor: String = c.visor == "clasico" ? "clasico" : "arriba"
     let iconos: [String: Int] = c.iconos.filter { VISOR_ICON_CHOICES[$0.key] != nil && ($0.value == 1 || $0.value == 2) }
     let clave: Int = SUDO_KEEP.contains(where: { (m: (Int, String)) -> Bool in m.0 == c.clave }) ? c.clave : SUDO_KEEP_DEFAULT
-    let o: [String: Any] = ["color": c.color, "marcas": c.marcas, "ocultos": c.ocultos.sorted(),
+    let logotipos: [String] = c.logotipos.sorted()
+    let o: [String: Any] = ["color": c.color, "marcas": c.marcas, "logotipos": logotipos, "ocultos": c.ocultos.sorted(),
                             "zoom": c.zoom, "cristal": c.cristal, "visor": visor, "iconos": iconos, "clave": clave]
     guard let data = try? JSONSerialization.data(withJSONObject: o) else { return }
     try? FileManager.default.createDirectory(atPath: LOG_DIR, withIntermediateDirectories: true,
@@ -157,6 +166,8 @@ let CROSS_SITE_HELP: [(String, String, String)] = [
 
 struct AppearanceCard: View {
     @EnvironmentObject var model: AppModel
+    /// Los logotipos: desplegada la lista de cuáles (al pulsar su fila)
+    @State private var logosOpen = false
 
     /// En tres bloques, cada uno con su título, porque hacen cosas distintas: cómo se ven los iconos del menú
     /// lateral, qué apartados salen en él y los botones del visor de los proyectos
@@ -167,9 +178,32 @@ struct AppearanceCard: View {
                     Toggle("", isOn: Binding(get: { model.look.color }, set: { model.look.color = $0 }))
                         .toggleStyle(SwitchToggleStyle()).labelsHidden()
                 }
-                Tile("Logotipos de Docker, Node y PHP", "Con su logotipo y su tipografía en lugar del nombre") {
+                // (el interruptor los enciende o los apaga; al pulsar la fila se despliega de cuáles, LOOK_LOGOS)
+                Tile("Logotipos en el menú lateral", "Con su logotipo y su tipografía en lugar del nombre. Pulsa la fila para elegir cuáles") {
                     Toggle("", isOn: Binding(get: { model.look.marcas }, set: { model.look.marcas = $0 }))
                         .toggleStyle(SwitchToggleStyle()).labelsHidden()
+                    Button(action: { withAnimation(.easeOut(duration: 0.18)) { logosOpen.toggle() } }) {
+                        UIIcon(logosOpen ? "chevron.up" : "chevron.down", size: 12)
+                            .foregroundColor(.secondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .tip("Elegir cuáles")
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.easeOut(duration: 0.18)) { logosOpen.toggle() } }
+                if logosOpen {
+                    ForEach(LOOK_LOGOS, id: \.0) { l in
+                        Tile(l.1, "\(l.1) con su logotipo") {
+                            Toggle("", isOn: Binding(get: { model.look.logotipos.contains(l.0) },
+                                                     set: { on in
+                                                         if on { model.look.logotipos.insert(l.0) } else { model.look.logotipos.remove(l.0) }
+                                                     }))
+                                .toggleStyle(CheckboxToggleStyle()).labelsHidden()
+                        }
+                        .padding(.leading, 18)
+                    }
                 }
             }
             block("Tamaño y aspecto", "Más pequeña para que quepa más, y el aspecto de cristal") {
@@ -189,7 +223,7 @@ struct AppearanceCard: View {
             let per = (items.count + 2) / 3
             VStack(alignment: .leading, spacing: 2) {
                 Text("Apartados del menú lateral").font(.system(size: 13.5, weight: .semibold))
-                Text("Cuáles se ven en la columna de la izquierda (Proyectos, Ajustes y Sistema salen siempre)")
+                Text("Cuáles se ven en la columna de la izquierda (Proyectos, Ajustes y Mantenimiento salen siempre)")
                     .font(.caption).foregroundColor(.secondary)
                 HStack(alignment: .top, spacing: 12) {
                     TileCard(wide: true) { navSwitches(Array(items.prefix(per))) }
@@ -326,10 +360,14 @@ struct Sidebar: View {
                 }
             }
             Spacer()
-            // Abajo del todo, Correo y Terminal: son del programa, no de un proyecto (como en Linux)
+            // Abajo del todo, Registro de tareas, Correo y Terminal: son del programa, no de un proyecto (como en Linux).
+            // Correo, solo con el correo de pruebas encendido: abre su bandeja (su configuración, en Ajustes)
             Divider().padding(.bottom, 4)
+            SideToolRow(text: "Registro de tareas", on: model.tab == "sistema" && model.toolsSection == "tareas",
+                        tip: "Lo que ha hecho y está haciendo cada tarea", action: { model.openTools("tareas") },
+                        icon: AnyView(TintIcon("clock.arrow.circlepath", size: 17)))
             if let m = model.data?.mail, m.on {
-                SideToolRow(text: "Correo", on: false, tip: model.mailTip(m), action: { model.openMail() },
+                SideToolRow(text: "Correo", on: model.tab == "correo", tip: model.mailTip(m), action: { model.openMail() },
                             icon: AnyView(BrandLogo(name: "mailpit", size: 18)), badge: model.mailUnread)
             }
             SideToolRow(text: "Terminal", on: model.termOpen, tip: "Mostrar u ocultar la terminal",
@@ -343,7 +381,7 @@ struct Sidebar: View {
                 .padding(10)
         }
         .padding(.horizontal, 10)
-        .frame(width: 220)
+        .frame(width: 250)
         .background(Color.primary.opacity(0.035))
     }
 
@@ -400,7 +438,7 @@ struct NavRow: View {
         return Button(action: { model.openTab(key) }) {
             HStack(spacing: 10) {
                 let look = model.look
-                if look.marcas && (key == "docker" || key == "node") {
+                if look.marcas && look.logotipos.contains(key) && (key == "docker" || key == "node") {
                     // (su icono, como los demás, y al lado su logotipo de letras en lugar del nombre)
                     navIcon(on, color: look.color)
                     if brandImage(key == "docker" ? "docker-letras" : "node-claro") != nil {
@@ -410,11 +448,7 @@ struct NavRow: View {
                         Text(text).font(.system(size: 13, weight: on ? .semibold : .regular))
                     }
                 } else {
-                    if look.marcas && look.color && key == "versiones" {
-                        BrandImage(key: "php", height: 19)
-                    } else {
-                        navIcon(on, color: look.color)
-                    }
+                    navIcon(on, color: look.color)
                     Text(text).font(.system(size: 13, weight: on ? .semibold : .regular))
                 }
                 Spacer(minLength: 0)

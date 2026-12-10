@@ -56,8 +56,10 @@ struct ContentView: View {
         case "node": NodeView()
         case "nginx": NginxView()
         case "dominios": HostsView()
-        // (Ajustes y Sistema comparten la página de Configuración: cada una, con sus apartados)
+        // (Ajustes y Mantenimiento comparten la página de Configuración: cada una, con sus apartados)
         case "ajustes", "sistema": ToolsView()
+        // (la bandeja del correo: la abre el botón Correo del menú lateral; su configuración, en Ajustes)
+        case "correo": MailPage()
         default: ProjectsView()
         }
     }

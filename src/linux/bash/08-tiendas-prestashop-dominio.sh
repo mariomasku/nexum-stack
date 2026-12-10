@@ -4,8 +4,8 @@
 # PrestaShop redirige siempre al dominio guardado en su base (tabla shop_url), asi que no se puede
 # ver por web.local. Se monta como en el manual de XAMPP del equipo: un vhost por dominio (http y
 # https) con DocumentRoot en la carpeta del proyecto, un certificado autofirmado en /opt/config/ssl
-# (junto al de web.local) y el dominio falseado en /etc/hosts (127.0.0.1). Al cargar otro proyecto,
-# el dominio deja de estar falseado y vuelve a llevar a la web real. Hasta la 1.39 iban en
+# (junto al de web.local) y el dominio falseado en /etc/hosts (127.0.0.1), a mano en la pestaña Hosts:
+# al cargar la tienda o cualquier proyecto, ningun dominio queda falseado (llevan a la web real). Hasta la 1.39 iban en
 # /etc/ssl/certs, donde el sistema los toma como certificados de confianza (los pasa
 # arreglar-certificados). (LVM_SSL_CERTS/LVM_SSL_KEYS solo para pruebas)
 SSL_CERTS_DIR=${LVM_SSL_CERTS:-$(dirname "$VHOSTS_FILE")/ssl}

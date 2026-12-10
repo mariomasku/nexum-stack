@@ -598,13 +598,16 @@ class AppBasesDatos:
             GLib.timeout_add(120, lambda: smooth_scroll(getattr(self, "proj_scroll", self.page_projects)) and False)
 
             def got(_rc, out):
-                # Tienda PrestaShop: su dominio queda falseado (se ve en la pestaña Hosts)
-                fake = [f[1] for f in parse_lines(out)
-                        if f[0] == "F" and len(f) >= 9 and f[3] == folder and f[4] == "1"]
+                # Con dominio propio (tienda PrestaShop, proyecto de la pestaña Hosts): se carga sin
+                # falsear, y se dice dónde se falsea
+                own = [f for f in parse_lines(out) if f[0] == "F" and len(f) >= 9 and f[3] == folder]
+                fake = [f[1] for f in own if f[4] == "1"]
+                plain = [f[1] for f in own if f[4] != "1"]
                 self.on_hosts_data(_rc, out)
                 self.toast("Proyecto cargado: %s → %s (PHP %s)%s"
                            % (link, folder, inst["php"],
-                              "  ·  %s falseado (pestaña Hosts)" % fake[0] if fake else ""))
+                              "  ·  %s falseado (pestaña Hosts)" % fake[0] if fake else
+                              "  ·  %s sin falsear: se falsea en la pestaña Hosts" % plain[0] if plain else ""))
                 return False
             run_quick(["gui-hosts"], got)
         self.run_task("Cargando el proyecto %s" % folder, ["cargar-proyecto", folder, target, db],

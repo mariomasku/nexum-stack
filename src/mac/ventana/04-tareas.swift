@@ -820,9 +820,11 @@ final class TaskRunner: ObservableObject, Identifiable {
             if let pr = p { failedPart = pr.cur }
         }
         if let pr = p { showResults(pr, ok) }
+        // (la que se cierra sola, fuera antes de lo que venga después, como en Linux: si lo siguiente abre otra
+        // ventana, como la de la dirección y la contraseña de un túnel, no se queda debajo de esta)
+        if ok && autoClose { model?.task = nil }
         onDone?(ok, self, p)
         if ok && autoClose {
-            model?.task = nil
             model?.toast(doneText)
         } else if model?.taskHidden == true {
             // (en segundo plano: vuelve para enseñar cómo ha ido; si ha fallado, con su registro)

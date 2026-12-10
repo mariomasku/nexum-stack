@@ -89,6 +89,36 @@ extension AppModel {
         if hosts == nil || rows != hosts! { hosts = rows }
         let fix = parseLines(out).filter { $0[0] == "L" && $0.count >= 3 }.map { [$0[1], $0[2]] }
         if fix != hostsLinkFix { hostsLinkFix = fix }
+        fakedUpdate()
+    }
+
+    /// Los dominios de verdad falseados (sin los .local, que no tienen web real) al icono de la barra de menús
+    /// y, los que se acaban de falsear (aquí o en la terminal), en un aviso del sistema
+    func fakedUpdate() {
+        guard let rows = hosts else { return }
+        let names = Array(Set(rows.filter { $0.fake && !$0.name.lowercased().hasSuffix(".local") }.map { $0.name })).sorted()
+        if let old = fakedKnown, old == names { return }
+        let new = names.filter { !(fakedKnown ?? []).contains($0) }
+        fakedKnown = names
+        TrayIcon.shared.refresh()
+        guard !new.isEmpty else { return }
+        // (con osascript: no hace falta pedir permiso para avisar. Los textos van como argumentos, no dentro
+        // del programa de AppleScript. Si no sale, lo siguen diciendo el icono y la barra de abajo)
+        let list = new.joined(separator: ", ")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+                       "-e", "end run", "\(list): ahora es tu copia local",
+                       "Mientras esté falseado, en este Mac \(list) no es la web real, sino la copia de Nexum. Se deja de falsear en Dominios y hosts."]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        try? p.run()
+    }
+
+    /// extension-chrome: la deja en ~/nexum-extension-chrome, abre chrome://extensions y dice cómo cargarla
+    func chromeExtension() {
+        runTask("Extensión de Chrome para las copias locales", ["extension-chrome"], doneText: "Lista: cárgala en Chrome como dice arriba")
     }
 
     /// web.local a 127.0.0.1 en /etc/hosts (aviso de la pestaña Hosts)
@@ -137,32 +167,6 @@ extension AppModel {
                 + "4. Recarga la pestaña del proyecto con Cmd+Mayús+R.\n\n"
                 + "Chrome no deja que otro programa abra esa página ni pulse sus botones. En Firefox: "
                 + "about:networking#dns y «Clear DNS Cache».")
-    }
-
-    /// El fichero de hosts, solo para verlo (para cambiarlo: Editar, en Configuración), con los dominios
-    /// que se pueden falsear delante: un dominio con vhost no sale en él hasta falsearlo
-    func viewHostsFile() {
-        let d = data ?? AppData()
-        guard let raw = FileManager.default.contents(atPath: d.hosts) else {
-            message("No se ha podido leer \(d.hosts)", "", error: true)
-            return
-        }
-        let list = hosts ?? []
-        let states = list.map { h -> String in
-            h.name.lowercased().hasSuffix(".local") ? (h.fake ? "encendido" : "apagado") : (h.fake ? "falseado" : "sin falsear")
-        }
-        let stateW = states.map { $0.count }.max() ?? 0
-        let nameW = list.map { $0.name.count }.max() ?? 0
-        var head = ["# DOMINIOS QUE SE PUEDEN FALSEAR (tienen vhost en \(d.vhosts))"]
-        for (h, state) in zip(list, states) {
-            let st = state.padding(toLength: stateW, withPad: " ", startingAt: 0)
-            let nm = h.name.padding(toLength: nameW, withPad: " ", startingAt: 0)
-            head.append("#   \(st)  \(nm)  ->  \(h.folder.isEmpty ? "sin carpeta" : h.folder)")
-        }
-        if list.isEmpty { head.append("#   (ninguno)") }
-        head += ["#", "# CONTENIDO DE \(d.hosts)", ""]
-        showLongText(d.hosts, head.joined(separator: "\n") + "\n" + String(decoding: raw, as: UTF8.self),
-                     subtitle: "Dominios que se pueden falsear y contenido del fichero (solo lectura)")
     }
 
     /// Carpeta del proyecto nuevo: si trae su configuración, se propone su base de datos

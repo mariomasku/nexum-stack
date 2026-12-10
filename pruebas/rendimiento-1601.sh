@@ -121,7 +121,7 @@ check "remove_blocker: las versiones que usan las BBDD, leidas una vez" \
 check "gui-bandeja: en el despacho, y da la misma linea A que gui-datos (gui_active_line)" \
     'grep -q "^    gui-bandeja) gui_tray ;;$" "$SRC" && awk "/^function gui_tray\\(\\)/,/^}/" "$SRC" | grep -q "^    gui_active_line$" && awk "/^function gui_data\\(\\)/,/^}/" "$SRC" | grep -q "^    gui_active_line$"'
 out=$(LVM_PRUEBA=1 bash "$SRC" --simular gui-bandeja 2> /dev/null)
-check "gui-bandeja: una sola linea A|activa|en marcha|sin registrar|x86_64|acceso" '[[ "$out" =~ ^A\|[^|]*\|[01]\|[01]\|[01]\|[01]$ ]]'
+check "gui-bandeja: la linea A|activa|en marcha|sin registrar|x86_64|acceso y, detras, solo los dominios (gui-hosts, 1.66.1)" '[[ "$(head -1 <<< "$out")" =~ ^A\|[^|]*\|[01]\|[01]\|[01]\|[01]$ ]] && ! tail -n +2 <<< "$out" | grep -qv "^[FL]|" && awk "/^function gui_tray\\(\\)/,/^}/" "$SRC" | grep -q "^    gui_hosts$"'
 check "ventana: escondida, cada minuto gui-bandeja y no gui-datos; gui-datos entero solo si ha cambiado" \
     'grep -A1 "if self.tray_ticks == 0:" "$SRC" | grep -q "run_quick(\[\"gui-bandeja\"\], self.on_tray_data)" && grep -A14 "def on_tray_data(self, rc, out):" "$SRC" | grep -q "run_quick(\[\"gui-datos\"\], self.on_data)"'
 

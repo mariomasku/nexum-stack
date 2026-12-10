@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexum Dev Stack: copia local</title>
+<style>
+  body { margin: 0; width: 300px; font: 13px/1.45 system-ui, sans-serif; color: #1f2328; background: #fff; }
+  main { padding: 14px 16px; }
+  h1 { margin: 0 0 8px; font-size: 14px; }
+  #estado { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: #f1f3f4; }
+  #estado.local { background: #fce8e6; color: #a50e0e; font-weight: 600; }
+  label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  input { margin: 2px 0 0; accent-color: #d93025; }
+  small { display: block; margin-top: 10px; color: #5f6368; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nexum Dev Stack: copia local</h1>
+  <p id="estado">Esta pestaña no es una copia local.</p>
+  <label><input type="checkbox" id="aviso"> <span>Mostrar en la página el marco rojo y «COPIA LOCAL»</span></label>
+  <small>El aviso del icono («LOC» en rojo) sale siempre en una copia local: una web de verdad que se está viendo
+    desde este equipo, con su dominio falseado.</small>
+</main>
+<script src="panel.js"></script>
+</body>
+</html>

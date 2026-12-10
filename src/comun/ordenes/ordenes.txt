@@ -400,6 +400,9 @@ procesos                              mac    no
 hosts-falsear                         ambos  si
     hosts_fake_one "$2" "$3"
 
+extension-chrome                      ambos  no
+    chrome_extension
+
 media-produccion                      ambos  si
     media_proxy "$2" "$3"
 

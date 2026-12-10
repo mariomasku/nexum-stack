@@ -210,8 +210,8 @@
 #
 #   nexum cargar-proyecto <carpeta> [version] [base]
 #       Apunta web.local a htdocs/<carpeta> (y monta antes esa version). Tienda PrestaShop o
-#       proyecto nuevo: crea lo que falte de su vhost y su certificado y falsea su dominio en
-#       /etc/hosts; los demas dominios dejan de estar falseados. Tienda sin base en
+#       proyecto nuevo: crea lo que falte de su vhost y su certificado, sin falsear su dominio
+#       (se falsea en Dominios y hosts); ningun dominio queda falseado. Tienda sin base en
 #       app/config/parameters.php (recien clonada): lo crea con la base (la indicada, la
 #       recordada o ps_<final de la carpeta>); la primera vez vacia su var/cache. Si su
 #       configuracion usa otra base (codigo de produccion volcado encima), vuelve a la de la
@@ -298,6 +298,11 @@
 #       Falsea (127.0.0.1 y ::1) o deja de falsear el dominio de un vhost. Un .local se mantiene
 #       siempre en /etc/hosts salvo que se apague aqui (no): se recuerda en
 #       ~/.nexum/locales-apagados y con si se vuelve a mantener
+#
+#   nexum extension-chrome
+#       Deja en ~/nexum-extension-chrome la extension de Chrome que avisa, en la propia pagina,
+#       de que una web es tu copia local (su dominio falseado): se carga una vez en
+#       chrome://extensions (Modo de desarrollador, Cargar descomprimida). Otra vez, la pone al dia
 #
 #   nexum media-produccion <dominio .local> <dominio de produccion>|quitar
 #       Lo que falte en local de wp-content/uploads o img (no van en git) se pide a la web de
@@ -2420,7 +2425,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.66.0"
+APP_VERSION="1.67.4"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -3525,7 +3530,9 @@ def active(path):
     # Las lineas, solo por \n (como las lee el sistema: un \r suelto no corta la linea)
     for line in open(path, encoding="utf-8", errors="replace", newline="\n"):
         f = line.split("#", 1)[0].split()
-        if len(f) >= 2:
+        # (una que empieza por ; es una comentada con ; que hosts-falsear usa si el fichero ya lo
+        # hace: para el sistema no es ninguna direccion, y no lleva a ningun sitio)
+        if len(f) >= 2 and not f[0].startswith(";"):
             out.add((f[0], tuple(f[1:])))
     return out
 old = active(sys.argv[1])
@@ -7339,7 +7346,8 @@ function load_project_steps() {
 # ver por web.local. Se monta como en el manual de XAMPP del equipo: un vhost por dominio (http y
 # https) con DocumentRoot en la carpeta del proyecto, un certificado autofirmado (en el Mac, en
 # XAMPP-compartido/ssl, junto al de web.local) y el dominio falseado en /etc/hosts (127.0.0.1 y ::1).
-# Al cargar otro proyecto, el dominio deja de estar falseado y vuelve a llevar a la web real.
+# Se falsea a mano en Dominios y hosts: al cargar la tienda o cualquier proyecto, ningun dominio queda
+# falseado (llevan a la web real).
 # (LVM_SSL_CERTS/LVM_SSL_KEYS solo para pruebas)
 SSL_CERTS_DIR=${LVM_SSL_CERTS:-$COMMON/ssl}
 SSL_KEYS_DIR=${LVM_SSL_KEYS:-$COMMON/ssl}
@@ -8415,6 +8423,327 @@ function hosts_fake_one() {
     else
         echo "$domain ya no esta falseado: lleva a la web real"
     fi
+}
+
+# La extension de Chrome que avisa de las copias locales (extension-chrome): sus ficheros, de src/comun/extension-chrome
+CHROME_EXT_MANIFEST=$(cat <<'JSEOF'
+{
+  "manifest_version": 3,
+  "name": "Nexum Dev Stack: copia local",
+  "version": "1.1.0",
+  "description": "Avisa cuando una web de verdad se está viendo desde este equipo (su dominio, falseado en /etc/hosts): es tu copia local, no la web real.",
+  "permissions": ["webRequest", "storage"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {"service_worker": "fondo.js"},
+  "content_scripts": [{"matches": ["http://*/*", "https://*/*"], "js": ["aviso.js"], "run_at": "document_start"}],
+  "action": {"default_title": "Nexum Dev Stack: esta pestaña no es una copia local", "default_popup": "panel.html"}
+}
+JSEOF
+)
+CHROME_EXT_BACKGROUND=$(cat <<'JSEOF'
+// Nexum Dev Stack: copia local. Una web de verdad (ni .local, ni .test, ni localhost) cuya página se ha
+// traído de este mismo equipo (127.x o ::1) tiene su dominio falseado en /etc/hosts: es la copia local de
+// Nexum, no la web real. Se mira en cada página que se abre, con la dirección a la que se ha conectado el
+// navegador: no se pregunta nada a Nexum ni se lee ningún fichero. No se cambia nada de lo que manda la web.
+
+const NOT_REAL = /(^|\.)(local|test|localhost)$/;
+
+function realDomain(host) {
+  // (un nombre con punto, que no es una dirección IP ni uno de los de este equipo)
+  return host.includes(".") && !NOT_REAL.test(host) && !/^[0-9.]+$/.test(host) && !host.includes(":");
+}
+
+function loopback(ip) {
+  ip = (ip || "").toLowerCase().replace(/^\[|\]$/g, "");
+  return ip.startsWith("127.") || ip === "::1" || ip.startsWith("::ffff:127.");
+}
+
+// Pestaña -> dominio falseado que se ve en ella ("" si ninguno), y dominio -> falseado la última vez que se vio
+// (para una página que sale de la caché del navegador, sin dirección). En la sesión del navegador: el
+// proceso de fondo de una extensión se para y vuelve a arrancar solo
+const tabs = {};
+const hosts = {};
+const ready = chrome.storage.session.get(null).then(s => {
+  Object.assign(tabs, s.tabs || {});
+  Object.assign(hosts, s.hosts || {});
+});
+
+function save() {
+  chrome.storage.session.set({tabs, hosts}).catch(() => {});
+}
+
+function show(tabId, host) {
+  const p = [
+    chrome.action.setBadgeText({tabId, text: host ? "LOC" : ""}),
+    chrome.action.setBadgeBackgroundColor({tabId, color: "#d93025"}),
+    chrome.action.setTitle({tabId, title: host ? "COPIA LOCAL: " + host + " se está viendo desde este equipo (dominio falseado). No es la web real."
+                                               : "Nexum Dev Stack: esta pestaña no es una copia local"}),
+  ];
+  // (la pestaña puede haberse cerrado entretanto)
+  Promise.all(p).catch(() => {});
+}
+
+chrome.webRequest.onResponseStarted.addListener(d => {
+  if (d.tabId < 0) return;
+  let host;
+  try {
+    host = new URL(d.url).hostname.toLowerCase();
+  } catch (e) {
+    return;
+  }
+  ready.then(() => {
+    let fake;
+    if (d.ip) {
+      fake = realDomain(host) && loopback(d.ip);
+      hosts[host] = fake;
+    } else {
+      fake = hosts[host] === true;
+    }
+    tabs[d.tabId] = fake ? host : "";
+    save();
+    show(d.tabId, tabs[d.tabId]);
+  });
+}, {urls: ["http://*/*", "https://*/*"], types: ["main_frame"]});
+
+// La página (aviso.js) pregunta al empezar a cargarse: si es una copia local, su dominio. Y entonces vuelve a
+// poner el aviso del icono (Chrome lo quita de la pestaña al cambiar de página)
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  // (el panel del icono: si la pestaña de delante es una copia local)
+  if (msg && msg.nexum === "pestaña" && !sender.tab && Number.isInteger(msg.tabId)) {
+    ready.then(() => reply({host: tabs[msg.tabId] || ""}));
+    return true;
+  }
+  if (!msg || msg.nexum !== "estado" || !sender.tab || sender.frameId !== 0) return false;
+  ready.then(() => {
+    const host = tabs[sender.tab.id] || "";
+    show(sender.tab.id, host);
+    reply({host});
+  });
+  return true;
+});
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  ready.then(() => {
+    delete tabs[tabId];
+    save();
+  });
+});
+JSEOF
+)
+CHROME_EXT_PAGE=$(cat <<'JSEOF'
+// Nexum Dev Stack: copia local. Si esta página es la copia local de una web de verdad (lo sabe fondo.js), un
+// marco rojo alrededor y la etiqueta «COPIA LOCAL», a la derecha: en la barra de administración de WordPress
+// o en la cabecera del back office de PrestaShop, justo antes del nombre del usuario; en el editor de Elementor,
+// abajo a la derecha (arriba están sus barras); en lo demás, arriba a la derecha. Se apaga y se enciende desde
+// el icono de la extensión (el aviso del icono, «LOC», sale siempre). Va encima de todo y los clics lo
+// atraviesan (no tapa ningún botón). Fuera de la página: en su propio elemento, con sus estilos cerrados (ni
+// los de la web lo cambian ni los suyos cambian la web), y con estilos puestos desde aquí, no con una hoja (lo
+// que una web prohíbe con su Content-Security-Policy no le afecta). No cambia nada de la web.
+(() => {
+  if (window.top !== window) return;
+
+  // Lo que está a la derecha de la barra de arriba y no hay que tapar (el nombre del usuario y lo que lleva al
+  // lado): la etiqueta va a la izquierda del primero que se vea
+  const ANCHORS = [
+    // WordPress: la parte derecha de su barra (la búsqueda y «Hola, …»)
+    "#wp-admin-bar-top-secondary",
+    // PrestaShop 1.7, 8 y 9: depuración, mantenimiento, «Ver mi tienda», notificaciones y el empleado
+    "#header-debug-mode-container", "#header-maintenance-mode-container", "#header-shop-list-container",
+    "#header-notifications-container", "#header-employee-container", ".employee-dropdown",
+    // PrestaShop 1.6: la tienda y el empleado
+    "#header_shop", "#header_employee_box", "#employee_infos",
+  ];
+  const MARGIN = 10;
+
+  const set = (el, css) => {
+    for (const [k, v] of Object.entries(css)) el.style.setProperty(k, v, "important");
+  };
+  let box = null, tag = null, timer = 0;
+
+  function anchor() {
+    // (de los que se ven arriba, en la mitad derecha, el de más a la izquierda)
+    let best = null;
+    for (const s of ANCHORS) {
+      const el = document.querySelector(s);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.top < 80 && r.bottom > 0 && r.left > innerWidth / 2 && (!best || r.left < best.left)) {
+        best = r;
+      }
+    }
+    return best;
+  }
+
+  function place() {
+    if (!tag) return;
+    const h = tag.offsetHeight || 20;
+    const r = anchor();
+    const pos = {top: "auto", bottom: "auto", left: "auto", right: "auto"};
+    if (r) {
+      pos.right = Math.max(MARGIN, innerWidth - r.left + MARGIN) + "px";
+      pos.top = Math.max(0, r.top + (r.height - h) / 2) + "px";
+    } else if (document.body && document.body.classList.contains("elementor-editor-active")) {
+      pos.right = MARGIN + "px";
+      pos.bottom = MARGIN + "px";
+    } else {
+      pos.right = MARGIN + "px";
+      pos.top = "6px";
+    }
+    set(tag, pos);
+  }
+
+  function draw() {
+    if (box) return;
+    box = document.createElement("nexum-copia-local");
+    set(box, {all: "initial", position: "fixed", inset: "0", "pointer-events": "none", "z-index": "2147483647",
+              display: "block", margin: "0", padding: "0"});
+    const root = box.attachShadow({mode: "closed"});
+    const frame = document.createElement("div");
+    set(frame, {position: "absolute", inset: "0", border: "3px solid #d93025", "box-sizing": "border-box",
+                "pointer-events": "none"});
+    tag = document.createElement("div");
+    set(tag, {position: "absolute", background: "#d93025", color: "#fff", font: "700 11px/1.7 system-ui, sans-serif",
+              padding: "0 9px", "border-radius": "10px", "white-space": "nowrap", "pointer-events": "none",
+              "letter-spacing": "0.04em", "box-shadow": "0 1px 3px rgba(0, 0, 0, .3)"});
+    tag.textContent = "COPIA LOCAL";
+    root.append(frame, tag);
+    const put = () => {
+      if (box && !box.isConnected && document.documentElement) document.documentElement.appendChild(box);
+      place();
+    };
+    put();
+    // (la barra de la web puede llegar después o moverse; y si la web rehace la página entera y lo quita, vuelve)
+    timer = setInterval(put, 1000);
+    addEventListener("resize", place);
+  }
+
+  function clear() {
+    if (!box) return;
+    clearInterval(timer);
+    removeEventListener("resize", place);
+    box.remove();
+    box = tag = null;
+  }
+
+  try {
+    chrome.runtime.sendMessage({nexum: "estado"}, r => {
+      if (chrome.runtime.lastError || !r || !r.host || r.host !== location.hostname.toLowerCase()) return;
+      // (encendido salvo que se haya apagado desde el icono; al cambiarlo, al momento)
+      chrome.storage.local.get({aviso: true}, s => {
+        if (!chrome.runtime.lastError && s.aviso) draw();
+      });
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes.aviso) changes.aviso.newValue ? draw() : clear();
+      });
+    });
+  } catch (e) {
+    // (la extensión se ha recargado o quitado: esta página ya no puede hablar con ella)
+  }
+})();
+JSEOF
+)
+CHROME_EXT_PANEL=$(cat <<'JSEOF'
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexum Dev Stack: copia local</title>
+<style>
+  body { margin: 0; width: 300px; font: 13px/1.45 system-ui, sans-serif; color: #1f2328; background: #fff; }
+  main { padding: 14px 16px; }
+  h1 { margin: 0 0 8px; font-size: 14px; }
+  #estado { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: #f1f3f4; }
+  #estado.local { background: #fce8e6; color: #a50e0e; font-weight: 600; }
+  label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  input { margin: 2px 0 0; accent-color: #d93025; }
+  small { display: block; margin-top: 10px; color: #5f6368; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nexum Dev Stack: copia local</h1>
+  <p id="estado">Esta pestaña no es una copia local.</p>
+  <label><input type="checkbox" id="aviso"> <span>Mostrar en la página el marco rojo y «COPIA LOCAL»</span></label>
+  <small>El aviso del icono («LOC» en rojo) sale siempre en una copia local: una web de verdad que se está viendo
+    desde este equipo, con su dominio falseado.</small>
+</main>
+<script src="panel.js"></script>
+</body>
+</html>
+JSEOF
+)
+CHROME_EXT_PANEL_JS=$(cat <<'JSEOF'
+// Nexum Dev Stack: copia local. El panel del icono: si la pestaña de delante es una copia local y el interruptor
+// del aviso en la página (marco rojo y «COPIA LOCAL»), que se guarda y vale para todas las pestañas al momento.
+const box = document.getElementById("aviso");
+chrome.storage.local.get({aviso: true}, s => {
+  box.checked = !!s.aviso;
+});
+box.addEventListener("change", () => {
+  chrome.storage.local.set({aviso: box.checked});
+});
+chrome.tabs.query({active: true, currentWindow: true}, tabs => {
+  if (!tabs || !tabs.length) return;
+  chrome.runtime.sendMessage({nexum: "pestaña", tabId: tabs[0].id}, r => {
+    if (chrome.runtime.lastError || !r || !r.host) return;
+    const p = document.getElementById("estado");
+    p.textContent = "Esta pestaña es tu copia local de " + r.host + ": no es la web real.";
+    p.className = "local";
+  });
+});
+JSEOF
+)
+# extension-chrome: la extension de Chrome que avisa, en la propia pagina, de que una web de verdad es tu
+# copia local (su dominio falseado en /etc/hosts): un marco rojo con «COPIA LOCAL» y su icono en
+# rojo. Lo sabe por la direccion a la que se conecta Chrome (este equipo), sin preguntar nada a Nexum ni
+# cambiar nada de la web. Sus ficheros (CHROME_EXT_MANIFEST, CHROME_EXT_BACKGROUND, CHROME_EXT_PAGE y los del panel, de
+# src/comun/extension-chrome) se dejan en CHROME_EXT_DIR y se carga una vez en Chrome: chrome://extensions,
+# «Modo de desarrollador», «Cargar descomprimida». Chrome la lee de esa carpeta: volver a ejecutar esto la
+# pone al dia (y luego, en chrome://extensions, su boton de recargar). El marco y la etiqueta de la pagina se
+# apagan y se encienden desde el panel de su icono (CHROME_EXT_PANEL y CHROME_EXT_PANEL_JS)
+CHROME_EXT_DIR="$HOME/nexum-extension-chrome"
+function chrome_extension() {
+    local dir=$CHROME_EXT_DIR f b
+    if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; }; then
+        echo "$dir no es una carpeta (o es un enlace): no se escribe nada en ella."
+
+        return 1
+    fi
+    if [ "$DRY" -eq 1 ]; then
+        echo "  [simulacion] la extension de Chrome en $dir (manifest.json, fondo.js, aviso.js, panel.html y panel.js)"
+    else
+        mkdir -p -m 755 "$dir" || return 1
+        # (sin seguir enlaces: lo que haya con esos nombres se quita y se escribe de nuevo)
+        for f in manifest.json fondo.js aviso.js panel.html panel.js; do
+            rm -f "${dir:?}/$f" || return 1
+        done
+        { printf '%s\n' "$CHROME_EXT_MANIFEST" > "$dir/manifest.json" && printf '%s\n' "$CHROME_EXT_BACKGROUND" > "$dir/fondo.js" \
+            && printf '%s\n' "$CHROME_EXT_PAGE" > "$dir/aviso.js" && printf '%s\n' "$CHROME_EXT_PANEL" > "$dir/panel.html" \
+            && printf '%s\n' "$CHROME_EXT_PANEL_JS" > "$dir/panel.js"; } || return 1
+    fi
+    echo "Extension de Chrome lista en $dir"
+    echo "Para ponerla (una sola vez en cada Chrome):"
+    echo "  1. Abre chrome://extensions"
+    echo "  2. Enciende «Modo de desarrollador» (arriba a la derecha)"
+    echo "  3. Pulsa «Cargar descomprimida» y elige la carpeta $dir"
+    echo "Si ya la tenias, pulsa su boton de recargar (la flecha en circulo) en chrome://extensions."
+    echo "Desde entonces, una web de verdad que se vea desde este equipo (su dominio falseado) sale con un marco"
+    echo "rojo y «COPIA LOCAL», y el icono de la extension en rojo («LOC»). El marco y la etiqueta se apagan desde"
+    echo "su icono (pulsandolo); «LOC» sale siempre. No borres la carpeta: Chrome la lee de ahi."
+    [ "$DRY" -eq 1 ] && return 0
+    # (chrome://extensions, en el Chrome que haya; si no se abre, se abre a mano)
+    if [ "$(uname -s)" == Darwin ]; then
+        [ -d "/Applications/Google Chrome.app" ] && open -a "Google Chrome" "chrome://extensions" > /dev/null 2>&1
+    else
+        for b in google-chrome google-chrome-stable chromium chromium-browser; do
+            if command -v "$b" > /dev/null; then
+                setsid "$b" "chrome://extensions" < /dev/null > /dev/null 2>&1 &
+                break
+            fi
+        done
+    fi
+
+    return 0
 }
 
 # media-produccion <dominio .local> <dominio de produccion>|quitar: lo que falte en local de
@@ -13018,7 +13347,14 @@ function load_project_domain() {
             ps_vhost "$folder" "$domain" || return 1
         fi
     fi
-    hosts_fake cargar $domain || return 1
+    # Su dominio se carga sin falsear, y los demas vuelven a la web real: se falsea a mano (pestaña
+    # Hosts) si se quiere ver con el, para no estar nunca en la copia creyendo estar en la web real
+    hosts_fake cargar || return 1
+    if [ -n "$domain" ]; then
+        echo "$domain no se falsea al cargar: sigue llevando a la web real. Para verlo en este equipo"
+        echo "con su dominio, falsealo en Dominios y hosts (o: nexum hosts-falsear $domain si)."
+        is_prestashop "$folder" && echo "Una tienda PrestaShop solo se ve con su dominio: hasta falsearlo, abrirla lleva a la tienda real."
+    fi
     if [ "$PS_RELOAD" -eq 1 ] && [ -f "$LINK/xamppfiles/logs/httpd.pid" ]; then
         echo "Recargando Apache para aplicar el vhost y el certificado..."
         run xampp_ctl reloadapache > /dev/null || { echo "No se ha podido recargar Apache. Reinicia la version activa."; return 1; }
@@ -25583,9 +25919,11 @@ final class TaskRunner: ObservableObject, Identifiable {
             if let pr = p { failedPart = pr.cur }
         }
         if let pr = p { showResults(pr, ok) }
+        // (la que se cierra sola, fuera antes de lo que venga después, como en Linux: si lo siguiente abre otra
+        // ventana, como la de la dirección y la contraseña de un túnel, no se queda debajo de esta)
+        if ok && autoClose { model?.task = nil }
         onDone?(ok, self, p)
         if ok && autoClose {
-            model?.task = nil
             model?.toast(doneText)
         } else if model?.taskHidden == true {
             // (en segundo plano: vuelve para enseñar cómo ha ido; si ha fallado, con su registro)
@@ -26044,6 +26382,8 @@ final class AppModel: ObservableObject {
     /// Icono en la barra de menús (Configuración, Programa): con él, cerrar la ventana no cierra la aplicación
     @Published var trayOn = trayWanted()
     private var trayTicks = 0
+    /// Los dominios de verdad falseados que se conocen (nil hasta la primera lectura de los hosts)
+    var fakedKnown: [String]?
 
     func setTray(_ on: Bool) {
         try? FileManager.default.createDirectory(atPath: LOG_DIR, withIntermediateDirectories: true)
@@ -26218,7 +26558,11 @@ final class AppModel: ObservableObject {
             if let self = self, !self.busy, TrayIcon.shared.on,
                !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
                 self.trayTicks = (self.trayTicks + 1) % 3
-                if self.trayTicks == 0 { runQuick(["gui-datos"]) { rc, out in self.onData(rc, out) } }
+                if self.trayTicks == 0 {
+                    runQuick(["gui-datos"]) { rc, out in self.onData(rc, out) }
+                    // (y los dominios, por si se ha falseado alguno en la terminal: el icono lo dice)
+                    runQuick(["gui-hosts"]) { rc, out in self.onHosts(rc, out) }
+                }
                 return
             }
             // (con la ventana cerrada, la aplicacion sigue abierta: sin ventana no hace falta leer nada)
@@ -27059,6 +27403,36 @@ extension AppModel {
         if hosts == nil || rows != hosts! { hosts = rows }
         let fix = parseLines(out).filter { $0[0] == "L" && $0.count >= 3 }.map { [$0[1], $0[2]] }
         if fix != hostsLinkFix { hostsLinkFix = fix }
+        fakedUpdate()
+    }
+
+    /// Los dominios de verdad falseados (sin los .local, que no tienen web real) al icono de la barra de menús
+    /// y, los que se acaban de falsear (aquí o en la terminal), en un aviso del sistema
+    func fakedUpdate() {
+        guard let rows = hosts else { return }
+        let names = Array(Set(rows.filter { $0.fake && !$0.name.lowercased().hasSuffix(".local") }.map { $0.name })).sorted()
+        if let old = fakedKnown, old == names { return }
+        let new = names.filter { !(fakedKnown ?? []).contains($0) }
+        fakedKnown = names
+        TrayIcon.shared.refresh()
+        guard !new.isEmpty else { return }
+        // (con osascript: no hace falta pedir permiso para avisar. Los textos van como argumentos, no dentro
+        // del programa de AppleScript. Si no sale, lo siguen diciendo el icono y la barra de abajo)
+        let list = new.joined(separator: ", ")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+                       "-e", "end run", "\(list): ahora es tu copia local",
+                       "Mientras esté falseado, en este Mac \(list) no es la web real, sino la copia de Nexum. Se deja de falsear en Dominios y hosts."]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        try? p.run()
+    }
+
+    /// extension-chrome: la deja en ~/nexum-extension-chrome, abre chrome://extensions y dice cómo cargarla
+    func chromeExtension() {
+        runTask("Extensión de Chrome para las copias locales", ["extension-chrome"], doneText: "Lista: cárgala en Chrome como dice arriba")
     }
 
     /// web.local a 127.0.0.1 en /etc/hosts (aviso de la pestaña Hosts)
@@ -27107,32 +27481,6 @@ extension AppModel {
                 + "4. Recarga la pestaña del proyecto con Cmd+Mayús+R.\n\n"
                 + "Chrome no deja que otro programa abra esa página ni pulse sus botones. En Firefox: "
                 + "about:networking#dns y «Clear DNS Cache».")
-    }
-
-    /// El fichero de hosts, solo para verlo (para cambiarlo: Editar, en Configuración), con los dominios
-    /// que se pueden falsear delante: un dominio con vhost no sale en él hasta falsearlo
-    func viewHostsFile() {
-        let d = data ?? AppData()
-        guard let raw = FileManager.default.contents(atPath: d.hosts) else {
-            message("No se ha podido leer \(d.hosts)", "", error: true)
-            return
-        }
-        let list = hosts ?? []
-        let states = list.map { h -> String in
-            h.name.lowercased().hasSuffix(".local") ? (h.fake ? "encendido" : "apagado") : (h.fake ? "falseado" : "sin falsear")
-        }
-        let stateW = states.map { $0.count }.max() ?? 0
-        let nameW = list.map { $0.name.count }.max() ?? 0
-        var head = ["# DOMINIOS QUE SE PUEDEN FALSEAR (tienen vhost en \(d.vhosts))"]
-        for (h, state) in zip(list, states) {
-            let st = state.padding(toLength: stateW, withPad: " ", startingAt: 0)
-            let nm = h.name.padding(toLength: nameW, withPad: " ", startingAt: 0)
-            head.append("#   \(st)  \(nm)  ->  \(h.folder.isEmpty ? "sin carpeta" : h.folder)")
-        }
-        if list.isEmpty { head.append("#   (ninguno)") }
-        head += ["#", "# CONTENIDO DE \(d.hosts)", ""]
-        showLongText(d.hosts, head.joined(separator: "\n") + "\n" + String(decoding: raw, as: UTF8.self),
-                     subtitle: "Dominios que se pueden falsear y contenido del fichero (solo lectura)")
     }
 
     /// Carpeta del proyecto nuevo: si trae su configuración, se propone su base de datos
@@ -27537,7 +27885,8 @@ extension AppModel {
                 }
             }
         } else {
-            openTools("correo")
+            // (solo la bandeja, en su página: la configuración del correo sigue en Ajustes)
+            tab = "correo"
         }
     }
 
@@ -27629,7 +27978,7 @@ extension AppModel {
 
     func setAside() {
         if !confirm("¿Apartar el XAMPP oficial?",
-                    "/Applications/XAMPP tiene que ser un enlace a la versión activa. Sin borrar nada, se para, se copian sus BBDD (.zip, a ~/nexum-backups), sus proyectos y sus vhosts, y se mueve a /Applications/XAMPP-oficial-<fecha>.\n\nDespués, carga sus BBDD en Sistema, XAMPP oficial (ahí también puedes volver a él). Pide la contraseña de administrador.",
+                    "/Applications/XAMPP tiene que ser un enlace a la versión activa. Sin borrar nada, se para, se copian sus BBDD (.zip, a ~/nexum-backups), sus proyectos y sus vhosts, y se mueve a /Applications/XAMPP-oficial-<fecha>.\n\nDespués, carga sus BBDD en Mantenimiento, XAMPP oficial (ahí también puedes volver a él). Pide la contraseña de administrador.",
                     "Apartar el XAMPP oficial") { return }
         runTask("Apartando el XAMPP oficial", ["apartar"], doneText: "XAMPP oficial apartado. Sus BBDD están copiadas en ~/nexum-backups")
     }
@@ -28242,12 +28591,15 @@ extension AppModel {
                 // (la página sube sola hasta el visor, arriba: sin desplazarla a mano)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.scrollTop += 1 }
                 if let a = self.data?.active, a != version { self.data?.active = version }
-                // Tienda PrestaShop: su dominio queda falseado (se ve en la pestaña Hosts)
+                // Con dominio propio (tienda PrestaShop, proyecto de Dominios y hosts): se carga sin
+                // falsear, y se dice dónde se falsea
                 runQuick(["gui-hosts"]) { rc, out in
                     self.onHosts(rc, out)
-                    let fake = (self.hosts ?? []).first { $0.folder == folder && $0.fake }
+                    let own = (self.hosts ?? []).filter { $0.folder == folder }
+                    let fake = own.first { $0.fake }, plain = own.first { !$0.fake }
                     self.toast("Proyecto cargado: \(req.link) → \(folder) (PHP \(php))"
-                               + (fake.map { "  ·  \($0.name) falseado (Dominios y hosts)" } ?? ""))
+                               + (fake.map { "  ·  \($0.name) falseado (Dominios y hosts)" }
+                                  ?? plain.map { "  ·  \($0.name) sin falsear: se falsea en Dominios y hosts" } ?? ""))
                 }
             }
         }
@@ -29634,8 +29986,8 @@ extension AppModel {
     func showHelp() {
         let tabs = ["proyectos": "proyectos", "repos": "repositorios", "versiones": "versiones", "bbdd": "bbdd",
                     "docker": "docker", "node": "node", "nginx": "nginx", "dominios": "dominios", "ajustes": "configuracion",
-                    "sistema": "configuracion"]
-        let sections = ["general": "general", "mantenimiento": "general", "tareas": "tareas", "hosts": "vhosts", "seguridad": "seguridad-webs", "correo": "correo", "admin": "admin-pruebas-config",
+                    "sistema": "configuracion", "correo": "correo"]
+        let sections = ["general": "general", "mantenimiento": "general", "errores": "general", "tareas": "tareas", "hosts": "vhosts", "seguridad": "seguridad-webs", "correo": "correo", "admin": "admin-pruebas-config",
                         "docker": "docker-config", "tunel": "tunel-config", "apariencia": "apariencia",
                         "github": "github-config", "limpieza": "limpieza", "carpetas": "carpetas",
                         "oficial": "configuracion-xampp-oficial", "info": "informacion"]
@@ -31030,6 +31382,10 @@ let TECH_NAMES: [String: String] = [
 
 /// El icono de un proyecto en las listas: el logotipo de con qué está hecho (con su nombre al pasar el ratón) o, si
 /// no se sabe, el de su tipo o la carpeta
+/// El logotipo de cada tipo de proyecto de Node (el kind de gui-node); los demás, el de Node
+let NODE_KIND_LOGO: [String: String] = ["Astro": "astro", "Next": "nextdotjs", "Nuxt": "nuxtdotjs", "SvelteKit": "svelte",
+                                        "Vite": "vite"]
+
 struct TechIcon: View {
     let project: Project
     var size: CGFloat = 18
@@ -31752,7 +32108,7 @@ extension AppModel {
     }
 
     func openTab(_ key: String) {
-        // (Configuración ya no es una pestaña: la de su apartado, Ajustes o Sistema; y cada una, con el último
+        // (Configuración ya no es una pestaña: la de su apartado, Ajustes o Mantenimiento; y cada una, con el último
         // apartado que se abrió en ella o, la primera vez, con el primero de los suyos)
         let key = key == "config" ? configTabOf(toolsSection) : key
         if CONFIG_TABS.contains(key) && configTabOf(toolsSection) != key {
@@ -33287,16 +33643,17 @@ let NAV: [(String, [(String, String, String)])] = [
                  ("bbdd", "Bases de datos", "logo:bbdd"), ("docker", "Docker", "logo:docker"),
                  ("node", "Node", "logo:node"), ("nginx", "Nginx", "logo:nginx")]),
     ("SISTEMA", [("dominios", "Dominios y hosts", "network"), ("ajustes", "Ajustes", "gearshape"),
-                 ("sistema", "Sistema", "desktopcomputer")]),
+                 ("sistema", "Mantenimiento", "wrench.and.screwdriver")]),
 ]
 
-/// Lo que antes era Configuración, en dos pestañas que comparten página (ToolsView), como en Linux: Ajustes (lo
-/// que hay que configurar para que funcionen otras partes del programa) y Sistema (el resto: registros, aspecto,
-/// limpieza, información). Los apartados de Sistema, por su clave de ToolsView.sections; los demás, de Ajustes
+/// Lo que antes era Configuración, en dos pestañas que comparten página (ToolsView), como en Linux: Ajustes (todo lo
+/// que se configura: el programa, el servidor y los dominios, las pruebas y las cuentas) y Mantenimiento (la clave
+/// sigue siendo «sistema»: lo que solo se mira, se comprueba o se limpia). Los apartados de Mantenimiento, por su
+/// clave de ToolsView.sections; los demás, de Ajustes
 let CONFIG_TABS: Set<String> = ["ajustes", "sistema"]
-let CONFIG_SYSTEM: Set<String> = ["mantenimiento", "tareas", "apariencia", "limpieza", "oficial", "info"]
+let CONFIG_SYSTEM: Set<String> = ["tareas", "errores", "mantenimiento", "limpieza", "oficial", "info"]
 
-/// La pestaña (ajustes o sistema) de un apartado de Configuración (su clave de ToolsView.sections)
+/// La pestaña (ajustes o sistema, la de Mantenimiento) de un apartado de Configuración (su clave de ToolsView.sections)
 func configTabOf(_ section: String) -> String {
     return CONFIG_SYSTEM.contains(section) ? "sistema" : "ajustes"
 }
@@ -33313,6 +33670,8 @@ let NAV_TINTS: [String: Color] = ["proyectos": hexColor(0xE8A23A), "dominios": h
 struct LookConf: Equatable {
     var color = false
     var marcas = false
+    /// De cuáles (LOOK_LOGOS) van los logotipos, si están encendidos; sin elegir, todos
+    var logotipos: Set<String> = Set(LOOK_LOGOS.map { $0.0 })
     var ocultos: Set<String> = []
     /// Tamaño de la ventana, en tanto por ciento (LOOK_ZOOMS), y el cristal (translúcida, con el escritorio
     /// desenfocado detrás: lo hace macOS)
@@ -33329,6 +33688,8 @@ struct LookConf: Equatable {
 }
 
 let LOOK_ZOOMS = [80, 90, 100, 110]
+/// Los apartados del menú lateral que pueden ir con su logotipo y su tipografía en lugar del nombre (Apariencia)
+let LOOK_LOGOS: [(String, String)] = [("docker", "Docker"), ("node", "Node")]
 
 /// Contraseña de administrador (Ajustes → General): cuánto la recuerda el programa sin usarla, en minutos
 /// (-1: mientras esté abierta; 0: no se recuerda, se pide en cada tarea), como en Linux
@@ -33343,6 +33704,9 @@ func loadLook() -> LookConf {
     let keys = Set(NAV.flatMap { $0.1.map { $0.0 } }).subtracting(NAV_FIXED)
     c.color = o["color"] as? Bool ?? false
     c.marcas = o["marcas"] as? Bool ?? false
+    if let l = o["logotipos"] as? [String] {
+        c.logotipos = Set(l.filter { k in LOOK_LOGOS.contains(where: { $0.0 == k }) })
+    }
     c.ocultos = Set((o["ocultos"] as? [String] ?? []).filter { keys.contains($0) })
     if let z = o["zoom"] as? Int, LOOK_ZOOMS.contains(z) { c.zoom = z }
     c.cristal = o["cristal"] as? Bool ?? false
@@ -33363,7 +33727,8 @@ func saveLook(_ c: LookConf) {
     let visor: String = c.visor == "clasico" ? "clasico" : "arriba"
     let iconos: [String: Int] = c.iconos.filter { VISOR_ICON_CHOICES[$0.key] != nil && ($0.value == 1 || $0.value == 2) }
     let clave: Int = SUDO_KEEP.contains(where: { (m: (Int, String)) -> Bool in m.0 == c.clave }) ? c.clave : SUDO_KEEP_DEFAULT
-    let o: [String: Any] = ["color": c.color, "marcas": c.marcas, "ocultos": c.ocultos.sorted(),
+    let logotipos: [String] = c.logotipos.sorted()
+    let o: [String: Any] = ["color": c.color, "marcas": c.marcas, "logotipos": logotipos, "ocultos": c.ocultos.sorted(),
                             "zoom": c.zoom, "cristal": c.cristal, "visor": visor, "iconos": iconos, "clave": clave]
     guard let data = try? JSONSerialization.data(withJSONObject: o) else { return }
     try? FileManager.default.createDirectory(atPath: LOG_DIR, withIntermediateDirectories: true,
@@ -33437,6 +33802,8 @@ let CROSS_SITE_HELP: [(String, String, String)] = [
 
 struct AppearanceCard: View {
     @EnvironmentObject var model: AppModel
+    /// Los logotipos: desplegada la lista de cuáles (al pulsar su fila)
+    @State private var logosOpen = false
 
     /// En tres bloques, cada uno con su título, porque hacen cosas distintas: cómo se ven los iconos del menú
     /// lateral, qué apartados salen en él y los botones del visor de los proyectos
@@ -33447,9 +33814,32 @@ struct AppearanceCard: View {
                     Toggle("", isOn: Binding(get: { model.look.color }, set: { model.look.color = $0 }))
                         .toggleStyle(SwitchToggleStyle()).labelsHidden()
                 }
-                Tile("Logotipos de Docker, Node y PHP", "Con su logotipo y su tipografía en lugar del nombre") {
+                // (el interruptor los enciende o los apaga; al pulsar la fila se despliega de cuáles, LOOK_LOGOS)
+                Tile("Logotipos en el menú lateral", "Con su logotipo y su tipografía en lugar del nombre. Pulsa la fila para elegir cuáles") {
                     Toggle("", isOn: Binding(get: { model.look.marcas }, set: { model.look.marcas = $0 }))
                         .toggleStyle(SwitchToggleStyle()).labelsHidden()
+                    Button(action: { withAnimation(.easeOut(duration: 0.18)) { logosOpen.toggle() } }) {
+                        UIIcon(logosOpen ? "chevron.up" : "chevron.down", size: 12)
+                            .foregroundColor(.secondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .tip("Elegir cuáles")
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.easeOut(duration: 0.18)) { logosOpen.toggle() } }
+                if logosOpen {
+                    ForEach(LOOK_LOGOS, id: \.0) { l in
+                        Tile(l.1, "\(l.1) con su logotipo") {
+                            Toggle("", isOn: Binding(get: { model.look.logotipos.contains(l.0) },
+                                                     set: { on in
+                                                         if on { model.look.logotipos.insert(l.0) } else { model.look.logotipos.remove(l.0) }
+                                                     }))
+                                .toggleStyle(CheckboxToggleStyle()).labelsHidden()
+                        }
+                        .padding(.leading, 18)
+                    }
                 }
             }
             block("Tamaño y aspecto", "Más pequeña para que quepa más, y el aspecto de cristal") {
@@ -33469,7 +33859,7 @@ struct AppearanceCard: View {
             let per = (items.count + 2) / 3
             VStack(alignment: .leading, spacing: 2) {
                 Text("Apartados del menú lateral").font(.system(size: 13.5, weight: .semibold))
-                Text("Cuáles se ven en la columna de la izquierda (Proyectos, Ajustes y Sistema salen siempre)")
+                Text("Cuáles se ven en la columna de la izquierda (Proyectos, Ajustes y Mantenimiento salen siempre)")
                     .font(.caption).foregroundColor(.secondary)
                 HStack(alignment: .top, spacing: 12) {
                     TileCard(wide: true) { navSwitches(Array(items.prefix(per))) }
@@ -33606,10 +33996,14 @@ struct Sidebar: View {
                 }
             }
             Spacer()
-            // Abajo del todo, Correo y Terminal: son del programa, no de un proyecto (como en Linux)
+            // Abajo del todo, Registro de tareas, Correo y Terminal: son del programa, no de un proyecto (como en Linux).
+            // Correo, solo con el correo de pruebas encendido: abre su bandeja (su configuración, en Ajustes)
             Divider().padding(.bottom, 4)
+            SideToolRow(text: "Registro de tareas", on: model.tab == "sistema" && model.toolsSection == "tareas",
+                        tip: "Lo que ha hecho y está haciendo cada tarea", action: { model.openTools("tareas") },
+                        icon: AnyView(TintIcon("clock.arrow.circlepath", size: 17)))
             if let m = model.data?.mail, m.on {
-                SideToolRow(text: "Correo", on: false, tip: model.mailTip(m), action: { model.openMail() },
+                SideToolRow(text: "Correo", on: model.tab == "correo", tip: model.mailTip(m), action: { model.openMail() },
                             icon: AnyView(BrandLogo(name: "mailpit", size: 18)), badge: model.mailUnread)
             }
             SideToolRow(text: "Terminal", on: model.termOpen, tip: "Mostrar u ocultar la terminal",
@@ -33623,7 +34017,7 @@ struct Sidebar: View {
                 .padding(10)
         }
         .padding(.horizontal, 10)
-        .frame(width: 220)
+        .frame(width: 250)
         .background(Color.primary.opacity(0.035))
     }
 
@@ -33680,7 +34074,7 @@ struct NavRow: View {
         return Button(action: { model.openTab(key) }) {
             HStack(spacing: 10) {
                 let look = model.look
-                if look.marcas && (key == "docker" || key == "node") {
+                if look.marcas && look.logotipos.contains(key) && (key == "docker" || key == "node") {
                     // (su icono, como los demás, y al lado su logotipo de letras en lugar del nombre)
                     navIcon(on, color: look.color)
                     if brandImage(key == "docker" ? "docker-letras" : "node-claro") != nil {
@@ -33690,11 +34084,7 @@ struct NavRow: View {
                         Text(text).font(.system(size: 13, weight: on ? .semibold : .regular))
                     }
                 } else {
-                    if look.marcas && look.color && key == "versiones" {
-                        BrandImage(key: "php", height: 19)
-                    } else {
-                        navIcon(on, color: look.color)
-                    }
+                    navIcon(on, color: look.color)
                     Text(text).font(.system(size: 13, weight: on ? .semibold : .regular))
                 }
                 Spacer(minLength: 0)
@@ -36803,9 +37193,12 @@ struct NodeView: View {
         let path = HTDOCS + "/" + p.folder
         let c = VisorConf()
         let sharing = p.running && model.tunnel?.target == p.url
+        let made = NODE_KIND_LOGO[p.kind] ?? "node"
         return HStack(spacing: 8) {
             Circle().fill(p.running ? Color.green : Color.secondary.opacity(0.4)).frame(width: 9, height: 9)
                 .padding(.trailing, 4)
+            // (y con qué está hecho, como en Proyectos: su logotipo, con su nombre al pasar el ratón)
+            BrandLogo(name: made, size: 18).tip("Hecho con " + (TECH_NAMES[made] ?? made))
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.folder).font(.system(size: 13, weight: .medium))
                 Text(text).font(.caption).foregroundColor(.secondary).lineLimit(1)
@@ -39550,9 +39943,18 @@ struct HostsView: View {
                 PageTitle(title: "Dominios y hosts",
                           sub: "Los dominios de los vhosts y los que se llevan a este equipo en /etc/hosts", symbol: "network")
                 Spacer(minLength: 12)
-                Button(action: { model.viewHostsFile() }) { Label { Text("Ver fichero de hosts") } icon: { TintIcon("doc.text") } }
+                Button(action: { model.chromeExtension() }) { Label { Text("Aviso en Chrome") } icon: { TintIcon("exclamationmark.shield") } }
                     .buttonStyle(OutlineButton())
-                    .tip("Ver \(model.data?.hosts ?? "/etc/hosts")")
+                    .tip("La extensión de Chrome que avisa, en la propia página (un marco rojo con «COPIA LOCAL»), de que una web de verdad es tu copia local: su dominio, falseado. Se prepara en ~/nexum-extension-chrome y se carga una vez en Chrome")
+                // (los dos ficheros se editan desde aquí: una copia que se aplica, con la contraseña)
+                Button(action: { model.editVhosts() }) { Label { Text("Virtual hosts") } icon: { TintIcon("doc.text") } }
+                    .buttonStyle(OutlineButton())
+                    .busyGuard(model.busy)
+                    .tip("Editar \(model.data?.vhosts ?? "los virtual hosts")")
+                Button(action: { model.editHosts() }) { Label { Text("Hosts del sistema") } icon: { TintIcon("doc.text") } }
+                    .buttonStyle(OutlineButton())
+                    .busyGuard(model.busy)
+                    .tip("Editar \(model.data?.hosts ?? "/etc/hosts")")
             }
             if let hosts = model.hosts {
                 // Primero, si el vhost de los proyectos no lleva a este Mac: el navegador no conecta
@@ -39668,7 +40070,7 @@ struct HostsView: View {
                 Text("DOMINIOS Y HOSTS FALSEADOS")
                     .font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary)
                 UIIcon("info.circle").foregroundColor(.secondary)
-                    .tip("Llevan a este Mac y no a internet. Los .local, siempre; el dominio de una tienda PrestaShop, mientras está cargada (al cargarla se crea lo que le falte, su vhost y su certificado, y al cargar otro proyecto vuelve a llevar a la web real), y los que falsees tú. Apagado, el dominio baja a «Dominios de los vhosts» y lleva a su web real.")
+                    .tip("Llevan a este Mac y no a internet. Los .local, siempre, y los dominios que falsees tú (al cargar un proyecto, todos vuelven a la web real). Apagado, el dominio baja a «Dominios de los vhosts» y lleva a su web real.")
                 Spacer()
                 if !fake.isEmpty {
                     Text("\(fake.count) \(fake.count == 1 ? "lleva" : "llevan") a este Mac")
@@ -39766,25 +40168,35 @@ struct ToolsView: View {
     /// Cada pestaña (Ajustes o Sistema, configTabOf) enseña solo los suyos
     /// (general, de Ajustes: la configuración del programa; mantenimiento, de Sistema: sus registros de errores y los
     /// parches nuevos, como en Linux)
+    /// (en Ajustes, lo que se configura; en Mantenimiento, configTabOf, lo que solo se mira, se comprueba o se limpia)
     static let sections: [(String, String, String)] = [
         ("general", "General", "slider.horizontal.3"),
-        ("mantenimiento", "Mantenimiento", "arrow.down.circle"),
-        ("tareas", "Registro de tareas", "clock.arrow.circlepath"),
-        ("hosts", "Vhosts y hosts", "network"),
+        ("apariencia", "Apariencia", "paintpalette"),
+        ("carpetas", "Carpetas", "folder"),
         ("seguridad", "Seguridad entre webs", "lock.shield"),
+        ("nginx", "Nginx", "logo:nginx"),
+        ("docker", "Docker", "logo:docker"),
+        ("tunel", "Túnel de Cloudflare", "cloud"),
         ("correo", "Correo de pruebas", "envelope"),
         ("admin", "Administrador de pruebas", "person.crop.circle"),
-        ("docker", "Docker", "logo:docker"),
-        ("nginx", "Nginx", "logo:nginx"),
-        ("tunel", "Túnel de Cloudflare", "cloud"),
-        ("apariencia", "Apariencia", "paintpalette"),
         ("github", "GitHub", "logo:github"),
+        ("tareas", "Registro de tareas", "clock.arrow.circlepath"),
+        ("errores", "Registro de errores", "exclamationmark.triangle"),
+        ("mantenimiento", "Actualizaciones", "arrow.down.circle"),
         ("limpieza", "Limpieza", "sparkles"),
-        ("carpetas", "Carpetas", "folder"),
         ("oficial", "XAMPP oficial", "externaldrive"),
         ("info", "Información", "info.circle")]
-    /// La explicación de Mantenimiento (cada uno de sus bloques lleva la suya)
-    static let generalDesc = "Los registros de errores de la web cargada y de Apache y los parches nuevos de lo que usa Nexum"
+    /// El grupo de cada apartado en la columna (su título, encima del primero de ellos), como en Linux
+    static let groups: [String: String] = [
+        "general": "PROGRAMA", "apariencia": "PROGRAMA", "carpetas": "PROGRAMA",
+        "seguridad": "SERVIDOR Y DOMINIOS", "nginx": "SERVIDOR Y DOMINIOS", "docker": "SERVIDOR Y DOMINIOS",
+        "tunel": "SERVIDOR Y DOMINIOS", "correo": "PRUEBAS", "admin": "PRUEBAS", "github": "CUENTAS",
+        "tareas": "REGISTROS", "errores": "REGISTROS", "mantenimiento": "ACTUALIZACIONES Y LIMPIEZA",
+        "limpieza": "ACTUALIZACIONES Y LIMPIEZA", "oficial": "ACTUALIZACIONES Y LIMPIEZA", "info": "INFORMACIÓN"]
+    /// La explicación de Actualizaciones (la clave sigue siendo «mantenimiento»)
+    static let generalDesc = "Los parches nuevos de todo lo que usa Nexum"
+    /// La explicación del Registro de errores
+    static let errorsDesc = "Si la web cargada da un error (el «error crítico» de WordPress), el motivo está en el registro de su vhost: ahí van los errores de PHP. Los de Apache (que no arranca, un vhost mal escrito…), en el general. Lo más reciente está al final."
     /// La explicación de General (Ajustes): la configuración del propio programa
     static let appDesc = "Cómo se comporta Nexum Dev Stack: cuánto recuerda la contraseña de administrador, qué hace al cerrar la ventana y si se abre al iniciar sesión."
     /// La explicación del Registro de tareas (su apartado propio en Sistema)
@@ -39792,19 +40204,23 @@ struct ToolsView: View {
 
     var body: some View {
         // Los apartados, en una columna pegada al menú lateral; a la derecha, lo que se puede cambiar del elegido.
-        // (Ajustes y Sistema comparten esta página: cada una, con sus apartados y su título)
+        // (Ajustes y Mantenimiento comparten esta página: cada una, con sus apartados, por grupos)
         let tab = model.tab == "sistema" ? "sistema" : "ajustes"
+        let mine = ToolsView.sections.filter { configTabOf($0.0) == tab }
         return HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(tab == "sistema" ? "SISTEMA" : "AJUSTES")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(.secondary)
-                        .padding(.leading, 12)
-                        .padding(.top, 14)
-                        .padding(.bottom, 3)
-                    ForEach(ToolsView.sections.filter { configTabOf($0.0) == tab }, id: \.0) { sec in
-                        SubNavRow(key: sec.0, text: sec.1, icon: sec.2)
+                    ForEach(Array(mine.enumerated()), id: \.element.0) { item in
+                        let g = ToolsView.groups[item.element.0] ?? ""
+                        if !g.isEmpty && (item.offset == 0 || ToolsView.groups[mine[item.offset - 1].0] != g) {
+                            Text(g)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(.secondary)
+                                .padding(.leading, 12)
+                                .padding(.top, item.offset == 0 ? 14 : 16)
+                                .padding(.bottom, 3)
+                        }
+                        SubNavRow(key: item.element.0, text: item.element.1, icon: item.element.2)
                     }
                 }
                 .padding(.horizontal, 10)
@@ -39817,7 +40233,7 @@ struct ToolsView: View {
                 // (el título, el del apartado abierto: su icono, su nombre y su explicación)
                 let sec = ToolsView.sections.first(where: { $0.0 == model.toolsSection })
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
-                    PageTitle(title: sec?.1 ?? (tab == "sistema" ? "Sistema" : "Ajustes"), sub: toolsDesc ?? "",
+                    PageTitle(title: sec?.1 ?? (tab == "sistema" ? "Mantenimiento" : "Ajustes"), sub: toolsDesc ?? "",
                               symbol: (sec?.2 ?? "gearshape").hasPrefix("logo:") ? nil : (sec?.2 ?? "gearshape"),
                               logo: (sec?.2 ?? "").hasPrefix("logo:") ? String((sec?.2 ?? "").dropFirst(5)) : nil)
                     // (el correo se enciende con el interruptor de su título)
@@ -39842,15 +40258,6 @@ struct ToolsView: View {
     @ViewBuilder
     func section(_ key: String, _ d: AppData) -> some View {
         switch key {
-        case "hosts":
-            TileCard("Vhosts y hosts", "Al aplicar los vhosts se comprueban y, si la versión activa está en marcha, se recarga Apache.") {
-                Tile("Virtual hosts", d.vhosts) {
-                    Button("Editar…") { model.editVhosts() }.busyGuard(model.busy)
-                }
-                Tile("Hosts del sistema", d.hosts) {
-                    Button("Editar…") { model.editHosts() }.busyGuard(model.busy)
-                }
-            }
         case "seguridad":
             TileCard("Seguridad entre webs", "Impide que otra web abierta en tu navegador use tus proyectos locales sin que lo sepas.",
                      wide: true) {
@@ -39937,8 +40344,10 @@ struct ToolsView: View {
             }
         case "oficial":
             officialCard(d)
+        case "errores":
+            errorsSection(d)
         case "tareas":
-            // (antes, un bloque de General; ahora, su apartado en Sistema)
+            // (antes, un bloque de General; ahora, su apartado en Mantenimiento)
             TaskLogsCard()
                 .preference(key: ToolsDescKey.self, value: ToolsView.tasksDesc)
         case "info":
@@ -39978,19 +40387,22 @@ struct ToolsView: View {
         .preference(key: ToolsDescKey.self, value: ToolsView.appDesc)
     }
 
-    /// Sistema → Mantenimiento: el registro de errores y los parches nuevos, cada uno en su bloque con su título y su
+    /// Mantenimiento → Registro de errores: el de la web cargada y el de Apache
+    func errorsSection(_ d: AppData) -> some View {
+        TileCard {
+            if let path = projectErrorLog(d) {
+                errorLogRow(d, path: path, title: "error_log de \(model.projects?.link ?? "")"
+                            + ((model.projects?.current ?? "").isEmpty ? "" : "  (\(((model.projects?.current ?? "") as NSString).lastPathComponent))"))
+            }
+            errorLogRow(d, path: ERROR_LOG, title: d.active.isEmpty ? "error_log de Apache" : "error_log de Apache (XAMPP-\(d.active))")
+        }
+        .preference(key: ToolsDescKey.self, value: ToolsView.errorsDesc)
+    }
+
+    /// Mantenimiento → Actualizaciones (clave «mantenimiento»): los parches nuevos, en su bloque con su título y su
     /// explicación a la vista
     func generalSection(_ d: AppData) -> some View {
         VStack(alignment: .leading, spacing: 30) {
-            generalBlock("Registro de errores", "Si la web cargada da un error (el «error crítico» de WordPress), el motivo está en el registro de su vhost: ahí van los errores de PHP. Los de Apache (que no arranca, un vhost mal escrito…), en el general. Lo más reciente está al final.") {
-                TileCard {
-                    if let path = projectErrorLog(d) {
-                        errorLogRow(d, path: path, title: "error_log de \(model.projects?.link ?? "")"
-                                    + ((model.projects?.current ?? "").isEmpty ? "" : "  (\(((model.projects?.current ?? "") as NSString).lastPathComponent))"))
-                    }
-                    errorLogRow(d, path: ERROR_LOG, title: d.active.isEmpty ? "error_log de Apache" : "error_log de Apache (XAMPP-\(d.active))")
-                }
-            }
             generalBlock("Parches nuevos", "Los parches de seguridad de todo lo que usa Nexum: cada versión de PHP (PHP, Apache, MariaDB, ProFTPD, Perl y phpMyAdmin, frente a lo último de su rama), Docker Desktop (frente a la que ofrece su actualizador) y las imágenes de Docker (las MariaDB comunes, phpMyAdmin y PHP, frente a Docker Hub), los Node que ha descargado Nexum (frente a lo último de su rama), Mailpit, cloudflared y Nginx. Se busca al abrir la ventana el primer arranque del día y cada pocos arranques. Las versiones XAMPP-X.Y se rehacen (la de ahora sigue funcionando mientras se compila); las XAMPP-X.Y.Z llevan su parche en el nombre: la nueva se instala a su lado. Los contenedores de Docker se rehacen en unos segundos, con sus BBDD. Docker Desktop se instala a mano: antes, «Actualizar todo» copia todas las BBDD de Docker en ~/nexum-backups y abre su descarga.") {
                 componentsCard()
             }
@@ -40171,6 +40583,8 @@ struct ToolsView: View {
                                 .busyGuard(model.busy)
                         }
                         Button("Vaciar") { model.clearMail() }.disabled(!m.running).busyGuard(model.busy)
+                        // (la bandeja, en su página: la del botón Correo del menú lateral)
+                        Button("Abrir") { model.openMail() }.disabled(!m.on)
                     }
                 } else {
                     Tile("Mailpit no está instalado",
@@ -40181,33 +40595,7 @@ struct ToolsView: View {
                     }
                 }
             }
-            if m.installed {
-                mailInbox(m)
-            }
         }
-    }
-
-    /// Debajo de las tarjetas: la bandeja de Mailpit o por qué no se ve
-    @ViewBuilder
-    func mailInbox(_ m: MailState) -> some View {
-        Group {
-            if m.running {
-                // (se crea aquí, al entrar en el apartado; si se soltó por no verse, otro nuevo: .id)
-                MailWebView(model: model, url: m.url)
-                    .id(model.mailWebGen)
-                    .onAppear { model.mailWebShown(true) }
-                    .onDisappear { model.mailWebShown(false) }
-                    // (mientras se ve, el número de sin leer de arriba sigue a lo que se lee o se borra aquí)
-                    .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in model.pollMail() }
-            } else {
-                Text("Mailpit está parado: arranca con la versión activa.")
-                    .foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .frame(height: 620)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1), lineWidth: 1))
     }
 
     func mailInboxText(_ m: MailState) -> String {
@@ -40692,6 +41080,62 @@ struct SudoKeepTile: View {
     }
 }
 
+/// La página del botón Correo del menú lateral: solo la bandeja de Mailpit (o por qué no se ve), con Vaciar y, para
+/// cambiar algo, sus Ajustes. Con el correo de pruebas encendido, el logotipo de Mailpit en el título
+struct MailPage: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        WidePage {
+            let m = model.data?.mail
+            HStack(alignment: .top) {
+                PageTitle(title: "Correo", sub: "Lo que mandan las webs de este Mac: no llega a nadie, se queda aquí",
+                          symbol: "envelope", logo: (m?.on ?? false) ? "mailpit" : nil)
+                Spacer(minLength: 12)
+                Button("Vaciar") { model.clearMail() }
+                    .buttonStyle(OutlineButton())
+                    .disabled(!(m?.running ?? false)).busyGuard(model.busy)
+                Button(action: { model.openTools("correo") }) { Label { Text("Ajustes del correo") } icon: { TintIcon("gearshape") } }
+                    .buttonStyle(OutlineButton())
+                    .tip("Encenderlo, WordPress y Mailpit")
+            }
+            if let m = m {
+                if m.installed {
+                    mailInbox(m)
+                } else {
+                    Text("Mailpit no está instalado: se instala en Ajustes, Correo de pruebas.")
+                        .foregroundColor(.secondary)
+                }
+            } else {
+                Loading()
+            }
+        }
+    }
+
+    /// Debajo de las tarjetas: la bandeja de Mailpit o por qué no se ve (en su página, MailPage)
+    @ViewBuilder
+    func mailInbox(_ m: MailState) -> some View {
+        Group {
+            if m.running {
+                // (se crea aquí, al entrar en el apartado; si se soltó por no verse, otro nuevo: .id)
+                MailWebView(model: model, url: m.url)
+                    .id(model.mailWebGen)
+                    .onAppear { model.mailWebShown(true) }
+                    .onDisappear { model.mailWebShown(false) }
+                    // (mientras se ve, el número de sin leer de arriba sigue a lo que se lee o se borra aquí)
+                    .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in model.pollMail() }
+            } else {
+                Text("Mailpit está parado: arranca con la versión activa.")
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(height: 620)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1), lineWidth: 1))
+    }
+}
+
 
 // MARK: - Icono en la barra de menús (junto al reloj)
 
@@ -40825,6 +41269,24 @@ final class TrayIcon: NSObject, NSMenuDelegate {
         m.autoenablesItems = false
         i.menu = m
         item = i
+        refresh()
+    }
+
+    /// Con un dominio de verdad falseado, su nombre junto al icono, con el aviso (⚠︎); si no, solo el icono
+    func refresh() {
+        guard let i = item, let b = i.button else { return }
+        let names = AppModel.current?.fakedKnown ?? []
+        if names.isEmpty {
+            i.length = NSStatusItem.squareLength
+            b.title = ""
+            b.imagePosition = .imageOnly
+            b.toolTip = "Nexum Dev Stack"
+        } else {
+            i.length = NSStatusItem.variableLength
+            b.title = " ⚠︎ \(names[0]) falseado" + (names.count > 1 ? " (+\(names.count - 1))" : "")
+            b.imagePosition = .imageLeft
+            b.toolTip = "Falseado: \(names.joined(separator: ", ")). En este Mac es tu copia local, no la web real."
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -40839,6 +41301,11 @@ final class TrayIcon: NSObject, NSMenuDelegate {
             it.target = self
             it.isEnabled = enabled && sel != nil
             menu.addItem(it)
+        }
+        // (con un dominio de verdad falseado, lo primero: que en este Mac es tu copia, y no la web real)
+        let faked = model?.fakedKnown ?? []
+        if !faked.isEmpty {
+            add("⚠︎ Falseado: \(faked.joined(separator: ", ")) (es tu copia local, no la web real)", #selector(openHosts))
         }
         add("Abrir Nexum Dev Stack", #selector(openWindow))
         menu.addItem(.separator())
@@ -40862,6 +41329,11 @@ final class TrayIcon: NSObject, NSMenuDelegate {
                                         targetDescriptor: NSAppleEventDescriptor(processIdentifier: ProcessInfo.processInfo.processIdentifier),
                                         returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
         _ = try? ev.sendEvent(options: [.noReply], timeout: 5)
+    }
+
+    @objc func openHosts() {
+        openWindow()
+        AppModel.current?.tab = "dominios"
     }
 
     @objc func power() {
@@ -41681,8 +42153,10 @@ struct ContentView: View {
         case "node": NodeView()
         case "nginx": NginxView()
         case "dominios": HostsView()
-        // (Ajustes y Sistema comparten la página de Configuración: cada una, con sus apartados)
+        // (Ajustes y Mantenimiento comparten la página de Configuración: cada una, con sus apartados)
         case "ajustes", "sistema": ToolsView()
+        // (la bandeja del correo: la abre el botón Correo del menú lateral; su configuración, en Ajustes)
+        case "correo": MailPage()
         default: ProjectsView()
         }
     }
@@ -42885,9 +43359,16 @@ json.dump({"scheme": e["T_SCHEME"], "host": e["T_HOST"], "port": int(e["T_PORT"]
     # (aparte de esta tarea: sigue abierto al cerrar la ventana, hasta su hora o tunel-cerrar. En el
     # Mac no hay setsid: TUNNEL_PY se aparta solo con os.setsid)
     nohup python3 -I -c "$TUNNEL_PY" nexum-tunel "$params" >> "$TUNNEL_LOG" 2>&1 < /dev/null &
-    for n in $(seq 120); do
+    # (hasta 3 min: si Cloudflare no lo da por el 429, TUNNEL_PY lo vuelve a pedir dos veces, y se dice)
+    avisos=0
+    for n in $(seq 360); do
         [ -s "$TUNNEL_STATE" ] && break
         kill -0 $! 2> /dev/null || break
+        ahora=$(grep -c 'se vuelve a pedir' "$TUNNEL_LOG")
+        if [ "$ahora" -gt "$avisos" ]; then
+            grep 'se vuelve a pedir' "$TUNNEL_LOG" | tail -n +$((avisos + 1)) | sed 's/^[0-9:]* //'
+            avisos=$ahora
+        fi
         sleep 0.5
     done
     url_t=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["url"])' "$TUNNEL_STATE" 2> /dev/null)
@@ -42896,7 +43377,11 @@ json.dump({"scheme": e["T_SCHEME"], "host": e["T_HOST"], "port": int(e["T_PORT"]
         rm -f "$params" "$TUNNEL_STATE"
         echo "No se ha podido abrir el tunel. Lo ultimo de cloudflared:"
         grep -v '^\s*$' "$TUNNEL_LOG" | tail -6 | sed 's/^/  /'
-        echo "(sin conexion a Internet, o Cloudflare no da tuneles rapidos ahora mismo: prueba en un rato)"
+        if grep -q 'status 429' "$TUNNEL_LOG"; then
+            echo "(Cloudflare no da mas tuneles rapidos ahora mismo: se le han pedido demasiados. Prueba en unos minutos)"
+        else
+            echo "(sin conexion a Internet, o Cloudflare no da tuneles rapidos ahora mismo: prueba en un rato)"
+        fi
 
         return 1
     fi
@@ -43276,9 +43761,10 @@ server = Server(("127.0.0.1", 0), Proxy)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 port = server.server_address[1]
 # (sin la configuracion de ~/.cloudflared, que haria otro tipo de tunel, ni actualizarse solo)
-proc = subprocess.Popen([P["cloudflared"], "tunnel", "--no-autoupdate", "--config", os.devnull,
-                         "--url", "http://127.0.0.1:%d" % port],
-                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+CMD = [P["cloudflared"], "tunnel", "--no-autoupdate", "--config", os.devnull, "--url", "http://127.0.0.1:%d" % port]
+# Si Cloudflare no lo da porque se le han pedido demasiados tuneles rapidos (429), se vuelve a pedir tras
+# estas pausas, en segundos
+RETRY_WAITS = [20, 40]
 stop = threading.Event()
 
 
@@ -43302,24 +43788,37 @@ def write_state(url):
     os.replace(tmp, STATE)
 
 
-def read_output():
+def read_output(p, limited):
     global tunnel_host
-    for raw in proc.stdout:
+    for raw in p.stdout:
         line = raw.decode("utf-8", "replace").rstrip()
         print("cloudflared:", line, flush=True)
+        if "status 429" in line:
+            limited.set()
         m = re.search(r"https://([a-z0-9-]+\.trycloudflare\.com)", line)
         if m and not tunnel_host:
             tunnel_host = m.group(1)
             write_state("https://" + tunnel_host)
             log("Tunel abierto: https://%s (hasta las %s)" % (tunnel_host, time.strftime("%H:%M", time.localtime(EXPIRES))))
-    stop.set()
 
 
-threading.Thread(target=read_output, daemon=True).start()
-while not stop.wait(5):
-    if time.time() >= EXPIRES:
-        log("Se ha cumplido su hora: se cierra")
+# (hasta que cloudflared se cierra, se pide cerrar o se cumple su hora; si no lo ha dado por el 429, otra vez)
+for attempt in range(len(RETRY_WAITS) + 1):
+    limited = threading.Event()
+    proc = subprocess.Popen(CMD, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    reader = threading.Thread(target=read_output, args=(proc, limited), daemon=True)
+    reader.start()
+    while reader.is_alive() and not stop.is_set() and time.time() < EXPIRES:
+        reader.join(5)
+    if reader.is_alive() or stop.is_set() or tunnel_host or not limited.is_set() or attempt == len(RETRY_WAITS):
         break
+    proc.wait()
+    log("Cloudflare no da mas tuneles rapidos ahora mismo (429): se vuelve a pedir en %d s (intento %d de %d)"
+        % (RETRY_WAITS[attempt], attempt + 2, len(RETRY_WAITS) + 1))
+    if stop.wait(RETRY_WAITS[attempt]):
+        break
+if time.time() >= EXPIRES:
+    log("Se ha cumplido su hora: se cierra")
 proc.terminate()
 try:
     proc.wait(10)
@@ -47009,6 +47508,95 @@ QUE HACE
   contraseñas) va a Mailpit y no llega a nadie.
 
 VERSIONES
+
+1.67.4 (9 dic 2026)
+
+1.67.3 (9 dic 2026)
+
+1.67.2 (8 dic 2026)
+- Una ventana que se abre con otra delante ya no se queda debajo de
+  ella sin poder usarse (había que cerrar el programa): al acabar
+  «Abriendo el túnel», su ventana se cierra antes de abrirse la de la
+  dirección y la contraseña.
+- [linux] Y en general: lo que se abre con una ventana a la vista
+  (un aviso desde un diálogo, una tarea que vuelve de segundo plano)
+  va siempre encima de la que tiene el control.
+- [linux] Proyectos: los chips de las versiones de PHP y de Docker
+  pasan a una segunda línea si no caben, y la ventana se puede
+  estrechar más.
+- [linux] Docker: con el aviso de las BBDD perdidas («Docker se ha
+  quedado sin las BBDD de…»), la ventana ya no se ensancha más que la
+  pantalla: los textos de los avisos de arriba se parten en varias
+  líneas, como en el Mac.
+
+1.67.1 (4 dic 2026)
+- Dominios y hosts: arriba, junto a «Aviso en Chrome», los botones
+  «Virtual hosts» y «Hosts del sistema», que abren cada fichero para
+  editarlo (se aplica con la contraseña). Ya no está «Ver fichero de
+  hosts» ni el bloque de abajo con los dos ficheros.
+- Node: cada proyecto lleva delante el logotipo de con qué está hecho
+  (Astro, Next, Nuxt, SvelteKit o Vite; si no, el de Node), como en
+  Proyectos.
+
+1.67.0 (4 dic 2026)
+- Ajustes y Mantenimiento, ordenados: en Ajustes, todo lo que se
+  configura, por grupos (Programa: General, Apariencia y Carpetas;
+  Servidor y dominios: Seguridad entre webs, Nginx, Docker y el túnel;
+  Pruebas: el correo y el administrador; Cuentas: GitHub). La pestaña
+  Sistema pasa a llamarse Mantenimiento y tiene lo que solo se mira, se
+  comprueba o se limpia: Registro de tareas, Registro de errores (ahora
+  aparte), Actualizaciones (parches nuevos y el programa), Limpieza,
+  XAMPP sin registrar/oficial e Información.
+- Los vhosts y el fichero de hosts se editan en Dominios y hosts (antes,
+  Vhosts y hosts de Ajustes).
+- Correo, en el menú lateral, abre solo la bandeja de Mailpit, en su
+  página, con Vaciar y «Ajustes del correo»; su configuración sigue en
+  Ajustes, Correo de pruebas. Con el correo de pruebas apagado, el botón
+  no sale.
+- Registro de tareas, a mano en el menú lateral, encima del Correo. El
+  menú lateral, algo más ancho.
+- Apariencia: «Logotipos en el menú lateral» ya no cambia el de PHP. Al
+  pulsar la fila se despliega de cuáles: Docker y Node, con una casilla
+  cada uno.
+
+1.66.2 (4 dic 2026)
+- Aviso en Chrome: la etiqueta solo dice «COPIA LOCAL» y va a la
+  derecha, sin tapar nada: en la barra de administración de WordPress,
+  antes de «Hola, …»; en el back office de PrestaShop, antes de «Ver mi
+  tienda», las notificaciones y el empleado; en el editor de Elementor,
+  abajo a la derecha (arriba están sus barras). Al pulsar el icono de la
+  extensión, un interruptor apaga o enciende el marco y la etiqueta en
+  todas las pestañas al momento; «LOC» en el icono sale siempre. Para
+  tenerla al día: «Aviso en Chrome» otra vez y, en chrome://extensions,
+  la flecha de recargar de la extensión.
+
+1.66.1 (3 dic 2026)
+- Túnel de Cloudflare: si Cloudflare no lo da porque se le han pedido
+  demasiados túneles rápidos (su error 429), se vuelve a pedir solo dos
+  veces, tras 20 y 40 segundos, y se ve que está esperando. Si aun así
+  no lo da, el aviso lo dice claro (antes: «sin conexión a Internet, o
+  Cloudflare no da túneles rápidos»).
+- Dominios falseados: dejar de falsear uno ya no falla con «La copia
+  editada lleva dominios a otros equipos» en un /etc/hosts que comenta
+  sus líneas con «;» en vez de «#» (el dominio se quedaba falseado).
+- Cargar un proyecto con dominio propio (una tienda PrestaShop, o uno de
+  «Nuevo proyecto con dominio falseado») ya no falsea su dominio: todos
+  llevan a la web real, y lo falseas tú en Hosts (o con su interruptor
+  en Proyectos) cuando quieras verlo en local con él. Al cargarlo se
+  dice. Una tienda PrestaShop solo se ve con su dominio: hasta que lo
+  falsees, abrirla lleva a la tienda real.
+- Dominio falseado, siempre a la vista: mientras haya uno, el icono de
+  Nexum junto al reloj se pone en aviso, lleva su nombre al lado y lo
+  dice lo primero de su menú. Al falsearlo (aquí o en la terminal) sale
+  un aviso del sistema: «tienda.es: ahora es tu copia local».
+- Aviso en Chrome (en Dominios y hosts, o nexum extension-chrome): una
+  extensión de Chrome que, en una web de verdad que se está viendo
+  desde este equipo, pone un marco rojo con «COPIA LOCAL · tienda.es —
+  no es la web real» y su icono en rojo. Lo sabe por la dirección a la
+  que se conecta Chrome, sin cambiar nada de la web (los clics
+  atraviesan el marco). Se carga una vez en Chrome: chrome://extensions,
+  «Modo de desarrollador» y «Cargar descomprimida» con la carpeta
+  ~/nexum-extension-chrome.
 
 1.66.0 (2 dic 2026)
 - Proyectos: cada proyecto lleva en la lista el logotipo de con qué está
@@ -52153,8 +52741,8 @@ if [ "${LVM_TAREA:-}" == 1 ]; then
         gui-bbdd-tamanos|gui-proyectos-tamanos|gui-parches|gui-al-dia|gui-bd-comprobar|borrar-bd|marcar-bd) ;;
         borrar-bd-marcadas|exportar-bd|descargar-bd|gui-bd-info|gui-proyectos|gui-proyecto-git) ;;
         exportar-proyecto|gui-exportar-proyecto|admin-pruebas|rama-proyecto|gui-ramas-proyecto|gui-hosts) ;;
-        gui-servicios|procesos|gui-wp-produccion|repo-traer|version|--version|-v|acerca|about|novedades) ;;
-        copias-ficheros|limpieza|gui-limpieza|gui-limpiar-proyecto|manual) ;;
+        gui-servicios|procesos|extension-chrome|gui-wp-produccion|repo-traer|version|--version|-v|acerca) ;;
+        about|novedades|copias-ficheros|limpieza|gui-limpieza|gui-limpiar-proyecto|manual) ;;
         docker-web) [ "$2" == confiar ] || { sudo_first || exit 130; } ;;
         nginx-instalar) nginx_deps_missing && { sudo_first || exit 130; } ;;
         importar-bd) import_need_root "${@:4}" && { sudo_first || exit 130; } ;;
@@ -52293,6 +52881,7 @@ case "$1" in
     cerrar-procesos) close_processes "$2" ;;
     procesos) lampp_processes --sudo | awk -F'|' '{ printf "%-8s %-8s %-12s %-12s %s\n", $2, $3, $4, ($5 == "?" ? "anterior" : $5), $7 ($6 == 1 ? "  <- sobra" : "") }' ;;
     hosts-falsear) hosts_fake_one "$2" "$3" ;;
+    extension-chrome) chrome_extension ;;
     media-produccion) media_proxy "$2" "$3" ;;
     media-proyecto) media_project "$2" "$3" "$4" ;;
     gui-wp-produccion) gui_wp_prod "$2" ;;

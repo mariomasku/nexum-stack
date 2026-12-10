@@ -346,9 +346,10 @@ class NvProyectos:
             r = css(Gtk.Box(spacing=10), "nv-stat")
             r.pack_start(icon("dialog-warning-symbolic"), False, False, 0)
             tt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            tt.pack_start(label("Docker sin root aún no puede usar los puertos %s y %s" % (w["http"], w["https"])), False, False, 0)
+            tt.pack_start(label("Docker sin root aún no puede usar los puertos %s y %s" % (w["http"], w["https"]), wrap=True),
+                          False, False, 0)
             tt.pack_start(label("Los puertos de menos de 1024 son de root: se permite una vez (pide la contraseña). "
-                                "O elige otros en Ajustes, Docker.", "nv-chico", "nv-tenue"), False, False, 0)
+                                "O elige otros en Ajustes, Docker.", "nv-chico", "nv-tenue", wrap=True), False, False, 0)
             r.pack_start(tt, True, True, 0)
             r.pack_end(nv_button(None, "Permitir", None, lambda *_: self.run_task(
                 "Permitiendo los puertos del Apache de Docker", ["docker-web", "permitir"], auto_close=True,
@@ -504,15 +505,19 @@ class NvProyectos:
         dbl = label(db or "sin BBDD", "nv-mono", "nv-chico", "nv-tenue", ellipsize=3, max_width_chars=24)
         dbl.set_size_request(190, -1)
         box.pack_start(dbl, False, False, 0)
-        chips = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        # (los chips, en una línea si caben y, si no, en varias: en una, los de un proyecto con varias versiones y
+        # Docker ensanchaban la fila y con ella la ventana)
+        chips = css(Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=False, column_spacing=4, row_spacing=4,
+                                min_children_per_line=1, max_children_per_line=40, valign=Gtk.Align.CENTER),
+                    "nv-botonera", "nv-chips")
         for inst, _db in pairs:
             # (la versión entera, 8.2.36, no solo 8.2: 1.60.18; con el color de esa versión: 1.60.19)
-            chips.pack_start(label(inst["php"], "nv-chip", php_tint(inst["php"], getattr(self, "nv_php_used", [])), "nv-mono", tooltip_text="lampp-%s · %s" % (inst["folder"], _db)), False, False, 0)
+            nv_flow_add(chips, label(inst["php"], "nv-chip", php_tint(inst["php"], getattr(self, "nv_php_used", [])), "nv-mono", tooltip_text="lampp-%s · %s" % (inst["folder"], _db)))
         for dp in self.nv_docker_of(x["name"]):
             chip = css(Gtk.Box(spacing=5, tooltip_text="Docker · %s" % dp["db"]), "nv-chip", "nv-chip-docker")
             chip.pack_start(logo("docker", 13), False, False, 0)
             chip.pack_start(label("Docker %s" % dp["php"], "nv-mono"), False, False, 0)
-            chips.pack_start(chip, False, False, 0)
+            nv_flow_add(chips, chip)
         box.pack_start(chips, True, True, 0)
         # Al pasar el raton: Cargar (si no es el cargado), Montar en Docker (si tiene contenedores: con varios
         # pregunta cual) y su menu ⋮ (el hueco se guarda: la fila no salta)

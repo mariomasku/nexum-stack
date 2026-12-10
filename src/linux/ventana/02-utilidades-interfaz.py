@@ -1495,17 +1495,20 @@ SIDEBAR = [("ENTORNO", [("proyectos", "Proyectos", "folder-symbolic"), ("repos",
                         ("nginx", "Nginx", "logo:nginx")]),
            ("SISTEMA", [("dominios", "Dominios y hosts", "network-workgroup-symbolic"),
                         ("ajustes", "Ajustes", "emblem-system-symbolic"),
-                        ("sistema", "Sistema", "computer-symbolic")])]
-# (siempre se ven: sin Ajustes ni Sistema no se podrían volver a enseñar)
+                        ("sistema", "Mantenimiento", "applications-engineering-symbolic")])]
+# (siempre se ven: sin Ajustes ni Mantenimiento no se podrían volver a enseñar)
 SIDEBAR_FIXED = ("proyectos", "ajustes", "sistema")
-# Lo que antes era Configuración, en dos pestañas que comparten página: Ajustes (lo que hay que configurar
-# para que funcionen otras partes del programa) y Sistema (el resto: registros, aspecto, limpieza, información)
+# Lo que antes era Configuración, en dos pestañas que comparten página: Ajustes (todo lo que se configura: el
+# programa, el servidor y los dominios, las pruebas y las cuentas) y Mantenimiento (la clave sigue siendo
+# «sistema»: lo que solo se mira, se comprueba o se limpia: registros, actualizaciones, limpieza, información)
 CONFIG_TABS = ("ajustes", "sistema")
-CONFIG_SYSTEM = ("Mantenimiento", "Registro de tareas", "Apariencia", "Limpieza", "XAMPP sin registrar", "Información")
+CONFIG_SYSTEM = ("Registro de tareas", "Registro de errores", "Actualizaciones", "Limpieza", "XAMPP sin registrar",
+                 "Información")
 
 
 def config_tab_of(section):
-    """La pestaña (ajustes o sistema) de un apartado de Configuración (su título, como en TOOLS_SECTIONS)."""
+    """La pestaña (ajustes o sistema, la de Mantenimiento) de un apartado de Configuración (su título, como en
+    TOOLS_SECTIONS)."""
     return "sistema" if section in CONFIG_SYSTEM else "ajustes"
 
 
@@ -1656,7 +1659,8 @@ _look_sim = {}
 
 
 def look_conf():
-    """color (iconos en color), marcas (Docker, Node y PHP con su logotipo), ocultos (apartados que no se ven),
+    """color (iconos en color), marcas (logotipos en el menú lateral, encendidos o no) y logotipos (de cuáles: los de
+    LOOK_LOGOS; sin elegir, todos), ocultos (apartados que no se ven),
     zoom (el tamaño de la ventana, en %), cristal (paneles translúcidos sobre un fondo de color) y visor (arriba, el de
     serie: los botones del proyecto cargado en la barra de arriba y los datos de la versión en la de abajo; clasico:
     el recuadro de la versión arriba y los botones en Proyectos)."""
@@ -1671,7 +1675,9 @@ def look_conf():
         conf = {}
     keys = {k for _g, items in SIDEBAR for k, _t, _i in items} - set(SIDEBAR_FIXED)
     hidden = conf.get("ocultos")
+    logos = conf.get("logotipos")
     return {"color": conf.get("color") is True, "marcas": conf.get("marcas") is True,
+            "logotipos": {k for k in logos if k in dict(LOOK_LOGOS)} if isinstance(logos, list) else set(dict(LOOK_LOGOS)),
             "ocultos": {k for k in hidden if k in keys} if isinstance(hidden, list) else set(),
             "zoom": conf.get("zoom") if conf.get("zoom") in LOOK_ZOOMS else 100, "cristal": conf.get("cristal") is True,
             "visor": "clasico" if conf.get("visor") == "clasico" else "arriba",
@@ -1689,10 +1695,13 @@ SUDO_KEEP_DEFAULT = 15
 
 # Tamaño de la ventana (Apariencia): en tanto por ciento
 LOOK_ZOOMS = (80, 90, 100, 110)
+# Los apartados del menú lateral que pueden ir con su logotipo y su tipografía en lugar del nombre (Apariencia)
+LOOK_LOGOS = (("docker", "Docker"), ("node", "Node"))
 
 
 def look_save(conf):
-    data = {"color": conf["color"], "marcas": conf["marcas"], "ocultos": sorted(conf["ocultos"]),
+    data = {"color": conf["color"], "marcas": conf["marcas"], "logotipos": sorted(conf.get("logotipos", dict(LOOK_LOGOS))),
+            "ocultos": sorted(conf["ocultos"]),
             "zoom": conf.get("zoom", 100), "cristal": conf.get("cristal") is True,
             "visor": "clasico" if conf.get("visor") == "clasico" else "arriba",
             "iconos": {k: v for k, v in conf.get("iconos", {}).items() if k in ("actualizar", "log", "unlink") and v in (1, 2)}
@@ -2310,6 +2319,93 @@ def airy_dialog(dlg):
         area.set_spacing(max(area.get_spacing(), 16))
         area.set_margin_top(max(area.get_margin_top(), 8))
         area.set_margin_bottom(max(area.get_margin_bottom(), 12))
+
+
+def top_modal(exclude=None):
+    """La ventana modal de más arriba que se ve (la última de su cadena de transient_for; si hay varias, la que tiene
+    el foco), o None. exclude: una que no cuenta (la que se está abriendo)."""
+    wins = [w for w in Gtk.Window.list_toplevels() if w is not exclude and w.get_visible() and w.get_modal()
+            and w.get_window_type() == Gtk.WindowType.TOPLEVEL]
+    parents = {w.get_transient_for() for w in wins}
+    leaves = [w for w in wins if w not in parents]
+    return next((w for w in leaves if w.is_active()), leaves[-1] if leaves else None)
+
+
+def keep_on_top(win, main=None):
+    """Una ventana que se abre con otra modal a la vista (una tarea que acaba y abre otra, un aviso desde un diálogo):
+    cuelga de la de más arriba y es modal (sin modales, de la que tiene el foco, si no es la principal). Si colgara de la principal, como la otra, el gestor de ventanas podía
+    dejarla debajo de la que se queda sin el control: ninguna de las dos se podía usar ni cerrar, y había que cerrar
+    el programa. Así, la que manda siempre está encima y, al cerrarla, vuelve la de debajo."""
+    if win is main or win.get_window_type() != Gtk.WindowType.TOPLEVEL:
+        return
+    top = top_modal(win)
+    if top is None:
+        # (sin ninguna modal: la que tiene el foco, si no es la principal, como Nuevo proyecto, que no es modal)
+        top = next((w for w in Gtk.Window.list_toplevels() if w is not win and w is not main and w.is_active()
+                    and w.get_visible() and w.get_window_type() == Gtk.WindowType.TOPLEVEL), None)
+    if top is None or top is win.get_transient_for():
+        return
+    p = top
+    while p is not None:
+        if p is win:
+            return
+        p = p.get_transient_for()
+    win.set_transient_for(top)
+    if top.get_modal():
+        win.set_modal(True)
+
+
+def adopt_orphans(gone, main=None):
+    """Una ventana que se esconde o se cierra con otras colgando de ella a la vista (la tarea de Montar proyecto,
+    de Nuevo proyecto, que se esconde al acabar bien): pasan a colgar de la de debajo que se vea (o de la principal)
+    y se traen al frente. Si no, la modal se quedaba sin su ventana, el gestor de ventanas la dejaba detrás de la
+    principal y esta no se podía pulsar: no se veía qué la bloqueaba."""
+    if gone is main:
+        return
+    parent = gone.get_transient_for()
+    while parent is not None and not parent.get_visible():
+        parent = parent.get_transient_for()
+    if parent is None and main is not None and main.get_visible():
+        parent = main
+    for w in Gtk.Window.list_toplevels():
+        if w is not gone and w.get_transient_for() is gone and w.get_visible():
+            w.set_transient_for(parent)
+            w.present()
+            restack_children(w)
+
+
+def regain_modal(gone, main=None):
+    """Al cerrarse una ventana que colgaba de una modal (el diálogo de en qué rama se empieza, encima de «Montando el
+    proyecto»): si el gestor de ventanas le da el foco a la principal en vez de a la modal de debajo, esa se queda
+    detrás, sin verse, y la principal no se puede pulsar. Con present() en Wayland no vuelve (no deja quitarle el
+    foco a otra ventana): se esconde y se vuelve a enseñar, y así vuelve encima y con el foco. Solo si el foco se lo
+    ha llevado la principal: si se ha ido a otro programa o a una ventana nueva, no se toca."""
+    if gone is main or main is None:
+        return
+    below = gone.get_transient_for()
+    while below is not None and not below.get_visible():
+        below = below.get_transient_for()
+    if below is None or below is main or not below.get_modal():
+        return
+
+    def check():
+        if below.get_visible() and below.get_modal() and not below.is_active() and main.is_active():
+            below.hide()
+            below.show()
+        return False
+    GLib.timeout_add(150, check)
+
+
+def restack_children(win):
+    """Lo que cuelga de win a la vista, otra vez colgado de ella y al frente (de abajo arriba: la modal de más arriba
+    queda encima). Al volver la ventana principal de junto al reloj: en Wayland, al esconderse, las que colgaban
+    de ella se quedaban sueltas y, al volver, detrás de ella, sin poder pulsar ninguna de las dos."""
+    for w in Gtk.Window.list_toplevels():
+        if w is not win and w.get_transient_for() is win and w.get_visible():
+            w.set_transient_for(None)
+            w.set_transient_for(win)
+            w.present()
+            restack_children(w)
 
 
 def run_dialog(dlg):

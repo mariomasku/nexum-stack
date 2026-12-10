@@ -351,7 +351,7 @@ class NvTerminal:
 
     def nv_sidebar(self):
         box = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "nv-lateral")
-        box.set_size_request(230, -1)
+        box.set_size_request(260, -1)
         self.side_box, self.tabs, self.tab_lists = box, {}, []
         # (los apartados, en una zona que se desplaza si no caben: el menú lateral no obliga a la ventana a ser más
         # alta que la pantalla; Correo y Terminal, fijos debajo)
@@ -362,8 +362,9 @@ class NvTerminal:
         box.pack_start(groups, True, True, 0)
         self.foot = label("", "nv-chico", "nv-tenue", xalign=0.5, wrap=True, max_width_chars=26, margin=12)
         box.pack_end(self.foot, False, False, 0)
-        # Abajo del todo, Correo y Terminal: son del programa, no de un proyecto (los crea nv_header)
+        # Abajo del todo, Registro de tareas, Correo y Terminal: son del programa, no de un proyecto (los crea nv_header)
         self.side_tools = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, margin_bottom=4), "nv-lateral-pie")
+        self.side_tools.pack_start(self.tasks_btn, False, False, 0)
         self.side_tools.pack_start(self.mail_btn, False, False, 0)
         self.side_tools.pack_start(self.term_btn, False, False, 0)
         box.pack_end(self.side_tools, False, False, 0)
@@ -387,15 +388,13 @@ class NvTerminal:
             for name, text, ic in items:
                 row = Gtk.ListBoxRow()
                 inner = Gtk.Box(spacing=12)
-                if look["marcas"] and name in ("docker", "node"):
+                if look["marcas"] and name in look["logotipos"] and name in ("docker", "node"):
                     # (su icono, como los demás, y al lado su logotipo de letras en lugar del nombre)
                     inner.pack_start(MonoLogo(ic[5:], 20, colored=look["color"]), False, False, 0)
                     inner.pack_start(BrandLogo("docker-letras" if name == "docker" else "node", 15 if name == "docker" else 20,
                                                mono=not look["color"]), False, False, 0)
                 else:
-                    if look["marcas"] and look["color"] and name == "versiones":
-                        w = BrandLogo("php", 20)
-                    elif ic.startswith("logo:"):
+                    if ic.startswith("logo:"):
                         # (en color, cada uno el suyo; si no, de un color, como los iconos del tema)
                         w = MonoLogo(ic[5:], 20, colored=look["color"] and ic != "logo:github")
                     else:
@@ -439,6 +438,12 @@ class NvTerminal:
                 self.nv_build_projects()
             return
         self.nv_sidebar_fill()
+
+    def nv_look_logo(self, key, on):
+        """Apariencia, una casilla de los logotipos: ese apartado con su logotipo (si están encendidos) o no."""
+        chosen = set(look_conf()["logotipos"])
+        (chosen.add if on else chosen.discard)(key)
+        self.nv_look_set("logotipos", chosen)
 
     def nv_apply_look(self):
         """Apariencia, tamaño y cristal, al momento. El tamaño: las letras con la resolución (gtk-xft-dpi, la de
@@ -494,8 +499,19 @@ class NvTerminal:
         lb = block("Iconos del menú lateral", "Cómo se dibujan los iconos de la columna de la izquierda")
         switch(lb, "Iconos en color", "Cada apartado con su color; apagado, de un color, como el texto",
                "color", look["color"])
-        switch(lb, "Logotipos de Docker, Node y PHP", "Con su logotipo y su tipografía en lugar del nombre",
-               "marcas", look["marcas"])
+        # Logotipos: el interruptor los enciende o los apaga; al pulsar la fila se despliega de cuáles (LOOK_LOGOS)
+        logos = ExpanderRow("Logotipos en el menú lateral",
+                            "Con su logotipo y su tipografía en lugar del nombre. Pulsa la fila para elegir cuáles")
+        s = Gtk.Switch(active=look["marcas"], valign=Gtk.Align.CENTER)
+        s.connect("notify::active", lambda w, _p: self.nv_look_set("marcas", w.get_active()))
+        logos.add_suffix(s)
+        for key, name in LOOK_LOGOS:
+            r = ActionRow(name, "%s con su logotipo" % name)
+            c = Gtk.CheckButton(active=key in look["logotipos"], valign=Gtk.Align.CENTER)
+            c.connect("toggled", lambda w, k=key: self.nv_look_logo(k, w.get_active()))
+            r.add_suffix(c)
+            logos.add_row(r)
+        lb.add(logos)
         lb = block("Tamaño y aspecto", "Más pequeña para que quepa más, y el aspecto de cristal")
         row = ActionRow("Tamaño de la ventana", "Letras, márgenes y botones. 100 %: el de siempre")
         zoom = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
@@ -508,7 +524,7 @@ class NvTerminal:
         switch(lb, "Cristal", "Paneles translúcidos sobre un fondo de color. Gasta algo más al redibujar la ventana, "
                "nada mientras no cambia", "cristal", look["cristal"])
         lb = block("Apartados del menú lateral",
-                   "Cuáles se ven en la columna de la izquierda (Proyectos, Ajustes y Sistema salen siempre)")
+                   "Cuáles se ven en la columna de la izquierda (Proyectos, Ajustes y Mantenimiento salen siempre)")
         # (en tres columnas, por orden: de arriba abajo y de izquierda a derecha)
         b = lb.get_parent()
         b.remove(lb)

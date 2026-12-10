@@ -60,7 +60,15 @@ class App2(NvBandeja,
         def dialog_hook(widget, *_):
             if isinstance(widget, Gtk.Window) and widget is not getattr(self, "win", None) \
                     and widget.get_window_type() == Gtk.WindowType.TOPLEVEL:
+                # (y encima de la modal que haya a la vista: si no, se quedaba debajo y sin poder usarse)
+                keep_on_top(widget, getattr(self, "win", None))
                 self.nv_fit_dialog(widget)
+                # (al esconderse o cerrarse, lo que cuelga de ella a la vista pasa a la de debajo, encima de todo; y la
+                # modal de debajo vuelve con el foco, si se lo ha llevado la principal)
+                if not getattr(widget, "nv_adopts", False):
+                    widget.nv_adopts = True
+                    widget.connect("unmap", lambda w: (adopt_orphans(w, getattr(self, "win", None)),
+                                                       regain_modal(w, getattr(self, "win", None))))
             return True
         # (al crearse su ventana, antes de verse: con «show», PyGObject se cae)
         GObject.add_emission_hook(Gtk.Widget, "realize", dialog_hook)
@@ -132,11 +140,14 @@ class App2(NvBandeja,
         self.page_nginx, self.nginx_page = new_page(940)
         self.nginx_data = None
         self.page_vers, self.vers_page = new_page(900)
+        # (la bandeja del correo de pruebas: la abre el botón Correo del menú lateral; su configuración, en Ajustes)
+        self.page_mail, self.mail_page = new_page(900)
+        self.mail_page_key = None
         # (sin fundido: la pestaña elegida sale al momento)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
         for name, w in [("proyectos", self.page_projects), ("repos", self.page_repos), ("versiones", self.page_vers),
                         ("bbdd", self.page_dbs), ("docker", self.page_docker), ("node", self.page_node), ("nginx", self.page_nginx),
-                        ("dominios", self.page_hosts), ("config", self.tools_wrap)]:
+                        ("dominios", self.page_hosts), ("config", self.tools_wrap), ("correo", self.page_mail)]:
             self.stack.add_named(w, name)
         body = Gtk.Box()
         body.pack_start(self.nv_sidebar(), False, False, 0)
@@ -157,6 +168,8 @@ class App2(NvBandeja,
         for box in (self.db_box, self.vers_page):
             self.loading(box)
         self.win.show_all()
+        # (al volver de junto al reloj, los diálogos que se quedaron abiertos, encima de ella otra vez)
+        self.win.connect("map", lambda w: GLib.idle_add(lambda: (restack_children(w), False)[1]))
         # (la barra de arriba y la de abajo como diga Apariencia: visor arriba o clásico)
         self.nv_visor_layout()
         # (abierta al iniciar sesión y con el icono junto al reloj: se queda en él; se esconde antes de que
@@ -286,7 +299,7 @@ class App2(NvBandeja,
         mail_id = os.environ.get("LVM_DEMO_CORREO_ID", "")
         if DEMO and re.fullmatch(r"[A-Za-z0-9]{6,40}", mail_id):
             def open_mail():
-                self.nv_tools_show("Correo de pruebas (Mailpit)")
+                self.show_tab("correo")
                 # (el visor se crea al verse el apartado: aquí, ya, para abrir el correo en él)
                 if getattr(self, "mail_holder", None) is not None:
                     self.nv_mail_attach(self.mail_holder)

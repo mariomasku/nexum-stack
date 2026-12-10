@@ -31,11 +31,22 @@ class NvConfiguracion:
                 narrow(w, 30)
             elif isinstance(w, Gtk.Entry):
                 w.set_width_chars(30)
-        view = nv_button("text-x-generic-symbolic", "Ver fichero de hosts",
-                         "Ver %s" % (self.data["hosts"] if self.data else "/etc/hosts"),
-                         self.on_view_hosts)
+        # (los dos ficheros se editan desde aquí: una copia que se aplica con Aplicar, con la contraseña)
+        vhosts = nv_button("text-x-generic-symbolic", "Virtual hosts",
+                           "Editar %s" % ("/opt/lampp/etc/extra/httpd-vhosts.conf" if DEMO else self.data["vhosts"] if self.data
+                                          else "los virtual hosts"), lambda *_: self.on_vhosts())
+        hosts = nv_button("text-x-generic-symbolic", "Hosts del sistema",
+                          "Editar %s" % ("/etc/hosts" if DEMO else self.data["hosts"] if self.data else "/etc/hosts"),
+                          lambda *_: self.on_hosts())
+        chrome = nv_button("web-browser-symbolic", "Aviso en Chrome",
+                           "La extensión de Chrome que avisa, en la propia página (un marco rojo con «COPIA LOCAL»), "
+                           "de que una web de verdad es tu copia local: su dominio, falseado. Se prepara en "
+                           "~/nexum-extension-chrome y se carga una vez en Chrome", self.on_chrome_extension)
+        buttons = Gtk.Box(spacing=8)
+        for b in (chrome, vhosts, hosts):
+            buttons.pack_start(b, False, False, 0)
         self.nv_page_title(self.hosts_box, "network-workgroup-symbolic", "Dominios y hosts",
-                           "Los dominios de los vhosts y los que se llevan a este equipo en /etc/hosts", view)
+                           "Los dominios de los vhosts y los que se llevan a este equipo en /etc/hosts", buttons)
 
     def on_hosts_data(self, rc, out):
         old = self.hosts
@@ -116,29 +127,37 @@ class NvConfiguracion:
         self.nv_tools_title()
 
     # Apartados de Configuración: su nombre en la columna de la izquierda, su icono y el orden (los que no
-    # estén aquí, al final)
-    # (General, de Ajustes: la configuración del programa. Mantenimiento, de Sistema: sus registros de errores, los
-    # parches nuevos, la versión nueva del programa y su icono)
+    # estén aquí, al final). En Ajustes, lo que se configura; en Mantenimiento (config_tab_of), lo que solo se mira,
+    # se comprueba o se limpia
     TOOLS_SECTIONS = [("General", "General", "preferences-system-symbolic"),
-                      ("Mantenimiento", "Mantenimiento", "system-software-install-symbolic"),
-                      ("Registro de tareas", "Registro de tareas", "document-open-recent-symbolic"),
-                      ("Configuración", "Vhosts y hosts", "network-workgroup-symbolic"),
+                      ("Apariencia", "Apariencia", "preferences-desktop-appearance-symbolic"),
+                      ("Carpetas", "Carpetas", "folder-symbolic"),
                       ("Seguridad entre webs", "Seguridad entre webs", "security-high-symbolic"),
+                      ("Nginx", "Nginx", "logo:nginx"),
+                      ("Docker", "Docker", "logo:docker"),
+                      ("Túnel de Cloudflare", "Túnel de Cloudflare", "network-transmit-receive-symbolic"),
                       ("Correo de pruebas (Mailpit)", "Correo de pruebas", "mail-unread-symbolic"),
                       ("Administrador de pruebas", "Administrador de pruebas", "avatar-default-symbolic"),
-                      ("Docker", "Docker", "logo:docker"),
-                      ("Nginx", "Nginx", "logo:nginx"),
-                      ("Túnel de Cloudflare", "Túnel de Cloudflare", "network-transmit-receive-symbolic"),
                       ("GitHub (Repositorios)", "GitHub", "logo:github"),
-                      ("Apariencia", "Apariencia", "preferences-desktop-appearance-symbolic"),
+                      ("Registro de tareas", "Registro de tareas", "document-open-recent-symbolic"),
+                      ("Registro de errores", "Registro de errores", "dialog-error-symbolic"),
+                      ("Actualizaciones", "Actualizaciones", "software-update-available-symbolic"),
                       ("Limpieza", "Limpieza", "edit-clear-all-symbolic"),
-                      ("Carpetas", "Carpetas", "folder-symbolic"),
                       ("XAMPP sin registrar", "XAMPP sin registrar", "drive-harddisk-symbolic"),
                       ("Información", "Información", "help-about-symbolic")]
-    # Lo que va junto en Mantenimiento (de Sistema), cada uno en su bloque con su título, en este orden
-    GENERAL_PARTS = ["Registro de errores", "Parches nuevos", "Programa"]
-    GENERAL_DESC = ("Los registros de errores de la web cargada y de Apache, los parches nuevos de lo que usa Nexum y el "
-                    "propio programa")
+    # El grupo de cada apartado en la columna (su título, encima del primero de ellos)
+    TOOLS_GROUPS = {"General": "PROGRAMA", "Apariencia": "PROGRAMA", "Carpetas": "PROGRAMA",
+                    "Seguridad entre webs": "SERVIDOR Y DOMINIOS",
+                    "Nginx": "SERVIDOR Y DOMINIOS", "Docker": "SERVIDOR Y DOMINIOS",
+                    "Túnel de Cloudflare": "SERVIDOR Y DOMINIOS",
+                    "Correo de pruebas (Mailpit)": "PRUEBAS", "Administrador de pruebas": "PRUEBAS",
+                    "GitHub (Repositorios)": "CUENTAS",
+                    "Registro de tareas": "REGISTROS", "Registro de errores": "REGISTROS",
+                    "Actualizaciones": "ACTUALIZACIONES Y LIMPIEZA", "Limpieza": "ACTUALIZACIONES Y LIMPIEZA",
+                    "XAMPP sin registrar": "ACTUALIZACIONES Y LIMPIEZA", "Información": "INFORMACIÓN"}
+    # Lo que va junto en Actualizaciones (de Mantenimiento), cada uno en su bloque con su título, en este orden
+    GENERAL_PARTS = ["Parches nuevos", "Programa"]
+    GENERAL_DESC = "Los parches nuevos de lo que usa Nexum y las versiones nuevas del propio programa"
 
     def nv_tools_sections(self):
         """Configuración en dos columnas: a la izquierda, los encabezados de sus apartados; a la derecha, lo que
@@ -184,20 +203,20 @@ class NvConfiguracion:
                         g.reorder_child(desc, 1)
                         break
                 gen.pack_start(g, False, False, 0)
-            found.append(("Mantenimiento", -1, gen))
+            found.append(("Actualizaciones", -1, gen))
         found.sort(key=lambda x: (order.get(x[0], len(order)), x[1]))
         stack = Gtk.Stack(vhomogeneous=False, hhomogeneous=False, hexpand=True,
                           transition_type=Gtk.StackTransitionType.NONE)
         nav = css(Gtk.ListBox(valign=Gtk.Align.START), "nv-nav", "nv-subnav")
         rows = {}
-        self.tools_desc = {"Mantenimiento": self.GENERAL_DESC}
+        self.tools_desc = {"Actualizaciones": self.GENERAL_DESC}
         self.tools_extra = {}
         for title, _n, g in found:
             if title in rows:
                 continue
             # (su nombre va en el título grande de arriba: aquí, sin repetirlo; su explicación, debajo de él.
             # General no: cada uno de sus bloques lleva el suyo)
-            tlbl = None if title == "Mantenimiento" else next((w for w in self.nv_walk(g) if isinstance(w, Gtk.Label)
+            tlbl = None if title == "Actualizaciones" else next((w for w in self.nv_walk(g) if isinstance(w, Gtk.Label)
                                                          and w.get_style_context().has_class("grupo-titulo")), None)
             if tlbl is not None:
                 head = tlbl.get_parent()
@@ -239,34 +258,43 @@ class NvConfiguracion:
                 stack.set_visible_child_name(row.section)
                 self.nv_tools_title()
         nav.connect("row-selected", picked)
+
+        # (el título de su grupo, TOOLS_GROUPS, encima del primero de cada grupo que se ve: GTK pasa en before el de
+        # encima que se ve, así que vale igual para Ajustes que para Mantenimiento)
+        def header(row, before):
+            g = self.TOOLS_GROUPS.get(row.section, "")
+            if not g or (before is not None and self.TOOLS_GROUPS.get(before.section, "") == g):
+                row.set_header(None)
+                return
+            h = label(g, "nv-seccion", xalign=0, margin_start=12, margin_top=4 if before is None else 16, margin_bottom=2)
+            h.show()
+            row.set_header(h)
+        nav.set_header_func(header)
         if not hasattr(self, "tools_last"):
             self.tools_last = {}
         for w in self.tools_side.get_children():
             w.destroy()
-        self.tools_side_title = label("AJUSTES", "nv-seccion", margin_start=22, margin_top=16, margin_bottom=2)
-        self.tools_side.pack_start(self.tools_side_title, False, False, 0)
+        nav.set_margin_top(12)
         self.tools_side.pack_start(nav, False, False, 0)
         self.tools_side.show_all()
         self.tools_box.pack_start(stack, True, True, 0)
         self.tools_nav = rows
         stack.show_all()
-        # (la de la pestaña abierta, Ajustes o Sistema, con sus apartados)
+        # (la de la pestaña abierta, Ajustes o Mantenimiento, con sus apartados)
         tab = getattr(self, "tools_tab", None) or config_tab_of(getattr(self, "tools_section", None))
         self.nv_tools_group(tab)
 
     def nv_tools_group(self, tab):
-        """Ajustes o Sistema: en la columna de los apartados, solo los suyos (config_tab_of), y abierto el último
-        que se miró en ella (o el apartado pedido con nv_tools_show, o el primero)."""
+        """Ajustes o Mantenimiento: en la columna de los apartados, solo los suyos (config_tab_of), con los títulos de
+        sus grupos, y abierto el último que se miró en ella (o el apartado pedido con nv_tools_show, o el primero)."""
         self.tools_tab = tab
         rows = getattr(self, "tools_nav", None)
         if not rows:
             return
-        title = getattr(self, "tools_side_title", None)
-        if title is not None:
-            title.set_label("SISTEMA" if tab == "sistema" else "AJUSTES")
         mine = [t for t, row in rows.items() if config_tab_of(t) == tab]
         for t, row in rows.items():
             row.set_visible(t in mine)
+        next(iter(rows.values())).get_parent().invalidate_headers()
         last = getattr(self, "tools_last", {})
         sec = getattr(self, "tools_section", None)
         want = sec if config_tab_of(sec) == tab and sec in mine else last.get(tab)
@@ -463,7 +491,7 @@ class NvConfiguracion:
         ("registros-versiones", "Registros de las versiones",
          "Lo que apunta cada versión de PHP: Apache (las visitas y los errores, también los de cada web), PHP-FPM, "
          "los errores de PHP y MariaDB. Están en la carpeta logs de cada /opt/lampp-<versión> (el de MariaDB, "
-         "con sus datos). Sirven para buscar por qué falla una web (Sistema, Mantenimiento, Registro de "
+         "con sus datos). Sirven para buscar por qué falla una web (Mantenimiento, Registro de "
          "errores). Se vacían, no se borran: Apache, PHP y MariaDB siguen escribiendo en ellos sin pararse. Solo "
          "se pierde lo que decían hasta ahora; las webs y sus BBDD no cambian.",
          "se vacían los registros de Apache, PHP-FPM, PHP y MariaDB de cada versión (siguen en marcha)", True),
@@ -575,11 +603,11 @@ class NvConfiguracion:
                       on_done=lambda *_: self.build_tools())
 
     def nv_tools_show(self, section):
-        """Abre Configuración en ese apartado (su título, como en TOOLS_SECTIONS). Uno de los bloques de Mantenimiento
-        (GENERAL_PARTS): Mantenimiento, con ese bloque arriba."""
+        """Abre Configuración en ese apartado (su título, como en TOOLS_SECTIONS). Uno de los bloques de Actualizaciones
+        (GENERAL_PARTS): Actualizaciones, con ese bloque arriba."""
         part = section if section in self.GENERAL_PARTS else None
         if part:
-            section = "Mantenimiento"
+            section = "Actualizaciones"
         self.tools_section = section
         self.show_tab(config_tab_of(section))
         row = getattr(self, "tools_nav", {}).get(section)
@@ -909,7 +937,7 @@ class NvConfiguracion:
             row = ActionRow("Conviene ponerlos: son parches de seguridad",
                             "\n".join("• " + i for i in shown) + "\n\nLo de ahora sigue funcionando mientras se actualiza "
                             "(se puede seguir en segundo plano). Si no quieres cambiar nada, «Ahora no» lo deja hasta "
-                            "que salga otro parche; siguen en Sistema, Mantenimiento, Parches nuevos.")
+                            "que salga otro parche; siguen en Mantenimiento, Actualizaciones, Parches nuevos.")
             row.add_prefix(icon("software-update-available-symbolic", 18))
             later = Gtk.Button(label="Ahora no", valign=Gtk.Align.CENTER)
             later.connect("clicked", lambda *_: (self.warn_btn.get_popover().popdown(), updates_ignore(res["items"]),

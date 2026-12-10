@@ -140,26 +140,6 @@ def host_switch_tip(h):
     return "Host falseado" if h["fake"] else "Falsear Host"
 
 
-def hosts_view_text(hosts, path, vhosts, text):
-    """Lo que enseña el visor del fichero de hosts: los dominios que se pueden falsear (los que tienen
-    vhost, estén o no en el fichero) y, debajo, el fichero tal cual."""
-    head = ["# DOMINIOS QUE SE PUEDEN FALSEAR (tienen vhost%s)" % (" en %s" % vhosts if vhosts else "")]
-    states = []
-    for h in hosts:
-        local = h["name"].lower().endswith(".local")
-        states.append(("encendido" if h["fake"] else "apagado") if local
-                      else ("falseado" if h["fake"] else "sin falsear"))
-    state_w = max([len(x) for x in states] or [0])
-    name_w = max([len(h["name"]) for h in hosts] or [0])
-    for h, state in zip(hosts, states):
-        head.append("#   %s  %s  ->  %s" % (state.ljust(state_w), h["name"].ljust(name_w),
-                                            h["folder"] or "sin carpeta"))
-    if not hosts:
-        head.append("#   (ninguno)")
-    head += ["#", "# CONTENIDO DE %s" % path, ""]
-    return "\n".join(head) + "\n" + text
-
-
 def project_folders():
     """Carpetas de proyectos de /opt/htdocs (sin enlaces como web.local ni ocultas)."""
     try:

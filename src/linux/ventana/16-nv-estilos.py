@@ -566,6 +566,10 @@ TECH_NAMES = {"wordpress": "WordPress", "prestashop": "PrestaShop", "laravel": "
               "vite": "Vite", "node": "Node.js", "php": "PHP", "html5": "HTML"}
 
 
+# El logotipo de cada tipo de proyecto de Node (el kind de gui-node); los demás, el de Node
+NODE_KIND_LOGO = {"Astro": "astro", "Next": "nextdotjs", "Nuxt": "nuxtdotjs", "SvelteKit": "svelte", "Vite": "vite"}
+
+
 def project_tech(x):
     """El logotipo de con qué está hecho el proyecto x (de gui-proyectos), o None si no se sabe."""
     t = (x or {}).get("tech", "")

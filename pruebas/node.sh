@@ -198,4 +198,10 @@ else
     check "Linux: el boton de Compartir cambia con el tunel" 'grep -qF "self.nv_node_render, self.build_tools" "$SRC"'
     check "Linux: con su lista de pasos" 'grep -q "\[\"node-arrancar\", p\[\"folder\"\], mode\], progress=True" "$SRC"'
 fi
+# (1.67.0) Cada proyecto de Node, con el logotipo de con qué está hecho (Astro, Next, Nuxt, SvelteKit, Vite; si no, Node)
+if grep -q "LVM_SWIFT" "$SRC"; then
+    check "Mac: cada proyecto de Node, con el logotipo de con qué está hecho (1.67.0)" 'grep -qF "let NODE_KIND_LOGO: [String: String] = [\"Astro\": \"astro\", \"Next\": \"nextdotjs\", \"Nuxt\": \"nuxtdotjs\", \"SvelteKit\": \"svelte\"," "$SRC" && grep -qF "let made = NODE_KIND_LOGO[p.kind] ?? \"node\"" "$SRC" && grep -qF "BrandLogo(name: made, size: 18).tip(\"Hecho con \" + (TECH_NAMES[made] ?? made))" "$SRC"'
+else
+    check "Linux: cada proyecto de Node, con el logotipo de con qué está hecho (1.67.0)" 'grep -qF "NODE_KIND_LOGO = {\"Astro\": \"astro\", \"Next\": \"nextdotjs\", \"Nuxt\": \"nuxtdotjs\", \"SvelteKit\": \"svelte\", \"Vite\": \"vite\"}" "$SRC" && grep -qF "t = NODE_KIND_LOGO.get(p[\"kind\"], \"node\")" "$SRC"'
+fi
 exit $fail
