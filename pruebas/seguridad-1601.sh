@@ -95,7 +95,7 @@ EOF
 fi
 
 # --- Actualizar proyecto: un .tar.gz que dice traer mas de lo que cabe no se abre
-eval "$(sed -n "/^PROJECT_CODE_PY='/,/^'\$/p" "$SRC")"
+eval "$(sed -n "/^GROUP_FILES_PY='/,/^'\$/p; /^PROJECT_CODE_PY='/,/^'\$/p" "$SRC")"
 python3 -I - "$W/grande.tar.gz" <<'EOF'
 import gzip, sys, tarfile
 i = tarfile.TarInfo("web/enorme.bin")
@@ -104,7 +104,7 @@ with gzip.open(sys.argv[1], "wb") as f:
     f.write(i.tobuf(format=tarfile.GNU_FORMAT))
 EOF
 mkdir -p "$W/proyecto" "$W/tmp"
-out=$(python3 -I -c "$PROJECT_CODE_PY" "$W/proyecto" "$W/grande.tar.gz" fusionar "" "$W/tmp" 0 2>&1); rc=$?
+out=$(python3 -I -c "$GROUP_FILES_PY$PROJECT_CODE_PY" "$W/proyecto" "$W/grande.tar.gz" fusionar "" "$W/tmp" 0 2>&1); rc=$?
 check "actualizar-proyecto: un .tar.gz mas grande que el espacio libre no se abre" '[ $rc -ne 0 ] && grep -q "No cabe" <<< "$out" && [ -z "$(ls -A "$W/proyecto")" ]' || echo "$out" | tail -3
 
 if grep -q "^def copy_check(warn=" "$SRC"; then

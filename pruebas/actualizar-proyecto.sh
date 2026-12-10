@@ -7,7 +7,8 @@ SRC=$1 HERE=$(cd "$(dirname "$0")" && pwd)
 grep -q "^function project_update()" "$SRC" || { echo "  ok    (sin Actualizar proyecto)"; exit 0; }
 W=$(mktemp -d "$TMPBASE/actualizar.XXXXXX") || exit 1
 trap 'rm -rf "${W:?}"' EXIT
-CODE=$( eval "$(sed -n "/^PROJECT_CODE_PY='/,/^'\$/p" "$SRC")"; printf '%s' "$PROJECT_CODE_PY" )
+eval "$(sed -n "/^GROUP_FILES_PY='/,/^'\$/p; /^PULL_GONE_PY='/,/^'\$/p" "$SRC")"
+CODE=$GROUP_FILES_PY$( eval "$(sed -n "/^PROJECT_CODE_PY='/,/^'\$/p" "$SRC")"; printf '%s' "$PROJECT_CODE_PY" )
 P=$W/htdocs/proyecto
 fresh() {
     rm -rf "${W:?}/htdocs" "${W:?}/copias" "${W:?}/tmp"
@@ -32,23 +33,23 @@ fresh; out=$(go "$W/normal.zip" fusionar); rc=$?
 check "fusionar (.zip): copia lo que trae, de dentro de public_html" '[ $rc -eq 0 ] && [ "$(cat "$P/index.php")" == nuevo ] && [ "$(cat "$P/wp-content/tema.php")" == tema ] && [ ! -e "$P/public_html" ]'
 check "fusionar: deja lo que no trae y .git" '[ -f "$P/antiguo/solo-aqui.php" ] && [ -f "$P/wp-content/uploads/foto.jpg" ] && [ "$(cat "$P/.git/config")" == repo ]'
 check "lo sustituido queda en las copias; lo igual ni se copia" '[ "$(cat "$W/copias/index.php")" == viejo ] && [ ! -e "$W/copias/igual.txt" ] && ! grep -q "│   Iguales" <<< "$out" && grep -q "Lo que se ha sustituido o quitado esta en" <<< "$out"'
-check "el registro: el recuadro con las cuentas (los títulos sin números y sin los iguales, 1.60.14) y, debajo, cada apartado con sus primeros (1.60.7)" 'grep -q "^  Modificados: se sustituyen · 1 fichero$" <<< "$out" && grep -q "^      ~ index.php$" <<< "$out" && grep -q "^  Nuevos: se copian · " <<< "$out" && grep -qE "│   Modificados: se sustituyen +1 │" <<< "$out" && grep -q "Código de producción" <<< "$out" && grep -qE "│ VIENEN EN EL CÓDIGO +│" <<< "$out" && grep -qE "│ SOLO EN TU CARPETA \(no vienen\) +│" <<< "$out" && grep -qE "│   Se dejan como están \(fusionar\) +[1-9]" <<< "$out" && [ "$(grep -n "^VIENEN EN EL CÓDIGO$" <<< "$out" | cut -d: -f1)" -gt "$(grep -n "└" <<< "$out" | cut -d: -f1)" ]' || echo "$out" | tail -15
+check "el registro: el recuadro con las cuentas (los títulos sin números y sin los iguales, 1.60.14) y, debajo, cada apartado con sus primeros (1.60.7)" 'grep -q "^HAN CAMBIADO EN TU ORDENADOR: 3 ficheros$" <<< "$out" && grep -q "^      ~ index.php$" <<< "$out" && grep -qE "│   Modificados: se sustituyen +1 │" <<< "$out" && grep -q "Código de producción" <<< "$out" && grep -qE "│ VIENEN EN EL CÓDIGO +│" <<< "$out" && grep -qE "│ SOLO EN TU CARPETA \(no vienen\) +│" <<< "$out" && grep -qE "│   Se dejan como están \(fusionar\) +[1-9]" <<< "$out" && [ "$(grep -n "^HAN CAMBIADO EN TU ORDENADOR" <<< "$out" | cut -d: -f1)" -gt "$(grep -n "└" <<< "$out" | cut -d: -f1)" ]' || echo "$out" | tail -15
 # Lo que no viene: hasta 25, una a una; con mas, por carpetas y la lista entera a un fichero (1.57.49)
-check "registro: lo que no viene, bajo SOLO EN TU CARPETA y con una linea en blanco delante" 'grep -q "^      · antiguo/[^ ]*$" <<< "$out" && grep -B1 "^  Se dejan como están (fusionar) · " <<< "$out" | head -1 | grep -q "^$" && grep -q "^SOLO EN TU CARPETA (no vienen)$" <<< "$out"' 
+check "registro: lo que no viene, bajo SOLO EN TU ORDENADOR y con una linea en blanco delante" 'grep -q "^      · antiguo/[^ ]*$" <<< "$out" && grep -B1 "^SOLO EN TU ORDENADOR (no vienen del servidor): 2 ficheros$" <<< "$out" | head -1 | grep -q "^$"' || echo "$out"
 fresh; mkdir -p "$P/viejos"; for i in $(seq 1 30); do echo x > "$P/viejos/f$i.php"; done
 out=$(python3 -I -c "$CODE" "$P" "$W/normal.zip" fusionar "$W/copias" "$W/tmp" 0 "$W/informes/proyecto-registro-1" 2>&1)
-check "registro: la lista entera de lo que no viene, en un fichero" 'grep -q "^      · viejos/... (30)$" <<< "$out" && ! grep -q "viejos/f1.php" <<< "$out" && grep -q "^    Todos ([0-9]*): $W/informes/proyecto-registro-1-no-vienen-se-dejan.txt" <<< "$out" && [ "$(grep -c "^viejos/f" "$W/informes/proyecto-registro-1-no-vienen-se-dejan.txt")" = 30 ]' || echo "$out" | tail -25
+check "registro: la lista entera de lo que no viene, en un fichero" 'grep -q "^      · viejos/... (30)$" <<< "$out" && ! grep -q "viejos/f1.php" <<< "$out" && grep -q "^    La lista entera ([0-9]*): $W/informes/proyecto-registro-1-no-vienen-se-dejan.txt" <<< "$out" && [ "$(grep -c "^viejos/f" "$W/informes/proyecto-registro-1-no-vienen-se-dejan.txt")" = 30 ]' || echo "$out" | tail -25
 fresh; mkdir -p "$P/viejos"; for i in $(seq 1 30); do echo x > "$P/viejos/f$i.php"; done
 out=$(python3 -I -c "$CODE" "$P" "$W/normal.zip" fusionar "$W/copias" "$W/tmp" 1 "$W/informes/simulado" 2>&1)
 check "registro: en simulacion no guarda la lista" '[ ! -e "$W/informes/simulado-no-vienen-se-dejan.txt" ]'
 fresh; mkdir -p "$W/muchos"; for i in $(seq 1 8); do echo n > "$W/muchos/n$i.php"; echo v > "$P/m$i.php"; echo n > "$W/muchos/m$i.php"; done
 out=$(python3 -I -c "$CODE" "$P" "$W/muchos" fusionar "$W/copias" "$W/tmp" 0 "$W/informes/primeros" 2>&1)
-check "registro: de nuevos y modificados, hasta 7 líneas de cada uno (1.60.10) y sus listas enteras (1.60.7); juntos, ni línea ni lista (1.60.17)" '[ "$(grep -c "^      + n" <<< "$out")" = 7 ] && [ "$(grep -c "^      ~ m" <<< "$out")" = 7 ] && [ "$(grep -c "^      ... y 1 fichero más$" <<< "$out")" = 2 ] && grep -q "^  Nuevos: se copian · 8 ficheros$" <<< "$out" && [ "$(grep -c "^n" "$W/informes/primeros-nuevos.txt")" = 8 ] && [ "$(grep -c "^m" "$W/informes/primeros-modificados.txt")" = 8 ] && [ ! -e "$W/informes/primeros-nuevos-y-modificados.txt" ] && ! grep -q "Nuevos y modificados" <<< "$out"' || echo "$out" | head -30
+check "registro: de nuevos y modificados, hasta 7 líneas de cada uno (1.60.10) y sus listas enteras (1.60.7); juntos, ni línea ni lista (1.60.17)" '[ "$(grep -c "^      + n" <<< "$out")" = 7 ] && [ "$(grep -c "^      ~ m" <<< "$out")" = 7 ] && [ "$(grep -c "^      ... y 1 fichero más$" <<< "$out")" = 2 ] && grep -q "^HAN CAMBIADO EN TU ORDENADOR: 16 ficheros$" <<< "$out" && [ "$(grep -c "^n" "$W/informes/primeros-nuevos.txt")" = 8 ] && [ "$(grep -c "^m" "$W/informes/primeros-modificados.txt")" = 8 ] && [ ! -e "$W/informes/primeros-nuevos-y-modificados.txt" ] && ! grep -q "Nuevos y modificados" <<< "$out"' || echo "$out" | head -30
 check "no quedan ficheros a medias ni el temporal" '[ -z "$(find "$P" -name ".lvm-parte-*")" ] && [ -z "$(ls -A "$W/tmp")" ]'
 
 fresh; out=$(go "$W/normal.tgz" sobrescribir); rc=$?
 check "sobrescribir (.tar.gz): quita lo que no trae, a las copias" '[ $rc -eq 0 ] && [ ! -e "$P/antiguo" ] && [ ! -e "$P/wp-content/uploads" ] && [ -f "$W/copias/antiguo/solo-aqui.php" ] && [ -f "$W/copias/wp-content/uploads/foto.jpg" ]'
-check "sobrescribir: lo quitado sale en el registro, con los ficheros de cada carpeta" 'grep -q "^      - antiguo/" <<< "$out" && grep -qE "│   Se quitan \(sobrescribir\) +[1-9]" <<< "$out" && grep -q "^  Se quitan (sobrescribir) · " <<< "$out"' || echo "$out" | tail -15
+check "sobrescribir: lo quitado sale en el registro, con los ficheros de cada carpeta" 'grep -q "^      - antiguo/" <<< "$out" && grep -qE "│   Se quitan \(sobrescribir\) +[1-9]" <<< "$out" && grep -q "^  Has elegido «Sobrescribir»: se han quitado" <<< "$out"' || echo "$out" | tail -15
 check "sobrescribir: .git no se toca" '[ "$(cat "$P/.git/config")" == repo ] && [ ! -e "$W/copias/.git" ]'
 check "sobrescribir: lo que trae se queda" '[ "$(cat "$P/index.php")" == nuevo ] && [ "$(cat "$P/igual.txt")" == igual ] && [ -x "$P/run.sh" ]'
 
@@ -73,7 +74,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     z.writestr(i, "/etc/passwd")
 EOF
 fresh; out=$(go "$W/malo.zip" fusionar)
-check "zip: .. y rutas absolutas no salen de la carpeta; los enlaces no se crean" '[ -f "$P/bien.php" ] && [ ! -e "$W/fuera-zip.txt" ] && [ ! -e "$W/htdocs/fuera-zip.txt" ] && [ ! -e "$ABS" ] && [ ! -L "$P/enlace" ] && [ ! -e "$P/enlace" ] && grep -q "no se han copiado" <<< "$out"'
+check "zip: .. y rutas absolutas no salen de la carpeta; los enlaces no se crean" '[ -f "$P/bien.php" ] && [ ! -e "$W/fuera-zip.txt" ] && [ ! -e "$W/htdocs/fuera-zip.txt" ] && [ ! -e "$ABS" ] && [ ! -L "$P/enlace" ] && [ ! -e "$P/enlace" ] && grep -q "^No copiados: 3\." <<< "$out"'
 python3 -I - "$W/malo.tar" "$W" <<'EOF'
 import io, sys, tarfile
 with tarfile.open(sys.argv[1], "w") as t:
@@ -138,7 +139,7 @@ fi
 
 # El orden de los pasos, y que un fallo pare los siguientes
 extract "$SRC" project_update gui_project_git project_config_db project_config_local || exit 1
-PROJECT_CODE_PY=$CODE
+PROJECT_CODE_PY=${CODE#"$GROUP_FILES_PY"}
 HTDOCS_DIR=$W/htdocs HOME=$W/casa LOG_DIR=$W/casa/.nexum COPIES_DIR=$W/casa/nexum-backups DRY=0 SUDO="" GIT_KNOWN_HOSTS=x
 mkdir -p "$HOME"
 valid_project() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]]; }
@@ -307,13 +308,21 @@ G=$W/git; mkdir -p "$G"
     && echo d > d && git add -A && git -c user.name=x -c user.email=x@x.test commit -qm 2 )
 b=$(git -C "$G/c" rev-parse HEAD); git -C "$G/c" pull -q 2> /dev/null
 out=$(repo_pull_summary "$G/c" "$b")
-check "pull: solo lista los que ya no trae (borrados), con su recuadro" '! grep -q "^  + d$" <<< "$out" && ! grep -q "^  ~ b$" <<< "$out" && grep -q "^  - c$" <<< "$out" && grep -q "^Ya no los trae (borrados en GitHub): 1 fichero$" <<< "$out" && grep -qE "│ Nuevos +1 │" <<< "$out" && grep -qE "│ Sin tocar +1 │" <<< "$out" && grep -qE "Ficheros del repositorio \(total\) +3 │" <<< "$out"' || echo "$out"
+check "pull: solo lista los que ya no trae (borrados), con su recuadro" '! grep -q "^  + d$" <<< "$out" && ! grep -q "^  ~ b$" <<< "$out" && grep -q "^    - c$" <<< "$out" && grep -q "^QUITADOS DE TU ORDENADOR: 1 fichero$" <<< "$out" && grep -q "^  1 fichero que git NO ignora$" <<< "$out" && grep -qE "│ Nuevos +1 │" <<< "$out" && grep -qE "│ Sin tocar +1 │" <<< "$out" && grep -qE "Ficheros del repositorio \(total\) +3 │" <<< "$out"' || echo "$out"
 ( cd "$G/o" && mkdir -p tema && for i in $(seq 1 30); do echo $i > tema/t$i; done && git add -A && git -c user.name=x -c user.email=x@x.test commit -qm 3 \
     && git rm -rq tema && git -c user.name=x -c user.email=x@x.test commit -qm 4 )
 b=$(git -C "$G/c" rev-parse HEAD); git -C "$G/c" pull -q 2> /dev/null; git -C "$G/c" pull -q 2> /dev/null
 b2=$(git -C "$G/c" rev-parse HEAD~1)
 out=$(LOG_DIR=$W/nexum LISTS_DIR=$W/nexum-listas repo_pull_summary "$G/c" "$b2")
-check "pull: con mas de 25 borrados, por carpetas y la lista entera en un fichero" 'grep -q "^  - tema/ (30 ficheros)$" <<< "$out" && ! grep -q "tema/t1$" <<< "$out" && f=$(ls "$W"/nexum-listas/c-*-borrados-en-github.txt) && ! ls "$W"/backups > /dev/null 2>&1 && [ "$(grep -c "^tema/t" "$f")" = 30 ]' || echo "$out"
+check "pull: con mas de 25 borrados, por carpetas y la lista entera en un fichero" 'grep -q "^    - tema/... (30)$" <<< "$out" && ! grep -q "tema/t1$" <<< "$out" && f=$(ls "$W"/nexum-listas/c-*-borrados-en-github.txt) && ! ls "$W"/backups > /dev/null 2>&1 && [ "$(grep -c "^tema/t" "$f")" = 30 ]' || echo "$out"
+# (1.67.5) Lo quitado que ahora deja fuera el .gitignore, aparte de lo que no; todo node_modules, en una línea
+( cd "$G/o" && mkdir -p t/node_modules/.bin t/node_modules/x/y img && for i in $(seq 1 9); do echo $i > t/node_modules/p$i; echo $i > img/i$i; done \
+    && echo 1 > t/node_modules/.bin/z && echo 1 > t/node_modules/x/y/z && git add -A && git -c user.name=x -c user.email=x@x.test commit -qm 5 )
+git -C "$G/c" pull -q 2> /dev/null; b=$(git -C "$G/c" rev-parse HEAD)
+( cd "$G/o" && git rm -rq t img && echo node_modules/ > .gitignore && git add -A && git -c user.name=x -c user.email=x@x.test commit -qm 6 )
+git -C "$G/c" pull -q 2> /dev/null
+out=$(LISTS_DIR=$W/nexum-listas2 repo_pull_summary "$G/c" "$b")
+check "pull: lo que ahora se ignora, aparte, y todo node_modules en una línea (1.67.5)" 'grep -A1 "^  11 ficheros que ahora git ignora$" <<< "$out" | grep -qx "    - t/node_modules/... (11)" && grep -A1 "^  9 ficheros que git NO ignora$" <<< "$out" | grep -qx "    - img/... (9)" && [ "$(grep -c "^t/\|^img/" "$W"/nexum-listas2/c-*)" = 20 ]' || echo "$out"
 out=$(repo_pull_summary "$G/c" "$(git -C "$G/c" rev-parse HEAD)")
 check "pull: si ya estaba al dia, lo dice" 'grep -q "ya estaba al día" <<< "$out"'
 widths=$(summary_box "Título" "Uno|1" "Ya no están|12345" | while IFS= read -r l; do echo ${#l}; done | sort -u | wc -l)
@@ -322,8 +331,8 @@ check "Los iconos de Reicon llevan su licencia MIT" 'grep -q "Copyright (c) 2025
 if grep -q "^let ERROR_LOG = " "$SRC"; then
     check "Mac: el boton Log abre el error_log general de Apache" 'grep -q "^            self.showLogTail(ERROR_LOG)$" "$SRC" && grep -q "tip: hasLog ? \"Ver el log de Apache\"" "$SRC"'
 fi
-# (1.60.0, 1.60.7) Las columnas «En git» y «Fuera de git» del recuadro (lo que deja fuera el .gitignore: node_modules, caches); y
-# las listas de cada numero (todos, en git y fuera de git), cuya ruta sale en el registro. Sin git, una sola columna
+# (1.60.0, 1.67.5) Las columnas del recuadro: en git, sin añadir e ignorados (lo que deja fuera el .gitignore: node_modules, caches); y
+# las listas de cada numero, cuya ruta sale en el registro. Sin git, una sola columna
 if command -v git > /dev/null; then
     G=$W/git
     mkdir -p "$G/proy" "$G/prod/node_modules/x" "$G/prod/cache" "$G/listas"
@@ -334,8 +343,9 @@ if command -v git > /dev/null; then
     echo a2 > "$G/prod/index.php"; echo b > "$G/prod/estilo.css"; echo nuevo > "$G/prod/nuevo.php"
     echo 9 > "$G/prod/node_modules/x/a.js"; echo 8 > "$G/prod/node_modules/x/b.js"; echo 7 > "$G/prod/cache/c2"
     out=$(python3 -I -c "$CODE" "$G/proy" "$G/prod" fusionar "" "$W/tmp" 0 "$G/listas/proy-1" 2>&1)
-    check "recuadro: las columnas En git y Fuera de git, sin node_modules ni la caché (1.60.7)" 'grep -qE "│ Código de producción +Todo +En git +Fuera de git │" <<< "$out" && grep -qE "│   Nuevos: se copian +3 +1 +2 │" <<< "$out" && grep -qE "│   Modificados: se sustituyen +2 +1 +1 │" <<< "$out" && grep -qE "│   Se dejan como están \(fusionar\) +3 +2 +1 │" <<< "$out"' || echo "$out" | tail -14
-    check "las listas: de lo que viene, solo la de fuera de git; de lo que no viene, en git y fuera de git; de los iguales, ninguna (1.60.14)" '! grep -q "    Todos (" <<< "$out" && ! grep -q "    En git ([0-9]*): .*nuevos" <<< "$out" && grep -q "    En git ([0-9]*): .*no-vienen-se-dejan-git.txt" <<< "$out" && grep -qF "    Fuera de git (2): $G/listas/proy-1-nuevos-fuera-git.txt" <<< "$out" && [ ! -e "$G/listas/proy-1-nuevos-y-modificados-fuera-git.txt" ] && [ ! -e "$G/listas/proy-1-nuevos-y-modificados.txt" ] && [ ! -e "$G/listas/proy-1-nuevos-y-modificados-git.txt" ] && [ ! -e "$G/listas/proy-1-nuevos.txt" ] && [ ! -e "$G/listas/proy-1-nuevos-git.txt" ] && ! ls "$G/listas/" | grep -q iguales && [ ! -e "$G/listas/proy-1-no-vienen-se-dejan.txt" ] && [ -e "$G/listas/proy-1-no-vienen-se-dejan-git.txt" ] && cat "$G/listas/proy-1-nuevos-fuera-git.txt" "$G/listas/proy-1-modificados-fuera-git.txt" | grep -q "node_modules/x/b.js" && ! grep -q "nuevo.php" "$G/listas/proy-1-nuevos-fuera-git.txt" && grep -qx "      + node_modules/x/b.js" <<< "$out" && [ ! -e "$G/listas/proy-1-cambiados.txt" ]' || echo "$out"
+    check "recuadro: lo guardado en git, lo que no se le ha añadido y lo ignorado, cada uno en su columna (1.67.5)" 'grep -qE "│ Código de producción +Todo +En git +Sin añadir +Ignorados │" <<< "$out" && grep -qE "│   Nuevos: se copian +3 +0 +1 +2 │" <<< "$out" && grep -qE "│   Modificados: se sustituyen +2 +1 +0 +1 │" <<< "$out" && grep -qE "│   Se dejan como están \(fusionar\) +3 +2 +0 +1 │" <<< "$out"' || echo "$out"
+    check "las listas: una por columna con ficheros, cada uno en la suya (1.67.5)" '[ "$(cd "$G/listas" && echo *)" = "proy-1-modificados-git.txt proy-1-modificados-ignorados.txt proy-1-no-vienen-se-dejan-git.txt proy-1-no-vienen-se-dejan-ignorados.txt proy-1-nuevos-ignorados.txt proy-1-nuevos-sin-anadir.txt" ] && grep -qx nuevo.php "$G/listas/proy-1-nuevos-sin-anadir.txt" && grep -qx "node_modules/x/b.js" "$G/listas/proy-1-nuevos-ignorados.txt"' || ls "$G/listas"
+    check "la explicación: los tres sitios y, de cada grupo, qué significa y qué hacer (1.67.5)" 'grep -q "^CÓMO LEERLO$" <<< "$out" && grep -q "^  Sin añadir a git · 1 fichero$" <<< "$out" && [ "$(grep -c "^    Qué significa: " <<< "$out")" = 5 ] && [ "$(grep -c "^    Qué hago: " <<< "$out")" = 5 ]' || echo "$out"
     rm -rf "${G:?}/proy/.git"
     out=$(python3 -I -c "$CODE" "$G/proy" "$G/prod" fusionar "" "$W/tmp" 1 2>&1)
     check "sin git, una sola columna y lo dice (1.60.0)" '! grep -q "En git │" <<< "$out" && grep -q "no es un repositorio de git" <<< "$out"'
@@ -351,9 +361,9 @@ fi
 python3 -I - "$SRC" > "$W/grupos" << 'PY'
 import re, sys
 s = open(sys.argv[1], encoding="utf-8").read()
-code = s[s.index("PROJECT_CODE_PY='") + 17:]
+code = s[s.index("GROUP_FILES_PY='"):]
 g = {}
-for name in ("num", "plural", "common_dir", "split_group", "group_entries"):
+for name in ("num", "plural", "common_dir", "whole", "split_group", "group_entries"):
     exec(re.search(r"(?ms)^def %s\(.*?\n(?=\S)" % name, code).group(0), g)
 files = (["wp-content/cache/wp-rocket/web.example/trabaja/index-%d.html" % i for i in range(4)] + ["wp-content/debug.log"]
          + ["wp-content/plugins/plugin-%d/license.txt" % i for i in range(12)] + ["wp-content/spam.log"]
@@ -372,7 +382,7 @@ wp-content/uploads/2022/09/... (13)
 wp-content/uploads/2023/03/... (6)
 RESTO=0
 SUELTOS=7,13" ]' || cat "$W/grupos"
-check "registro: en la ventana, cada número con su lista (⟦ruta⟧); en la terminal, las rutas en su línea (1.60.10)" 'grep -qF "LINKS = os.environ.get(\"LVM_TAREA\") == \"1\"" "$SRC" && grep -qF "return text + (LINK_OPEN + path + LINK_CLOSE if LINKS and path else \"\")" "$SRC" && grep -qF "print(\"    %s (%s): %s\" % (label, num(n), path))" "$SRC"'
+check "registro: en la ventana, cada número con su lista (⟦ruta⟧); en la terminal, las rutas en su línea (1.60.10)" 'grep -qF "LINKS = os.environ.get(\"LVM_TAREA\") == \"1\"" "$SRC" && grep -qF "return text + (LINK_OPEN + path + LINK_CLOSE if LINKS and path else \"\")" "$SRC" && grep -qF "print(\"    La lista entera (%s): %s\" % (num(len(files)), p))" "$SRC"'
 if grep -q "LISTS_LINK_RE = " "$SRC"; then
     check "ventana: el número es el enlace a su lista y la ruta no se ve (1.60.10)" 'grep -qF "LISTS_NUM_RE = re.compile(" "$SRC" && grep -qF "self.fixed += lists_insert(self.buf, self.buf.get_end_iter()" "$SRC" && grep -qF "lists_insert(buf, buf.get_start_iter(), text)" "$SRC"'
     # (1.60.16) Sin texto escondido en el buffer: con la ruta invisible detrás del número, GTK se caía al pasar el
@@ -470,8 +480,34 @@ PY
     echo v > "$H/proy/cache/viejo"; cp "$H/proy/.gitignore" "$H/prod/"
     echo a2 > "$H/prod/index.php"; echo n > "$H/prod/nuevo.php"; echo c > "$H/prod/cache/nuevo"
     out=$(LVM_TAREA=1 python3 -I -c "$CODE" "$H/proy" "$H/prod" fusionar "" "$W/tmp" 0 "$H/listas/proy-1" 2>&1)
-    check "ventana: debajo del recuadro, cada línea con el nombre de su lista como enlace (nuevos-ignorados, se_quedan-git…)" 'grep -qE "^  Nuevos: se copian · .* fuera de git   nuevos-ignorados⟦[^⟧]*-nuevos-fuera-git.txt⟧$" <<< "$out" && ! grep -q "Nuevos y modificados" <<< "$out" && grep -qE "^  Se dejan como están \(fusionar\) · .*   se_quedan-git⟦[^⟧]*⟧" <<< "$out"' || echo "$out" | tail -20
-    check "solo en tu carpeta: los primeros de git y los ignorados, cada uno con sus líneas" 'sed -n "/^SOLO EN TU CARPETA/,\$p" <<< "$out" | grep -q "^    En git:$" && sed -n "/^SOLO EN TU CARPETA/,\$p" <<< "$out" | grep -q "^    Fuera de git:$"' || echo "$out" | tail -20
+    check "ventana: cada grupo de la explicación, con el nombre de sus listas como enlace" 'grep -qE "^  Ignorados por git · 1 fichero   nuevos-ignorados⟦[^⟧]*-nuevos-ignorados.txt⟧$" <<< "$out" && grep -qE "^  Guardados en git · .*   se_quedan-git⟦[^⟧]*⟧$" <<< "$out" && ! grep -q "La lista entera" <<< "$out"' || echo "$out"
+    check "solo en tu ordenador: los de git y los ignorados, cada uno con sus líneas" 'r=$(sed -n "/^SOLO EN TU ORDENADOR/,\$p" <<< "$out"); grep -q "^  Guardados en git" <<< "$r" && grep -q "^  Ignorados por git" <<< "$r"' || echo "$out"
+    # (1.67.5) Un fichero nuevo en una carpeta que solo tenía ignorados, sin estar ella en el .gitignore, no es ignorado;
+    # y los enlaces que vienen en el código no se quitan al sobrescribir, y sin ellos en el código, sí
+    X=$W/enlaces
+    mkdir -p "$X/proy/logs" "$X/proy/bin" "$X/prod/logs" "$X/prod/bin" "$X/sin"
+    ( cd "$X/proy" && git init -q && echo "*.log" > .gitignore && echo a > index.php && ln -s ../index.php bin/enlace \
+        && git add -A && git -c user.email=t@t -c user.name=t commit -qm i ) > /dev/null 2>&1
+    echo l > "$X/proy/logs/a.log"; echo n > "$X/prod/logs/nuevo.php"; echo a > "$X/prod/index.php"; echo a > "$X/sin/index.php"
+    ln -s ../index.php "$X/prod/bin/enlace"
+    ( cd "$X/prod" && tar czf "$X/prod.tgz" . && python3 -I - "$X/prod.zip" << 'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.write("index.php"); z.write("logs/nuevo.php")
+    m = zipfile.ZipInfo("bin/enlace"); m.create_system = 3; m.external_attr = 0o120777 << 16
+    z.writestr(m, "../index.php")
+PY
+    )
+    for src in prod prod.tgz prod.zip sin; do
+        rm -rf "${X:?}/w"; cp -R -P "$X/proy" "$X/w"
+        out=$(python3 -I -c "$CODE" "$X/w" "$X/$src" sobrescribir "" "$W/tmp" 0 "" 2>&1)
+        if [ $src = sin ]; then
+            check "sobrescribir: lo guardado en git que no viene avisa de que un commit lo borraría de GitHub (1.67.5)" '[ ! -L "$X/w/bin/enlace" ] && grep -q "OJO: si ahora haces commit y push, SE BORRARÁN TAMBIÉN DE GITHUB" <<< "$out"' || echo "$out"
+        else
+            check "sobrescribir: el enlace que viene en el código no se quita ($src, 1.67.5)" '[ -L "$X/w/bin/enlace" ]' || echo "$out"
+            check "git: lo nuevo en una carpeta con solo ignorados no sale como ignorado ($src, 1.67.5)" 'grep -qE "│   Nuevos: se copian +1 +0 +1 +0 │" <<< "$out"' || echo "$out"
+        fi
+    done
     # (1.60.20) Lo de git, con el .gitignore del proyecto de antes de copiar: el código de producción trae el suyo, sin
     # wp-content/cache/* (lo de enfriatec), y lo de la caché que solo está en tu carpeta salía «en git»
     E=$W/enfriatec
@@ -481,10 +517,10 @@ PY
     echo v > "$E/proy/wp-content/cache/acorn/views/a.php"; echo r > "$E/proy/wp-content/wp-rocket-config/web.local.php"
     printf '*.log\n' > "$E/prod/.gitignore"; echo a > "$E/prod/index.php"; echo c > "$E/prod/wp-content/cache/otra/n.html"
     out=$(python3 -I -c "$CODE" "$E/proy" "$E/prod" fusionar "" "$W/tmp" 0 "$E/listas/proy-1" 2>&1)
-    check "git: con el .gitignore del proyecto, aunque el código traiga otro (la caché que solo está en tu carpeta, fuera de git)" 'grep -qE "│   Se dejan como están \(fusionar\) +2 +0 +2" <<< "$out" && grep -q "^  Nuevos: se copian · 1 fichero: 0 en git, 1 fuera de git" <<< "$out" && [ ! -e "$E/listas/proy-1-no-vienen-se-dejan-git.txt" ] && [ "$(cat "$E/proy/.gitignore")" = "*.log" ]' || echo "$out" | tail -25
+    check "git: con el .gitignore del proyecto, aunque el código traiga otro (la caché que solo está en tu carpeta, fuera de git)" 'grep -qE "│   Se dejan como están \(fusionar\) +2 +0 +0 +2" <<< "$out" && grep -qE "│   Nuevos: se copian +1 +0 +0 +1 │" <<< "$out" && [ ! -e "$E/listas/proy-1-no-vienen-se-dejan-git.txt" ] && [ "$(cat "$E/proy/.gitignore")" = "*.log" ]' || echo "$out" | tail -25
     (cd "$E/prod" && python3 -I -m zipfile -c "$E/code.zip" .gitignore index.php wp-content > /dev/null)
     ( cd "$E/proy" && git checkout -q .gitignore )
     out=$(python3 -I -c "$CODE" "$E/proy" "$E/code.zip" fusionar "" "$W/tmp" 0 "" 2>&1)
-    check "git: lo mismo desde un .zip" 'grep -qE "│   Se dejan como están \(fusionar\) +2 +0 +2" <<< "$out"' || echo "$out" | tail -25
+    check "git: lo mismo desde un .zip" 'grep -qE "│   Se dejan como están \(fusionar\) +2 +0 +0 +2" <<< "$out"' || echo "$out" | tail -25
 fi
 exit $fail

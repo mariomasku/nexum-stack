@@ -4,6 +4,13 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.67.5 · 10 dic 2026
+
+- **Actualizar proyecto:** el registro explica en palabras sencillas, debajo del cuadro resumen, qué ha pasado con cada grupo de ficheros, por qué y qué hay que hacer. También lo que quita el git pull de tu ordenador.
+- El cuadro separa lo guardado en git, lo que aún no se le ha añadido (antes contaba como «en git» sin estarlo) y lo ignorado. Un fichero nuevo en una carpeta de ignorados ya no sale como ignorado si no lo es.
+- Sobrescribir ya no quita de tu carpeta los accesos directos (enlaces, como los de node_modules/.bin) que también vienen en el código.
+- El resumen del git pull junta los ficheros por la carpeta que comparten (todo node_modules, en una línea) y dice si quedan más.
+
 ## 1.67.4 · 9 dic 2026
 
 - Al acabar de montar un proyecto, «Más tarde» en «¿En qué rama empiezas a trabajar?» ya no deja la ventana de Nexum sin poder usarse: la de «Montando el proyecto» se quedaba detrás, escondida, y la bloqueaba. Ahora, al cerrarse un diálogo, la ventana que había debajo vuelve al frente, con su botón «Cerrar».
