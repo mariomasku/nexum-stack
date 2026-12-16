@@ -565,8 +565,8 @@ def group_entries(files, limit):
     return sorted(text(g) for g in shown), rest
 '
 
-# Lo que un git pull ha quitado de la carpeta, explicado para quien empieza: de lo que ahora deja fuera el
-# .gitignore (se dejo de guardar en GitHub) y de lo que no (alguien lo borro o lo movio), por separado:
+# Lo que un git pull ha quitado de la carpeta, en pocas lineas: lo que ahora deja fuera el
+# .gitignore (se dejo de guardar en GitHub) y lo que no (alguien lo borro o lo movio), por separado:
 #   python3 -c "$GROUP_FILES_PY$PULL_GONE_PY" <carpeta> <commit de antes> <el de ahora> <fichero para la lista entera>
 PULL_GONE_PY='
 import os, subprocess, sys
@@ -586,51 +586,36 @@ if not gone:
     raise SystemExit(0)
 got = git(["check-ignore", "--stdin", "-z"], "\0".join(gone).encode("utf-8", "surrogateescape"))
 ignored = set(got or [])
-parts = [("que ahora git ignora", [f for f in gone if f in ignored],
-          ["Qué significa: antes se guardaban en GitHub y ahora están en la lista de",
-           "«no guardar» del proyecto (el fichero .gitignore). Suelen ser ficheros que",
-           "crean los programas solos: no es que falte nada en GitHub.",
-           "Qué hago: normalmente, nada. Los de node_modules se vuelven a crear con",
-           "«npm install», y los de vendor, con «composer install»."]),
-         ("que git NO ignora" if got is not None else "quitados", [f for f in gone if f not in ignored],
-          ["Qué significa: alguien del equipo los borró o los movió de sitio en el",
-           "proyecto, a propósito o sin querer.",
-           "Qué hago: si la web los necesita, pregunta a quien hizo el cambio antes de",
-           "seguir. No están perdidos: GitHub guarda también las versiones de antes."])]
+parts = [("Ahora ignorados (.gitignore)", [f for f in gone if f in ignored]),
+         ("Borrados o movidos por el equipo" if got is not None else "Quitados", [f for f in gone if f not in ignored])]
 print()
-print("QUITADOS DE TU ORDENADOR: %s" % plural(len(gone)))
-print("  Ya no están en GitHub (alguien los quitó de allí) y el git pull deja tu")
-print("  carpeta como GitHub. El servidor de producción (la web) no se ha tocado.")
+print("QUITADOS DE TU ORDENADOR (ya no están en GitHub): %s" % plural(len(gone)))
 cut = False
-for name, files, why in parts:
+for name, files in parts:
     if not files:
         continue
-    print()
-    print("  %s %s" % (plural(len(files)), name))
+    print("  %s · %s" % (name, plural(len(files))))
     lines, rest = group_entries(files, 7)
     for line in lines:
         print("    - " + line)
     if rest:
         print("    ... y %s más" % plural(rest))
     cut = cut or rest or len(lines) < len(files)
-    for line in why:
-        print("    " + line)
 if cut and report:
     try:
         os.makedirs(os.path.dirname(report), mode=0o700, exist_ok=True)
         with open(report, "w", encoding="utf-8", errors="replace") as f:
             f.write("Quitados por el git pull (ya no están en GitHub, de %s a %s), en %s\n" % (before[:9], after[:9], target))
-            for name, files, _why in parts:
+            for name, files in parts:
                 if files:
-                    f.write("\n%s %s\n" % (plural(len(files)), name) + "".join(x + "\n" for x in files))
-        print()
+                    f.write("\n%s: %s\n" % (name, plural(len(files))) + "".join(x + "\n" for x in files))
         print("  La lista entera: %s" % report)
     except OSError as exc:
         print("  No se ha podido guardar la lista en %s: %s" % (report, exc))
 '
 
 # Lo que ha traido un git pull (de <commit de antes> a HEAD), para el registro de la tarea: un recuadro con las
-# cuentas y, debajo, lo que ha quitado de la carpeta, explicado (PULL_GONE_PY), con la lista entera en
+# cuentas y, debajo, lo que ha quitado de la carpeta (PULL_GONE_PY), con la lista entera en
 # ~/nexum-listas (no es una copia: es un registro). repo_pull_summary <carpeta> <commit de antes>
 function repo_pull_summary() {
     local dir=$1 before=$2 after changes total
@@ -747,13 +732,13 @@ function gui_project_git() {
 
 # Copia el codigo de produccion (.zip, .tar.gz o carpeta) en un proyecto:
 #   python3 -c "$GROUP_FILES_PY$PROJECT_CODE_PY" <carpeta del proyecto> <origen> <fusionar|sobrescribir> <copias> <temporal> <simular 1/0>
-#   [<informe>: las listas enteras de cada numero del recuadro van a <informe>-<que>[-git|-sin-anadir|-ignorados].txt]
+#   [<informe>: las listas enteras de cada numero del recuadro van a <informe>-<que>[-git|-ignorados].txt]
 # Fusionar copia lo que trae y deja lo demas; sobrescribir ademas quita lo que no trae. .git no se toca
 # nunca. Lo sustituido o quitado se mueve antes a <copias>, y lo que no cambia no se escribe. De un
 # paquete no se saca nada fuera de la carpeta (rutas con .. o absolutas) ni enlaces ni dispositivos: el
 # codigo de produccion es de fuera. Si todo va dentro de una carpeta (public_html), se usa lo de dentro.
 PROJECT_CODE_PY='
-import filecmp, os, shutil, signal, stat, subprocess, sys, tarfile, tempfile, zipfile, zlib
+import filecmp, os, shutil, signal, stat, subprocess, sys, tarfile, tempfile, unicodedata, zipfile, zlib
 
 target, source, mode, backup, tmp_base, simulate = sys.argv[1:7]
 report = sys.argv[7] if len(sys.argv) > 7 else ""
@@ -1167,8 +1152,7 @@ def write_list(what, title, parts):
 
 
 # Lo que es cada fichero para git: (clave, columna del recuadro, su titulo, final del nombre de su lista)
-SIDES = (("git", "En git", "Guardados en git", "-git"), ("sin", "Sin añadir", "Sin añadir a git", "-sin-anadir"),
-         ("fuera", "Ignorados", "Ignorados por git", "-ignorados"))
+SIDES = (("git", "En git", "En git", "-git"), ("fuera", "Ignorados", "Ignorados", "-ignorados"))
 
 
 def make_lists(what, title, files, git):
@@ -1194,116 +1178,32 @@ def all_lists(git, groups):
             for k, (what, title) in titles.items()}
 
 
-def explain(title, side, items, why):
-    """Un grupo: cuantos son, sus listas, los primeros (los que comparten carpeta, juntos) y, en frases, que significa
-    y que hacer. items: [(marca, nombre de su lista, sus ficheros, la ruta de su lista)]. Sin ninguno, nada."""
-    total = sum(len(fs) for _m, _s, fs, _p in items)
-    if not total:
-        return
-    print()
-    print("  %s · %s%s" % (title, plural(total), "".join("   " + linked(slug, p) for _m, slug, _f, p in items if LINKS and p)))
-    for line in why:
-        print("    " + line)
-    for mark, _slug, files, _p in items:
+def show_report(git, groups, made):
+    """Debajo del recuadro, solo los primeros ficheros de cada cuenta que enseña git status (sin git, de todos): lo
+    ignorado no hay que mirarlo y su lista esta en su numero. Sin explicaciones: el usuario lo quiere escueto."""
+    over = mode == "sobrescribir"
+    key, where = ("git", " en git") if git is not None else ("todo", "")
+    for group, title, mark, slug in (("new", "Nuevos", "+", "nuevos"), ("changed", "Modificados", "~", "modificados"),
+                                     ("only", ("Se quitarían" if simulate else "Se quitan") if over else "Solo en tu carpeta",
+                                      "-" if over else "·", "se_quitan" if over else "se_quedan")):
+        files = git[group]["git"] if git is not None else groups[group]
+        if not files:
+            continue
+        path = list_path(made[group], key)
+        name = slug + ("-git" if git is not None else "-todos")
+        print()
+        print("%s%s · %s%s" % (title, where, plural(len(files)), "   " + linked(name, path) if LINKS and path else ""))
         lines, rest = group_entries(files, LIST_FIRST)
         for line in lines:
-            print("      %s %s" % (mark, line))
+            print("  %s %s" % (mark, line))
         if rest:
-            print("      ... y %s más" % plural(rest))
-    # (en la terminal, la ruta de cada lista en su linea)
-    if not LINKS:
-        for _m, _s, files, p in items:
-            if p:
-                print("    La lista entera (%s): %s" % (num(len(files)), p))
-
-
-def show_report(git, groups, made):
-    """Debajo del recuadro, lo mismo explicado para quien empieza: los sitios donde puede estar un fichero y, de lo que
-    cambia y de lo que solo esta en la carpeta, que es cada grupo para git y que hay que hacer con el."""
-    sim, over = simulate, mode == "sobrescribir"
-    sides = SIDES if git is not None else (("todo", "", "Todos", ""),)
-
-    def pick(group, key):
-        return git[group][key] if git is not None else groups[group]
-    print()
-    print("CÓMO LEERLO")
-    print("  Un mismo fichero puede estar en tres sitios, y no tienen por qué coincidir:")
-    print("    Servidor      la web que ven los clientes (aquí, la copia que has elegido)")
-    print("    Tu ordenador  la carpeta del proyecto, donde trabajas")
-    if git is not None:
-        print("    Git (GitHub)  el código que comparte el equipo")
-        print("  Copiar el servidor cambia tu ordenador. A GitHub no llega nada hasta que")
-        print("  tú hagas commit y push.")
-    else:
-        print("  Copiar el servidor solo cambia tu ordenador.")
-
-    changed = len(groups["new"]) + len(groups["changed"])
-    print()
-    print("%s EN TU ORDENADOR: %s" % ("CAMBIARÍAN" if sim else "HAN CAMBIADO", plural(changed)))
-    if changed:
-        print("  (+ no lo tenías y se copia; ~ lo tenías distinto y se sustituye)")
-    else:
-        print("  Ninguno: lo que viene del servidor es igual que lo que tenías")
-    why = {"git": ["Qué significa: el equipo comparte estos ficheros, y los del servidor no son",
-                   "iguales que los que tenías. Git te los puede marcar como «modificados».",
-                   "Qué hago: mira qué ha cambiado antes de hacer commit. Puede que alguien",
-                   "los tocara en el servidor, o que el servidor tenga una versión más vieja."],
-           "sin": ["Qué significa: están en el servidor, pero nadie los ha guardado en git:",
-                   "tus compañeros no los tienen. Git te los marca como «sin seguimiento».",
-                   "Qué hago: si son parte de la web, añádelos (git add y commit). Si no,",
-                   "apúntalos en el .gitignore para que git deje de avisar."],
-           "fuera": ["Qué significa: el .gitignore, la lista de «no guardar» del proyecto, los deja",
-                     "fuera a propósito: cachés, imágenes subidas, node_modules, vendor...",
-                     "Qué hago: nada. Es normal que no estén en GitHub."],
-           "todo": []}
-    for key, _col, title, _end in sides:
-        items = [(m, "%s-%s" % (slug, {"fuera": "ignorados", "sin": "sin-anadir", "todo": "todos"}.get(key, key)),
-                  pick(g, key), list_path(made[g], key)) for m, slug, g in (("+", "nuevos", "new"), ("~", "modificados", "changed"))]
-        more = []
-        if key == "git":
-            both = len(set(items[0][2] + items[1][2]) & git_before[5])
-            if both:
-                more = ["Ojo: %s también en el .gitignore, pero ya se %s en git de antes." % (
-                        "1 está" if both == 1 else num(both) + " están", "guardaba" if both == 1 else "guardaban"),
-                        "El .gitignore solo sirve para lo que git aún no guarda."]
-        explain(title, key, items, why[key] + more)
-
-    only = groups["only"]
-    print()
-    print("SOLO EN TU ORDENADOR (no vienen del servidor): %s" % plural(len(only)))
-    if not only:
-        print("  Todo lo que tienes en la carpeta viene también del servidor")
-        return
-    if over:
-        print("  Has elegido «Sobrescribir»: %s de tu ordenador." % ("se quitarían" if sim else "se han quitado"))
-        saved = "Están en la copia que se ha guardado antes." if backup and not sim else "No se ha pedido copia: no se pueden recuperar."
-        why = {"git": ["Qué significa: el equipo los comparte en GitHub, pero en el servidor no están.",
-                       "OJO: si ahora haces commit y push, SE BORRARÁN TAMBIÉN DE GITHUB, y al hacer",
-                       "git pull se les quitarán a tus compañeros.",
-                       "Qué hago: si no querías borrarlos, recupéralos antes del commit con",
-                       "git restore <fichero>"],
-               "sin": ["Qué significa: no estaban ni en GitHub ni en el servidor, solo en tu ordenador.",
-                       "Qué hago: si era trabajo tuyo, míralo bien. " + ("" if sim else saved)],
-               "fuera": ["Qué significa: son de los que git deja fuera a propósito (.gitignore).",
-                         "Qué hago: normalmente, nada. Lo de node_modules se vuelve a crear con",
-                         "«npm install», y lo de vendor, con «composer install»."],
-               "todo": []}
-        slug, mark = "se_quitan", "-"
-    else:
-        print("  Has elegido «Fusionar»: no se tocan, se quedan como estaban.")
-        why = {"git": ["Qué significa: el equipo los comparte en GitHub, pero en el servidor no están.",
-                       "Puede ser algo nuevo sin subir todavía, o algo que allí no hace falta.",
-                       "Qué hago: nada para seguir trabajando."],
-               "sin": ["Qué significa: no están ni en GitHub ni en el servidor, solo en tu ordenador.",
-                       "Qué hago: si es trabajo tuyo, guárdalo (git add y commit) para no perderlo."],
-               "fuera": ["Qué significa: son de los que git deja fuera a propósito (.gitignore), como",
-                         "cachés o node_modules, y el servidor no los tiene.",
-                         "Qué hago: nada."],
-               "todo": []}
-        slug, mark = "se_quedan", "·"
-    for key, _col, title, _end in sides:
-        name = "%s-%s" % (slug, {"fuera": "ignorados", "sin": "sin-anadir", "todo": "todos"}.get(key, key))
-        explain(title, key, [(mark, name, pick("only", key), list_path(made["only"], key))], [x for x in why[key] if x])
+            print("  ... y %s más" % plural(rest))
+        if over and group == "only" and git is not None:
+            print("  Ojo: si haces commit y push, se borrarán también de GitHub")
+    # (en la terminal, donde estan las listas; en la ventana, cada numero es el enlace a la suya)
+    if not LINKS and any(p for m in made.values() for p in m.values()):
+        print()
+        print("Las listas enteras: %s-*.txt" % report)
 
 
 def git_run(args, data=None):
@@ -1319,59 +1219,78 @@ def git_run(args, data=None):
     return set(res.stdout.decode("utf-8", "surrogateescape").split("\0")) - {""}
 
 
-# (1.60.20) Lo de git, mirado ANTES de copiar nada: con las reglas del .gitignore del proyecto tal como estaban. Si el
-# codigo de produccion trae su propio .gitignore (u otro en una carpeta), al copiarlo cambiaba las reglas, y despues
-# lo de wp-content/cache/* contaba como «en git» aunque el .gitignore del repositorio lo deja fuera.
-# (lo que hay en el repositorio, lo ignorado que hay en la carpeta, sus carpetas ignoradas, lo que se ha preguntado y
-# lo que de eso esta ignorado); None si no se ha podido mirar
+# (1.67.6) «En git» es lo que git status te enseña: lo del repositorio y lo nuevo que no esta ignorado, preguntado al
+# propio git. Lo demas, ignorado: lo del .gitignore y lo de dentro de otro repositorio (un vendor con su .git), que
+# git status tampoco nombra. Se mira ANTES de copiar, con el .gitignore del proyecto (1.60.20: el codigo puede traer
+# otro, y lo de wp-content/cache/* salia «en git»), y otra vez despues: lo que ignore cualquiera de los dos, ignorado.
+# (lo del repositorio, lo que git status daba como nuevo, lo que trae el codigo y no estaba, y lo que de eso ignora)
 git_before = None
+git_fold = False
+
+
+def git_key(path):
+    """La ruta para compararla con las de git (en el Mac, las tildes y, sin distinguir mayusculas, la caja, pueden no
+    venir igual)."""
+    path = unicodedata.normalize("NFC", path)
+    return path.lower() if git_fold else path
+
+
+def git_untracked():
+    """Lo que git status da como nuevo, fichero a fichero (de otro repositorio de dentro, solo su carpeta/), o None."""
+    got = git_run(["ls-files", "-z", "--others", "--exclude-standard"])
+    return None if got is None else {git_key(p) for p in got}
 
 
 def git_snapshot(news):
-    """Antes de copiar: lo que hay en el repositorio y lo ignorado que hay en la carpeta (con las carpetas ignoradas
-    enteras), de una sola vez (belloterra, 53.000 ficheros: 0,1 s; ruta a ruta con check-ignore, 27 s); y, de lo
-    que trae el codigo (news) y aun no esta en la carpeta, con check-ignore, que mira las reglas aunque no esten."""
-    global git_before
+    """Antes de copiar, de una sola vez (ruta a ruta con check-ignore, 53.000 ficheros eran 27 s). Solo lo que trae el
+    codigo (news) y aun no esta en la carpeta se pregunta con check-ignore, que mira las reglas aunque no exista."""
+    global git_before, git_fold
     if not os.path.exists(os.path.join(target, ".git")):
         return
-    tracked = git_run(["ls-files", "-z"])
-    marked = git_run(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])
-    if tracked is None or marked is None:
+    git_fold = any(x.strip() == "true" for x in git_run(["config", "--get", "core.ignorecase"]) or ())
+    stage = git_run(["ls-files", "-z", "--stage"])
+    fresh = git_untracked()
+    if stage is None or fresh is None:
         return
-    dirs = [m for m in marked if m.endswith("/")]
-    # (--directory da tambien las carpetas que solo tienen ignorados sin estar ellas en el .gitignore: lo nuevo que
-    # llegue a una de esas no tiene por que estarlo)
-    if dirs:
-        real = git_run(["check-ignore", "--stdin", "-z"], "\0".join(dirs).encode("utf-8", "surrogateescape"))
-        if real is None:
-            return
-        dirs = [d for d in dirs if d in real]
-    dirs = tuple(dirs)
-    ask = [p for p in news if p not in tracked and p not in marked and not p.startswith(dirs)
-           and not os.path.lexists(os.path.join(target, p))]
-    more = set()
+    rows = [x.split("\t", 1) for x in stage]
+    tracked = {git_key(p) for _m, p in rows}
+    # (otros repositorios de dentro: check-ignore falla entero si se le pregunta por algo suyo)
+    inner = tuple([git_key(p) + "/" for m, p in rows if m.startswith("160000")] + [p for p in fresh if p.endswith("/")])
+    ask, more = [], set()
+    for p in news:
+        if git_key(p) in tracked or os.path.lexists(os.path.join(target, p)):
+            continue
+        if git_key(p).startswith(inner):
+            more.add(git_key(p))
+        else:
+            ask.append(p)
     if ask:
-        more = git_run(["check-ignore", "--stdin", "-z"], "\0".join(ask).encode("utf-8", "surrogateescape"))
-        if more is None:
+        got = git_run(["check-ignore", "--stdin", "-z"], "\0".join(ask).encode("utf-8", "surrogateescape"))
+        if got is None:
             return
-    # (y lo que esta en el repositorio aunque lo nombre el .gitignore: se guardo antes de ponerlo alli)
-    both = git_run(["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"]) or set()
-    git_before = (tracked, marked, dirs, set(ask), more, both)
+        more |= {git_key(p) for p in got}
+    git_before = (tracked, fresh, {git_key(p) for p in ask}, more)
 
 
 def git_ignored(paths):
-    """De esas rutas del proyecto, las que git no tiene en cuenta (su .gitignore: caches, node_modules, vendor...),
-    con lo que se miro antes de copiar (git_snapshot). Las que ya estan en el repositorio cuentan aunque casen con el
-    .gitignore.
-    None si el proyecto no es un repositorio de git o git no respondio: entonces no se separa."""
+    """De esas rutas del proyecto, las que git status no enseña (ver arriba). None si el proyecto no es un repositorio
+    de git o git no respondio: entonces no se separa."""
     if not paths:
         return set()
     if git_before is None:
         return None
-    tracked, marked, dirs, _asked, more, _both = git_before
+    tracked, fresh, asked, more = git_before
+    now = git_untracked()
+    if now is None:
+        return None
     ignored = set()
     for p in paths:
-        if p not in tracked and (p in marked or p.startswith(dirs) or p in more):
+        k = git_key(p)
+        if k in tracked:
+            continue
+        # (lo que ya no esta, o en simulacion no llega a estar, no puede salir en el git status de ahora)
+        gone = not os.path.lexists(os.path.join(target, p))
+        if k in more or not (k in fresh or k in asked) or not (gone or k in now):
             ignored.add(p)
     return ignored
 
@@ -1381,25 +1300,24 @@ def group_files(group):
 
 
 def git_counts():
-    """(lo de cada cuenta del recuadro, separado: {cuenta: {git, sin, fuera: sus ficheros}} (en el repositorio, sin
-    añadir a git e ignorados por el .gitignore), lo mismo sin separar). Lo primero, None si no se puede saber."""
+    """(lo de cada cuenta del recuadro, separado: {cuenta: {git, fuera: sus ficheros}} (lo que enseña git status y lo
+    ignorado), lo mismo sin separar). Lo primero, None si no se puede saber."""
     only = "gone" if mode == "sobrescribir" else "kept"
     groups = {"new": group_files("new"), "changed": group_files("changed"), "only": group_files(only)}
     if not os.path.exists(os.path.join(target, ".git")):
         return None, groups
     ignored = git_ignored(sorted({f for fs in groups.values() for f in fs}))
-    if git_before is None or ignored is None:
+    if ignored is None:
         return None, groups
-    tracked = git_before[0]
-    return {k: {"git": [f for f in fs if f in tracked], "sin": [f for f in fs if f not in tracked and f not in ignored],
+    return {k: {"git": [f for f in fs if f not in ignored],
                 "fuera": [f for f in fs if f in ignored]} for k, fs in groups.items()}, groups
 
 
 def summary(git=None, made=None):
     """El recuadro con las cuentas, para el registro de la tarea (que va en letra de ancho fijo). Dos partes que no
     se mezclan: lo que viene en el codigo (y que se hace con ello) y lo que solo esta en la carpeta del proyecto
-    (no viene: al fusionar se deja; al sobrescribir se quita). Con git, cuatro columnas: todo, lo que esta guardado en
-    git, lo que aun no se le ha añadido y lo que deja fuera su .gitignore."""
+    (no viene: al fusionar se deja; al sobrescribir se quita). Con git, tres columnas: todo, lo que enseña git status y
+    lo ignorado."""
     sim = simulate
     only = counts["gone"] if mode == "sobrescribir" else counts["kept"]
     g = {k: [len(v[side[0]]) for side in SIDES] for k, v in git.items()} if git is not None else None
@@ -1423,7 +1341,7 @@ def summary(git=None, made=None):
         return [num(r[1])] + ([num(n) for n in r[2]] if g is not None else [])
 
     def links(r):
-        return [list_path(r[3], k) for k in ("todo", "git", "sin", "fuera")[:len(heads)]]
+        return [list_path(r[3], k) for k in ("todo", "git", "fuera")[:len(heads)]]
     widths = [max(len(h), max(len(values(r)[i]) for r in rows if r)) for i, h in enumerate(heads)]
     title = "Código de producción" + (" (simulación)" if sim else "")
     label_w = max(len(r[0]) for r in rows if r)
@@ -1445,10 +1363,9 @@ def summary(git=None, made=None):
         print("\u2502 " + r[0] + " " * (width - len(r[0]) - len(c)) + cells(values(r), links(r)) + " \u2502")
     print("\u2514" + line + "\u2518")
     if g is not None:
-        print("En git: guardados en git, los comparte el equipo. Sin añadir: git aún no los guarda.")
-        print("Ignorados: el .gitignore los deja fuera a propósito (cachés, node_modules, vendor...)")
+        print("En git: los nuevos y modificados salen en git status. Ignorados: no salen.")
     else:
-        print("El proyecto no es un repositorio de git: no se separa lo que está guardado en git")
+        print("El proyecto no es un repositorio de git: no se separa lo ignorado")
 
 
 def main():
@@ -1535,9 +1452,7 @@ def finish():
     show_report(git, groups, made)
     print()
     if counts["skipped"]:
-        print("No copiados: %d. Son accesos directos a otros ficheros (enlaces), que no se copian, o rutas que no valen."
-              % counts["skipped"])
-        print("Los accesos directos que ya tenías y vienen también en el código se quedan como estaban.")
+        print("No copiados: %d (enlaces o rutas no válidas)" % counts["skipped"])
     if backup and os.path.isdir(backup):
         print("Lo que se ha sustituido o quitado esta en %s" % backup)
     elif not backup and counts["old"]:

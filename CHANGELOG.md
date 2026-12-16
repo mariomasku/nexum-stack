@@ -4,6 +4,11 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.67.6 · 16 dic 2026
+
+- **Actualizar proyecto:** el cuadro vuelve a tener dos columnas. «En git» es lo que sale en git status (nuevos y modificados) e «Ignorados», lo que no sale. Lo de dentro de otro repositorio (un vendor con su .git) ya no cuenta como «En git».
+- **Debajo del cuadro, sin explicaciones:** solo los primeros ficheros que salen en git status. Lo que quita el git pull, también en pocas líneas.
+
 ## 1.67.5 · 10 dic 2026
 
 - **Actualizar proyecto:** el registro explica en palabras sencillas, debajo del cuadro resumen, qué ha pasado con cada grupo de ficheros, por qué y qué hay que hacer. También lo que quita el git pull de tu ordenador.
