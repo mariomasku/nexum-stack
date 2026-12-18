@@ -114,8 +114,14 @@ final class AppModel: ObservableObject {
     @Published var npVersion = ""
     @Published var npDb = ""
     @Published var npFile: String? = nil
-    /// Asistente: sin BBDD (montar-proyecto --sin-bd: se clona y se carga sin ninguna vinculada)
-    @Published var npNoDb = false
+    /// Asistente, paso 1 (plegado): el código de producción, fusionado sobre el clon (montar-proyecto --codigo), y lo
+    /// que no vale de lo arrastrado (el volcado es npFile, el del paso 3)
+    @Published var npCode = ""
+    @Published var npExtraOpen = false
+    @Published var npSqlError = ""
+    @Published var npCodeError = ""
+    /// Asistente: el nombre de la BBDD es el propuesto por la carpeta (cambia con ella) mientras no se escriba otro
+    var npDbAuto = true
     // Formulario «Nuevo proyecto con dominio falseado»
     @Published var newDomain = ""
     @Published var newFolder = ""

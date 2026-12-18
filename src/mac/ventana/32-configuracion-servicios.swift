@@ -1316,7 +1316,7 @@ struct VSCodeWsTile: View {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
         if !dir.isEmpty { panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true) }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard modalFront({ panel.runModal() }) == .OK, let url = panel.url else { return }
         saveVscodeWsDir(url.path)
         dir = url.path
         model.toast("Los proyectos se abren en VS Code con su espacio de trabajo de \(url.path)")

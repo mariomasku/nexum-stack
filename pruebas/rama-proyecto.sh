@@ -5,7 +5,7 @@
 # siguiendo a origin), crea una nueva (--nueva); con un nombre que no vale, una que no existe, cambios sin commit
 # o una carpeta que no es de htdocs no cambia nada; sin ganchos. Y montar-proyecto --sin-bd (con funciones de
 # mentira: sin clonar de verdad ni cargar): sin BBDD no crea ni sube ninguna, dos pasos, el aviso de un
-# WordPress. Al final, lo de las ventanas (casilla «Sin base de datos», el diálogo de la rama y VS Code).
+# WordPress. Al final, lo de las ventanas (Nuevo proyecto sin volcado, sin BBDD; el diálogo de la rama y VS Code).
 # Uso: rama-proyecto.sh <lvm-instalador.sh>
 SRC=$1 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/comun.sh"
@@ -172,13 +172,13 @@ check "ayuda: rama-proyecto, gui-ramas-proyecto y montar-proyecto --sin-bd" 'gre
 
 # Las ventanas
 if grep -q "LVM_SWIFT" "$SRC"; then
-    check "Mac: casilla «Sin base de datos» en Nuevo proyecto, que manda --sin-bd" 'grep -q "Toggle(\"Sin base de datos\", isOn: \$model.npNoDb)" "$SRC" && grep -q "args.append(\"--sin-bd\")" "$SRC"'
+    check "Mac: Nuevo proyecto sin volcado, sin BBDD (--sin-bd); con él, su nombre en el paso 1 (1.67.7)" 'grep -q "        let noDb = npFile == nil" "$SRC" && grep -q "args.append(\"--sin-bd\")" "$SRC" && grep -q "Text(\"Nombre de la BBDD nueva:\")" "$SRC"'
     check "Mac: sin base, el aviso de WordPress y PrestaShop" 'grep -q "la web no funcionará hasta que tenga su BBDD" "$SRC"'
     check "Mac: al acabar de montarlo, el diálogo de la rama (gui-ramas-proyecto)" 'grep -q "self.askBranch(folder)" "$SRC" && grep -q "runQuick(\[\"gui-ramas-proyecto\", folder\])" "$SRC" && grep -q "alert.messageText = \"¿En qué rama empiezas a trabajar?\"" "$SRC"'
     check "Mac: Empezar a trabajar y Más tarde; la rama con rama-proyecto y luego VS Code" 'grep -q "addButton(withTitle: \"Empezar a trabajar\")" "$SRC" && grep -q "addButton(withTitle: \"Más tarde\")" "$SRC" && grep -q "\[\"rama-proyecto\", folder, branch\]" "$SRC" && grep -q "if code { openInVSCode(path) }" "$SRC"'
     check "Mac: la casilla de VS Code, marcada si está instalado" 'grep -q "NSButton(checkboxWithTitle: \"Abrir en Visual Studio Code\"" "$SRC" && grep -q "vsc.state = hasCode ? .on : .off" "$SRC"'
 else
-    check "Linux: casilla «Sin base de datos» en Nuevo proyecto, que manda --sin-bd" 'grep -q "w\[\"nodb\"\] = Gtk.CheckButton(label=\"Sin base de datos\")" "$SRC" && grep -q "\[\"--sin-bd\"\] if nodb" "$SRC"'
+    check "Linux: Nuevo proyecto sin volcado, sin BBDD (--sin-bd); con él, su nombre en el paso 1 (1.67.7)" 'grep -q "        nodb = not dump" "$SRC" && grep -q "\[\"--sin-bd\"\] if nodb" "$SRC" && grep -q "label(\"Nombre de la BBDD nueva:\"" "$SRC"'
     check "Linux: sin base, el aviso de WordPress y PrestaShop" 'grep -q "la web no funcionará hasta que tenga su BBDD" "$SRC"'
     check "Linux: al acabar de montarlo, el diálogo de la rama (gui-ramas-proyecto)" 'grep -q "self.nv_branch_ask(folder)" "$SRC" && grep -q "run_quick(\[\"gui-ramas-proyecto\", folder\], got)" "$SRC" && grep -q "text=\"¿En qué rama empiezas a trabajar?\")" "$SRC"'
     check "Linux: Empezar a trabajar y Más tarde; la rama con rama-proyecto y luego VS Code" 'grep -q "add_button(\"Empezar a trabajar\"" "$SRC" && grep -q "add_button(\"Más tarde\"" "$SRC" && grep -q "\[\"rama-proyecto\", folder, branch\]" "$SRC" && grep -q "self.open_in_vscode(path)" "$SRC"'

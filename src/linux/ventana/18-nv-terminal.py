@@ -306,9 +306,9 @@ class NvTerminal:
         else:
             s.set_property("gtk-theme-name", base if theme_exists(base) else "Adwaita")
             s.set_property("gtk-application-prefer-dark-theme", False)
-        # (lo que cambia de color con el tema claro: .nv-claro en la ventana)
-        if getattr(self, "win", None) is not None:
-            ctx = self.win.get_style_context()
+        # (lo que cambia de color con el tema claro: .nv-claro en la ventana y en los diálogos, como los avisos)
+        for w in Gtk.Window.list_toplevels():
+            ctx = w.get_style_context()
             (ctx.remove_class if dark else ctx.add_class)("nv-claro")
         # (los logotipos que dependen del fondo, con su color de nuevo)
         _logo_cache.clear()

@@ -35,23 +35,20 @@ struct NewProjectWizard: View {
     var body: some View {
         let check = model.npCheck()
         return VStack(alignment: .leading, spacing: 12) {
-            Text(["", "Paso 1 de 4: el repositorio", "Paso 2 de 4: versión de PHP",
-                  model.npNoDb ? "Paso 3 de 4: sin BBDD" : "Paso 3 de 4: BBDD nueva",
-                  "Paso 4 de 4: dominio de producción"][model.npStep])
+            Text(["", "Paso 1 de 3: el repositorio", "Paso 2 de 3: versión de PHP",
+                  "Paso 3 de 3: dominio de producción"][model.npStep])
                 .font(.headline).frame(maxWidth: .infinity)
             Group {
                 if model.npStep == 1 {
                     stepRepo()
                 } else if model.npStep == 2 {
                     stepVersion()
-                } else if model.npStep == 3 {
-                    stepDb()
                 } else {
                     stepDomain()
                 }
             }
             if !check.1.isEmpty {
-                Text(check.1).font(.callout.weight(.semibold)).foregroundColor(RED)
+                Text(check.1).font(.callout.weight(.semibold)).foregroundColor(WARN)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -60,7 +57,7 @@ struct NewProjectWizard: View {
                 if model.npStep > 1 {
                     Button("Atrás") { model.npGo(-1) }.buttonStyle(OutlineButton(big: true))
                 }
-                Button(model.npStep == 4 ? "Montar proyecto" : "Siguiente") { model.npGo(1) }
+                Button(model.npStep == 3 ? "Montar proyecto" : "Siguiente") { model.npGo(1) }
                     .buttonStyle(OutlineButton(kind: "primary", big: true))
                     .disabled(!check.0).busyGuard(model.busy)
             }
@@ -104,6 +101,7 @@ struct NewProjectWizard: View {
                 set: { v in
                     model.npUrl = v
                     if model.npFolderAuto { model.npFolder = folderFromGitURL(v) }
+                    model.npFolderChanged()
                 }))
                 .textFieldStyle(RoundedBorderTextFieldStyle())
             Text("Carpeta en htdocs:")
@@ -112,11 +110,60 @@ struct NewProjectWizard: View {
                 set: { v in
                     model.npFolder = v
                     model.npFolderAuto = v.isEmpty
+                    model.npFolderChanged()
                 }))
                 .textFieldStyle(RoundedBorderTextFieldStyle())
             Text("Se clona con tu usuario (sin sudo). Los de la lista, por SSH con tu clave; una dirección https de un privado de GitHub, GitLab o Bitbucket se prueba sola por SSH.")
                 .font(.caption).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            extra()
+        }
+    }
+
+    /// La BBDD y el código de producción (opcionales), plegados tras un botón para no llenar la primera pantalla. El
+    /// volcado es el del paso 3 (la BBDD nueva) y el código se fusiona sobre el clon antes de cargarlo
+    func extra() -> some View {
+        let names = [model.npFile ?? "", model.npCode].filter { !$0.isEmpty }.map { ($0 as NSString).lastPathComponent }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Button(action: { withAnimation(.easeInOut(duration: 0.2)) { model.npExtraOpen.toggle() } }) {
+                    HStack(spacing: 6) {
+                        UIIcon("plus", size: 12)
+                        Text("Añadir BBDD y Código (opcional)")
+                        UIIcon(model.npExtraOpen ? "chevron.down" : "chevron.right", size: 11)
+                    }
+                }
+                // (en azul, resaltado: se ve aunque esté plegado)
+                .buttonStyle(OutlineButton(kind: "primary"))
+                .tip(model.npExtraOpen ? "Plegar" : "Desplegar")
+                // (plegado, lo elegido al lado del botón)
+                if !model.npExtraOpen && !names.isEmpty {
+                    Text("· " + names.joined(separator: ", ")).font(.caption).foregroundColor(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .padding(.top, 6)
+            if model.npExtraOpen {
+                NpDropZone(title: "Base de datos de producción", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
+                           path: model.npFile ?? "", error: model.npSqlError, code: false, folders: false)
+                // (al añadir el volcado: cómo se llama la BBDD nueva, propuesto por la carpeta)
+                if model.npFile != nil {
+                    HStack(spacing: 10) {
+                        Text("Nombre de la BBDD nueva:")
+                        TextField("wp_proyecto", text: Binding(get: { model.npDb }, set: { v in
+                            model.npDb = v
+                            model.npDbAuto = false
+                        }))
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                        .frame(width: 240)
+                    }
+                }
+                NpDropZone(title: "Código de producción", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
+                           path: model.npCode, error: model.npCodeError, code: true, folders: true)
+                Text("La BBDD se crea con ese nombre y se carga como root, sin DEFINER. El código se fusiona sobre el clon: lo que traiga sustituye a lo del repositorio y queda como cambios sin commit.")
+                    .font(.caption).foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -126,7 +173,7 @@ struct NewProjectWizard: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("¿En qué versión de PHP quieres crear el proyecto?")
             if insts.isEmpty {
-                Text("No hay ninguna versión instalada: instala una en Versiones de PHP.").foregroundColor(RED)
+                Text("No hay ninguna versión instalada: instala una en Versiones de PHP.").foregroundColor(WARN)
             } else {
                 Picker("", selection: $model.npVersion) {
                     ForEach(insts) { i in
@@ -135,6 +182,12 @@ struct NewProjectWizard: View {
                 }
                 .pickerStyle(RadioGroupPickerStyle())
                 .labelsHidden()
+            }
+            // (sin volcado, se monta sin BBDD: lo que pasa con la web)
+            if model.npFile == nil {
+                Text(model.npNoDbNote())
+                    .font(.callout).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -152,41 +205,58 @@ struct NewProjectWizard: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
+}
 
-    func stepDb() -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // (sin BBDD: se clona y se carga sin ninguna vinculada; ni nombre ni volcado)
-            Toggle("Sin base de datos", isOn: $model.npNoDb)
-                .toggleStyle(CheckboxToggleStyle())
-            Text("Nombre de la BBDD nueva:")
-                .foregroundColor(model.npNoDb ? .secondary : .primary)
-            TextField("wp_proyecto", text: $model.npDb)
-                .textFieldStyle(RoundedBorderTextFieldStyle())
-                .disabled(model.npNoDb)
-            Text("Volcado que se sube a la BBDD (.sql, .gz o .zip):")
-                .foregroundColor(model.npNoDb ? .secondary : .primary)
-            HStack {
-                Button("Elegir…") { model.npPickDump() }
-                if let f = model.npFile {
-                    Text((f as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle)
-                    Button(action: { model.npFile = nil }) {
-                        UIIcon("xmark.circle.fill").foregroundColor(.secondary)
-                    }
-                    .buttonStyle(BorderlessButtonStyle())
-                    .tip("Quitar el volcado: la BBDD se crea vacía")
-                } else {
-                    Text("Ninguno").foregroundColor(.secondary)
+/// Zona del asistente donde arrastrar el volcado o el código de producción, con sus botones de elegir (como las de
+/// Actualizar proyecto)
+struct NpDropZone: View {
+    @EnvironmentObject var model: AppModel
+    let title: String
+    let formats: String
+    let symbol: String
+    let path: String
+    let error: String
+    let code: Bool
+    let folders: Bool
+    @State private var over = false
+
+    var body: some View {
+        HStack(spacing: 16) {
+            UIIcon(symbol, size: 30).foregroundColor(.blue)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(!error.isEmpty ? error : (path.isEmpty ? "Arrástralo aquí: \(formats)" : path))
+                    .font(.caption).foregroundColor(!error.isEmpty ? WARN : .secondary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            if !path.isEmpty {
+                Button(action: { model.npSet(code: code, "") }) { TintIcon("xmark.circle") }
+                    .buttonStyle(LinkHoverButton())
+                    .tip("Quitar")
+            }
+            Button("Elegir fichero…") { model.npPick(code: code, folder: false) }
+            if folders {
+                Button("Elegir carpeta…") { model.npPick(code: code, folder: true) }
+            }
+        }
+        .padding(.horizontal, 20)
+        // (alta: es donde se suelta, tiene que verse bien)
+        .frame(minHeight: 96)
+        .background(RoundedRectangle(cornerRadius: 12).fill(over ? Color.blue.opacity(0.30)
+                                                            : !path.isEmpty ? Color.blue.opacity(0.10) : Color.primary.opacity(0.06)))
+        // (el recuadro azul, solo con algo incorporado o al arrastrar encima)
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .stroke(over || !path.isEmpty ? Color.blue : Color.primary.opacity(0.28),
+                    style: StrokeStyle(lineWidth: 2, dash: over || !path.isEmpty ? [] : [5])))
+        .onDrop(of: [UTType.fileURL], isTargeted: $over) { providers in
+            guard let item = providers.first else { return false }
+            _ = item.loadObject(ofClass: URL.self) { url, _ in
+                if let url = url {
+                    DispatchQueue.main.async { model.npSet(code: code, url.path) }
                 }
             }
-            .disabled(model.npNoDb)
-            Text("Si no eliges ninguno, la BBDD se crea vacía. El volcado se carga como root (con todos los permisos) y sin DEFINER.")
-                .font(.caption).foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if model.npNoDb {
-                Text(model.npNoDbNote())
-                    .font(.callout).foregroundColor(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            return true
         }
     }
 }

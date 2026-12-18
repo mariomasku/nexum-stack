@@ -285,14 +285,16 @@
 #       configuracion usa otra base (codigo de produccion volcado encima), vuelve a la de la
 #       carpeta
 #
-#   nexum montar-proyecto <url de git> <carpeta> <version> <base> [volcado]
-#   nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd
+#   nexum montar-proyecto <url de git> <carpeta> <version> <base> [volcado] [--codigo <zip, tar.gz o carpeta>]
+#   nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd [--codigo <zip, tar.gz o carpeta>]
 #       Proyecto nuevo desde GitHub (u otro repositorio): lo clona en /opt/htdocs/<carpeta>
 #       con tu usuario (solo https o ssh, sin submodulos), lo carga en esa version, crea su
 #       base y, si se indica, carga en ella el volcado (.sql, .gz o .zip) con
 #       importar-bd (con el usuario de la base).
 #       Con --sin-bd, sin base: se clona y se carga sin BBDD vinculada (un WordPress o una
 #       tienda no abren hasta que tengan la suya: se sube en Bases de datos)
+#       Con --codigo, el codigo de produccion se fusiona sobre el clon antes de cargarlo (como
+#       actualizar-proyecto --modo fusionar, sin git pull): queda como cambios sin commit.
 #
 #   nexum rama-proyecto <carpeta> <rama> [--nueva]
 #       Cambia el proyecto a esa rama con git switch y con tu usuario (el dueño de la carpeta):
@@ -1017,7 +1019,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.67.6"
+APP_VERSION="1.67.7"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -5790,7 +5792,17 @@ function project_branch() {
     fi
 }
 function mount_project() {
-    local url=$1 folder=$2 version=$3 db=$4 file=$5 dest dir owner nodb=0
+    local url folder version db file dest dir owner nodb=0 code="" stamp args=()
+    # (--codigo <zip, tar.gz o carpeta>, en cualquier sitio: el codigo de produccion, que se fusiona sobre el
+    # clon antes de cargarlo, como en actualizar-proyecto)
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --codigo) code=$2; shift ;;
+            *) args+=("$1") ;;
+        esac
+        shift
+    done
+    url=${args[0]} folder=${args[1]} version=${args[2]} db=${args[3]} file=${args[4]}
     # (--sin-bd en lugar de la base: el proyecto se clona y se carga sin BBDD vinculada)
     if [ "$db" == --sin-bd ]; then
         nodb=1 db=""
@@ -5801,8 +5813,8 @@ function mount_project() {
         fi
     fi
     if [ -z "$url" ] || [ -z "$folder" ] || [ -z "$version" ] || { [ -z "$db" ] && [ $nodb -eq 0 ]; }; then
-        echo "Uso: nexum montar-proyecto <url de git> <carpeta> <version> <base de datos> [volcado]"
-        echo "     nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd"
+        echo "Uso: nexum montar-proyecto <url de git> <carpeta> <version> <base de datos> [volcado] [--codigo <zip, tar.gz o carpeta>]"
+        echo "     nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd [--codigo <zip, tar.gz o carpeta>]"
 
         return 1
     fi
@@ -5843,6 +5855,11 @@ function mount_project() {
 
         return 1
     fi
+    if [ -n "$code" ] && [ ! -r "$code" ]; then
+        echo "No se puede leer $code"
+
+        return 1
+    fi
     if ! command -v git > /dev/null; then
         echo "Hace falta git para clonar el repositorio: sudo apt install git"
 
@@ -5855,18 +5872,26 @@ function mount_project() {
     fi
 
     # (sin BBDD, dos pasos: clonarlo y cargarlo)
-    local n=3 steps=("Clonar el repositorio" "Cargarlo en lampp-$version" "Preparar la BBDD $db")
-    [ $nodb -eq 1 ] && n=2 steps=("Clonar el repositorio" "Cargarlo en lampp-$version (sin BBDD)")
+    # (sin BBDD, sin su paso; con el codigo de produccion, uno mas tras clonar)
+    local steps=("Clonar el repositorio") k=1 n
+    [ -n "$code" ] && steps+=("Copiar el código de producción")
+    if [ $nodb -eq 1 ]; then
+        steps+=("Cargarlo en lampp-$version (sin BBDD)")
+    else
+        steps+=("Cargarlo en lampp-$version" "Preparar la BBDD $db")
+    fi
+    n=${#steps[@]}
     task_plan "Montando el proyecto $folder" "${steps[@]}"
     task_step
     echo "1/$n Clonando $url en $dest..."
     if [ "$DRY" -eq 1 ]; then
         echo "  [simulacion] git clone --no-recurse-submodules -- $url $dest"
+        [ -n "$code" ] && echo "$((++k))/$n [simulacion] fusionar $code sobre $dest"
         if [ $nodb -eq 1 ]; then
-            echo "2/2 [simulacion] cargar-proyecto $folder $version (sin BBDD)"
+            echo "$((++k))/$n [simulacion] cargar-proyecto $folder $version (sin BBDD)"
         else
-            echo "2/3 [simulacion] cargar-proyecto $folder $version $db"
-            echo "3/3 [simulacion] BBDD $db: $([ -n "$file" ] && echo "importar-bd $file $db --crear" || echo "crear-bd $db")"
+            echo "$((++k))/$n [simulacion] cargar-proyecto $folder $version $db"
+            echo "$((++k))/$n [simulacion] BBDD $db: $([ -n "$file" ] && echo "importar-bd $file $db --crear" || echo "crear-bd $db")"
         fi
 
         return 0
@@ -5905,8 +5930,21 @@ function mount_project() {
     mkdir -p "$LOG_DIR" && { grep -qxF -- "$folder" "$REPO_PROJECTS_FILE" 2> /dev/null \
         || printf '%s\n' "$folder" >> "$REPO_PROJECTS_FILE"; }
 
+    # El codigo de produccion, fusionado sobre el clon (lo que traiga sustituye a lo del repositorio; su .git
+    # no se toca): queda como cambios sin commit, a la vista en git status
+    if [ -n "$code" ]; then
+        task_step
+        echo "$((++k))/$n Copiando el codigo de produccion ($(basename -- "$code")) sobre $dest..."
+        stamp=$(date +%Y%m%d-%H%M%S)
+        if ! python3 -I -c "$GROUP_FILES_PY$PROJECT_CODE_PY" "$dest" "$code" fusionar "" "$LOG_DIR/temporal" "$DRY" \
+                "$LISTS_DIR/$folder-$stamp"; then
+            echo "El proyecto esta clonado en $dest, pero no se ha podido copiar el codigo de produccion."
+            return 1
+        fi
+        htdocs_close_world "$dest"
+    fi
     task_step
-    echo "2/$n Cargando $folder en lampp-$version$([ $nodb -eq 1 ] && echo " (sin BBDD)")..."
+    echo "$((++k))/$n Cargando $folder en lampp-$version$([ $nodb -eq 1 ] && echo " (sin BBDD)")..."
     load_project "$folder" "$version" "$db" || { echo "El proyecto esta clonado en $dest, pero no se ha podido cargar."; return 1; }
     if [ $nodb -eq 1 ]; then
         # Sin BBDD: cargado y sin ninguna vinculada. Un WordPress o una tienda no abren hasta tener la suya
@@ -5923,7 +5961,7 @@ function mount_project() {
     fi
 
     task_step
-    echo "3/3 BBDD $db..."
+    echo "$((++k))/$n BBDD $db..."
     if [ -n "$file" ]; then
         import_database "$file" "$db" --crear || return 1
     else
@@ -17927,6 +17965,21 @@ QUE HACE
 
 VERSIONES
 
+1.67.7 (18 dic 2026)
+- Nuevo proyecto: en el primer paso, el botón azul «Añadir BBDD y
+  Código (opcional)» despliega dos zonas donde arrastrar (o elegir)
+  el volcado y el código. Al añadir el volcado se pregunta ahí el nombre
+  de la BBDD nueva; sin él, el proyecto se monta sin BBDD. El código se
+  fusiona sobre el clon antes de cargarlo: queda como cambios sin
+  commit. En la terminal: montar-proyecto … --codigo <zip o carpeta>.
+- El asistente pasa a tres pasos: ya no hay uno para la BBDD.
+- Al cancelar un diálogo (elegir un fichero, una confirmación), la
+  ventana de debajo (Nuevo proyecto, Actualizar proyecto, una tarea)
+  ya no se queda escondida detrás de la de Nexum: vuelve al frente
+  con el foco.
+- Los avisos de los diálogos y del asistente, en naranja (el de los
+  bordes) en lugar de en rojo; con el tema claro, uno más oscuro.
+
 1.67.6 (16 dic 2026)
 - Actualizar proyecto: el cuadro vuelve a tener dos columnas. «En git»
   es lo que sale en git status (nuevos y modificados) e «Ignorados», lo
@@ -28386,7 +28439,8 @@ list.anidada > row:last-child { border-bottom: none; }
 .etiqueta-parche.seguridad-parche { color: #3584e4; }
 .fecha-version { font-size: smaller; }
 .boton-proyecto { min-width: 34px; min-height: 34px; padding: 2px 4px; }
-.aviso-rojo { color: #e01b24; font-weight: bold; }
+/* Los avisos (aunque la clase se llame así): en naranja, el de los bordes, que se lee bien sobre oscuro */
+.aviso-rojo { color: #F38020; font-weight: bold; }
 .asistente { padding: 14px 16px; border-radius: 12px; background-color: alpha(@theme_fg_color, 0.05);
              border: 1px solid alpha(@theme_fg_color, 0.10); }
 .asistente-paso { font-weight: bold; }
@@ -30866,25 +30920,51 @@ def adopt_orphans(gone, main=None):
 
 
 def regain_modal(gone, main=None):
-    """Al cerrarse una ventana que colgaba de una modal (el diálogo de en qué rama se empieza, encima de «Montando el
-    proyecto»): si el gestor de ventanas le da el foco a la principal en vez de a la modal de debajo, esa se queda
-    detrás, sin verse, y la principal no se puede pulsar. Con present() en Wayland no vuelve (no deja quitarle el
-    foco a otra ventana): se esconde y se vuelve a enseñar, y así vuelve encima y con el foco. Solo si el foco se lo
-    ha llevado la principal: si se ha ido a otro programa o a una ventana nueva, no se toca."""
+    """Al cerrarse (o cancelarse) una ventana que colgaba de otra que no es la principal (el diálogo de en qué rama se
+    empieza, encima de «Montando el proyecto»; el de elegir un fichero, encima de Nuevo proyecto o de Actualizar
+    proyecto): si el gestor de ventanas le da el foco a la principal en vez de a la de debajo, esa se queda detrás,
+    sin verse y, si es modal, la principal no se puede pulsar. Con present() en Wayland no vuelve (no deja quitarle
+    el foco a otra ventana): se esconde y se vuelve a enseñar, y así vuelve encima y con el foco. Se mira varias veces
+    (el foco puede tardar en moverse) y solo si el foco se lo ha llevado la principal o no lo tiene ninguna de las
+    nuestras: si se ha ido a una ventana nueva nuestra, no se toca."""
     if gone is main or main is None:
         return
     below = gone.get_transient_for()
     while below is not None and not below.get_visible():
         below = below.get_transient_for()
-    if below is None or below is main or not below.get_modal():
+    if below is None or below is main:
         return
+    tries = [150, 400, 900]
+    # (sin el foco de ninguna nuestra, solo si lo tenía la que se cierra: una tarea que acaba sola mientras usas otro
+    # programa no te trae nada delante)
+    had_focus = gone.is_active()
+
+    def lost():
+        if not below.get_visible() or below.is_active() or not main.get_visible():
+            return False
+        ours = [w for w in Gtk.Window.list_toplevels() if w.get_visible() and w.is_active()
+                and w.get_window_type() == Gtk.WindowType.TOPLEVEL]
+        return ours == [main] or (not ours and had_focus)
 
     def check():
-        if below.get_visible() and below.get_modal() and not below.is_active() and main.is_active():
-            below.hide()
-            below.show()
+        if lost():
+            if getattr(below, "nv_running", False):
+                # (un diálogo esperando respuesta, como Actualizar proyecto: esconderlo lo cerraría, porque run()
+                # acaba al esconderse. Se vuelve a colgar de la suya, que lo pone encima, y se trae al frente)
+                parent = below.get_transient_for()
+                below.set_transient_for(None)
+                below.set_transient_for(parent)
+                below.present_with_time(Gtk.get_current_event_time())
+            else:
+                below.hide()
+                below.show()
+            # (con lo que cuelgue de ella a la vista, encima, en su orden)
+            restack_children(below)
+            return False
+        if tries:
+            GLib.timeout_add(tries.pop(0), check)
         return False
-    GLib.timeout_add(150, check)
+    GLib.timeout_add(tries.pop(0), check)
 
 
 def restack_children(win):
@@ -30903,7 +30983,12 @@ def run_dialog(dlg):
     """Abre un diálogo (modal) con más aire entre sus campos. Todos los diálogos se abren así."""
     if not isinstance(dlg, Gtk.FileChooserDialog):
         airy_dialog(dlg)
-    return dlg.run()
+    # (mientras espera respuesta: regain_modal no lo puede esconder para traerlo al frente)
+    dlg.nv_running = True
+    try:
+        return dlg.run()
+    finally:
+        dlg.nv_running = False
 
 
 def widen(dlg):
@@ -35045,6 +35130,7 @@ class AppVersiones:
         p1.pack_start(label("Se clona con tu usuario (sin sudo). Los de la lista, por SSH con tu clave; "
                             "una dirección https de un privado de GitHub, GitLab o Bitbucket se prueba sola "
                             "por SSH.", "dim-label", wrap=True), False, False, 0)
+        p1.pack_start(self.new_project_extra(), False, False, 0)
         w["err1"] = label("", "aviso-rojo", wrap=True)
         p1.pack_start(w["err1"], False, False, 0)
         w["stack"].add_named(p1, "1")
@@ -35062,6 +35148,8 @@ class AppVersiones:
         def folder_changed(*_):
             if not w.get("setting"):
                 w["folder_auto"] = not w["folder"].get_text()
+            if w.get("dump") and w.get("db_auto", True):
+                self.new_project_db_guess()
             self.new_project_check()
         w["url"].connect("changed", url_changed)
         w["folder"].connect("changed", folder_changed)
@@ -35071,37 +35159,14 @@ class AppVersiones:
         p2.pack_start(label("¿En qué versión de PHP quieres crear el proyecto?"), False, False, 0)
         w["versions"] = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         p2.pack_start(w["versions"], False, False, 0)
+        # (sin volcado, se monta sin BBDD: lo que pasa con la web; con él, si su nombre ya está en esa versión)
+        w["nodb_note"] = label("", "aviso", wrap=True)
+        p2.pack_start(w["nodb_note"], False, False, 0)
+        w["err2"] = label("", "aviso-rojo", wrap=True)
+        p2.pack_start(w["err2"], False, False, 0)
         w["stack"].add_named(p2, "2")
 
-        # 3. BBDD nueva y volcado (o sin BBDD: se clona y se carga sin ninguna vinculada)
-        p3 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        w["nodb"] = Gtk.CheckButton(label="Sin base de datos")
-        w["nodb"].connect("toggled", lambda *_: self.new_project_check())
-        p3.pack_start(w["nodb"], False, False, 0)
-        p3.pack_start(label("Nombre de la BBDD nueva:"), False, False, 0)
-        w["db"] = Gtk.Entry(placeholder_text="wp_proyecto")
-        w["db"].connect("changed", lambda *_: self.new_project_check())
-        p3.pack_start(w["db"], False, False, 0)
-        p3.pack_start(label("Volcado que se sube a la BBDD (.sql, .gz o .zip):"), False, False, 0)
-        w["file"] = Gtk.FileChooserButton(title="Elige el volcado de la BBDD",
-                                          action=Gtk.FileChooserAction.OPEN)
-        flt = Gtk.FileFilter()
-        flt.set_name("Volcados (.sql, .gz, .zip)")
-        for pat in ("*.sql", "*.gz", "*.zip", "*.SQL", "*.GZ", "*.ZIP"):
-            flt.add_pattern(pat)
-        w["file"].add_filter(flt)
-        w["file"].connect("file-set", lambda *_: self.new_project_check())
-        p3.pack_start(w["file"], False, False, 0)
-        p3.pack_start(label("Si no eliges ninguno, la BBDD se crea vacía. El volcado se carga como root "
-                            "(con todos los permisos) y sin DEFINER.",
-                            "dim-label", wrap=True), False, False, 0)
-        w["nodb_note"] = label("", "aviso", wrap=True)
-        p3.pack_start(w["nodb_note"], False, False, 0)
-        w["err3"] = label("", "aviso-rojo", wrap=True)
-        p3.pack_start(w["err3"], False, False, 0)
-        w["stack"].add_named(p3, "3")
-
-        # 4. El dominio de producción: falsearlo en este equipo (como en Dominios y hosts) o no
+        # 3. El dominio de producción: falsearlo en este equipo (como en Dominios y hosts) o no
         p4 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         row4 = Gtk.Box(spacing=10)
         row4.pack_start(label("¿Falsear su dominio de producción en este equipo?", valign=Gtk.Align.CENTER), False, False, 0)
@@ -35119,7 +35184,7 @@ class AppVersiones:
                             "dim-label", wrap=True), False, False, 0)
         w["err4"] = label("", "aviso-rojo", wrap=True)
         p4.pack_start(w["err4"], False, False, 0)
-        w["stack"].add_named(p4, "4")
+        w["stack"].add_named(p4, "3")
 
         # Botones: Cancelar a la izquierda; Atrás y Siguiente (o Montar proyecto) a la derecha
         nav = Gtk.Box(spacing=8)
@@ -35135,9 +35200,122 @@ class AppVersiones:
         outer.pack_start(nav, False, False, 0)
         return outer
 
+    def new_project_extra(self):
+        """Paso 1: la BBDD y el código de producción (opcionales), plegados tras un botón para no llenar la primera
+        pantalla. Con el volcado se pregunta el nombre de la BBDD nueva (sin él, el proyecto se monta sin BBDD) y el
+        código se fusiona sobre el clon antes de cargarlo (montar-proyecto --codigo)."""
+        w = self.np
+        w["dump"] = w["code"] = ""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=6)
+        head = Gtk.Box(spacing=6)
+        # (en azul, resaltado: se ve aunque esté plegado)
+        btn = css(Gtk.Button(can_focus=True, valign=Gtk.Align.CENTER), "nv-azul")
+        inner = Gtk.Box(spacing=6)
+        arrow = icon("pan-end-symbolic")
+        inner.pack_start(icon("list-add-symbolic"), False, False, 0)
+        inner.pack_start(Gtk.Label(label="Añadir BBDD y Código (opcional)"), False, False, 0)
+        inner.pack_start(arrow, False, False, 0)
+        btn.add(inner)
+        btn.set_tooltip_text("Desplegar")
+        head.pack_start(btn, False, False, 0)
+        # (plegado, lo elegido al lado del botón)
+        w["extra_note"] = label("", "dim-label", "subtitulo", ellipsize=3)
+        head.pack_start(w["extra_note"], True, True, 0)
+        box.pack_start(head, False, False, 0)
+        inside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+        def set_sql(path):
+            why = ""
+            if path and not (os.path.isfile(path) and path.lower().endswith((".sql", ".gz", ".zip"))):
+                why, path = "Tiene que ser .sql, .gz o .zip", ""
+            self.new_project_dump(path)
+            return why
+
+        def set_code(path):
+            why = ""
+            ok = os.path.isdir(path) or (os.path.isfile(path) and path.lower().endswith(
+                (".zip", ".tar", ".tgz", ".tar.gz", ".tar.bz2", ".tar.xz")))
+            if path and not ok:
+                why, path = "Tiene que ser un .zip, un .tar.gz o una carpeta", ""
+            w["code"] = path
+            self.new_project_extra_note()
+            return why
+        zone, w["put_sql"] = self.nv_drop_zone("Base de datos de producción", ".sql, .gz o .zip",
+                                               "drive-multidisk-symbolic", [("Elegir fichero…", False)], set_sql)
+        inside.pack_start(zone, False, False, 0)
+        # (al añadir el volcado: cómo se llama la BBDD nueva, propuesto por la carpeta)
+        w["db_row"] = Gtk.Box(spacing=10)
+        w["db_row"].pack_start(label("Nombre de la BBDD nueva:", valign=Gtk.Align.CENTER), False, False, 0)
+        w["db"] = Gtk.Entry(placeholder_text="wp_proyecto", width_chars=28, max_length=64)
+        w["db"].connect("changed", lambda e: (w.__setitem__("db_auto", w.get("db_setting", False)),
+                                              self.new_project_check()))
+        w["db_row"].pack_start(w["db"], False, False, 0)
+        # (escondida hasta que haya volcado: lo de dentro ya a la vista, show_all no le llega)
+        w["db_row"].show_all()
+        w["db_row"].set_no_show_all(True)
+        w["db_row"].hide()
+        inside.pack_start(w["db_row"], False, False, 0)
+        zone, w["put_code"] = self.nv_drop_zone("Código de producción", ".zip, .tar.gz o carpeta", "folder-symbolic",
+                                                [("Elegir fichero…", False), ("Elegir carpeta…", True)], set_code)
+        inside.pack_start(zone, False, False, 0)
+        inside.pack_start(label("La BBDD se crea con ese nombre y se carga como root, sin DEFINER. El código se fusiona "
+                                "sobre el clon: lo que traiga sustituye a lo del repositorio y queda como cambios sin "
+                                "commit.",
+                                "dim-label", wrap=True, halign=Gtk.Align.START), False, False, 0)
+        rev = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, transition_duration=REVEAL_MS)
+        rev.add(inside)
+        box.pack_start(rev, False, False, 0)
+        w["extra_rev"] = rev
+
+        def shrink(r, _p):
+            # (plegado, la ventana vuelve a su alto: Gtk.Window no encoge sola)
+            win = r.get_toplevel()
+            if not r.get_child_revealed() and isinstance(win, Gtk.Window) and win is not self.win:
+                win.resize(win.get_size()[0], 1)
+        rev.connect("notify::child-revealed", shrink)
+
+        def toggle(*_):
+            self.new_project_extra_open(not rev.get_reveal_child())
+        btn.connect("clicked", toggle)
+        w["extra_arrow"], w["extra_btn"] = arrow, btn
+        return box
+
+    def new_project_extra_open(self, on):
+        w = self.np
+        w["extra_rev"].set_reveal_child(on)
+        set_icon(w["extra_arrow"], "pan-down-symbolic" if on else "pan-end-symbolic")
+        w["extra_btn"].set_tooltip_text("Plegar" if on else "Desplegar")
+        self.new_project_extra_note()
+
+    def new_project_extra_note(self):
+        w = self.np
+        names = [os.path.basename(p.rstrip("/")) for p in (w["dump"], w["code"]) if p]
+        w["extra_note"].set_label("· " + ", ".join(names) if names and not w["extra_rev"].get_reveal_child() else "")
+
+    def new_project_dump(self, path):
+        """El volcado de la BBDD nueva: con él, su nombre (propuesto por la carpeta mientras no se escriba otro)."""
+        w = self.np
+        w["dump"] = path
+        w["db_row"].set_visible(bool(path))
+        if path and w.get("db_auto", True):
+            self.new_project_db_guess()
+        self.new_project_extra_note()
+        self.new_project_check()
+
+    def new_project_db_guess(self):
+        """El nombre propuesto: el último tramo de la carpeta (dob-wordpress-panaderia → panaderia)."""
+        w = self.np
+        w["db_setting"] = True
+        w["db"].set_text(db_name_guess(w["folder"].get_text().strip()) if w["folder"].get_text().strip() else "")
+        w["db_setting"] = False
+        w["db_auto"] = True
+
     def toggle_new_project(self, show):
         w = self.np
         if show:
+            w["put_sql"]("")
+            w["put_code"]("")
+            self.new_project_extra_open(False)
             w["repo"].set_text("")
             w["repo_note"].set_label("")
             w["fake"].set_active(False)
@@ -35146,11 +35324,11 @@ class AppVersiones:
             w["folder"].set_text("")
             w["folder_auto"] = True
             self.new_project_repos()
+            w["db_setting"] = True
             w["db"].set_text("")
+            w["db_setting"] = False
             w["db_auto"] = True
-            w["nodb"].set_active(False)
             w["kind"] = ""
-            w["file"].unselect_all()
             w["version"] = None
             w["stack"].set_visible_child_name("1")
             # (show_all no le llega: tiene no_show_all)
@@ -35170,13 +35348,12 @@ class AppVersiones:
         """Comprueba el paso en el que está el asistente: activa Siguiente y explica lo que falta."""
         w = self.np
         page = self.new_project_page()
-        nodb = w["nodb"].get_active()
-        titles = {1: "Paso 1 de 4: el repositorio", 2: "Paso 2 de 4: versión de PHP",
-                  3: "Paso 3 de 4: sin BBDD" if nodb else "Paso 3 de 4: BBDD nueva",
-                  4: "Paso 4 de 4: dominio de producción"}
+        nodb = not w.get("dump")
+        titles = {1: "Paso 1 de 3: el repositorio", 2: "Paso 2 de 3: versión de PHP",
+                  3: "Paso 3 de 3: dominio de producción"}
         w["step"].set_label(titles[page])
         w["back"].set_visible(page > 1)
-        w["next"].set_label("Montar proyecto" if page == 4 else "Siguiente")
+        w["next"].set_label("Montar proyecto" if page == 3 else "Siguiente")
         ok, err = True, ""
         if page == 1:
             url, folder = w["url"].get_text().strip(), w["folder"].get_text().strip()
@@ -35193,29 +35370,25 @@ class AppVersiones:
                                   if folder else "")
             elif os.path.lexists(os.path.join(HTDOCS, folder)):
                 ok, err = False, "Ya existe /opt/htdocs/%s: elige otro nombre" % folder
+            elif not nodb and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}", w["db"].get_text().strip()):
+                ok, err = False, ("El nombre de la BBDD solo puede llevar letras sin acentos, números, _ y -"
+                                  if w["db"].get_text().strip() else "Pon el nombre de la BBDD nueva")
             w["err1"].set_label(err)
             w["err1"].set_visible(bool(err))
         elif page == 2:
             ok = bool(w.get("version"))
-        else:
             db = w["db"].get_text().strip()
             have = self.data["dbs"].get(w.get("version") or "", []) if self.data else []
-            # Sin BBDD: ni nombre ni volcado. Un WordPress o una tienda se montan igual, pero no abren hasta
-            # tener la suya (se dice, sin impedirlo)
-            w["db"].set_sensitive(not nodb)
-            w["file"].set_sensitive(not nodb)
+            # Sin volcado, sin BBDD: un WordPress o una tienda se montan igual, pero no abren hasta tener la suya (se
+            # dice, sin impedirlo). Con él, su nombre no puede estar ya en esa versión
             w["nodb_note"].set_label(self.new_project_nodb_note() if nodb else "")
             w["nodb_note"].set_visible(nodb)
-            if nodb:
-                pass
-            elif not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}", db):
-                ok, err = False, ("El nombre de la BBDD solo puede llevar letras sin acentos, números, _ y -"
-                                  if db else "")
-            elif db.lower() in (d.lower() for d in have):
-                ok, err = False, "lampp-%s ya tiene una BBDD %s: elige otro nombre" % (w["version"], db)
-            w["err3"].set_label(err)
-            w["err3"].set_visible(bool(err))
-        if page == 4:
+            if not nodb and db.lower() in (d.lower() for d in have):
+                ok, err = False, ("lampp-%s ya tiene una BBDD %s: elige otra versión o vuelve atrás y cambia el "
+                                  "nombre" % (w["version"], db))
+            w["err2"].set_label(err)
+            w["err2"].set_visible(bool(err))
+        if page == 3:
             dom = w["domain"].get_text().strip().lower()
             w["domain"].set_sensitive(w["fake"].get_active())
             ok, err = True, ""
@@ -35241,7 +35414,7 @@ class AppVersiones:
         w = self.np
         name = (w["url"].get_text().strip().lower() + " " + w["folder"].get_text().strip().lower())
         kind = w.get("kind") or ("ps" if "prestashop" in name else "wp" if re.search(r"wordpress|\bwp[-_]", name) else "")
-        then = ("Súbela después en Bases de datos («Subir o actualizar una BBDD»), eligiendo este proyecto, y "
+        then = ("Añádela arriba (paso 1) o súbela después en Bases de datos («Subir o actualizar una BBDD»), eligiendo este proyecto, y "
                 "se vincula sola.")
         if kind == "wp":
             return "Es un WordPress: se monta igual, pero la web no funcionará hasta que tenga su BBDD. " + then
@@ -35253,7 +35426,7 @@ class AppVersiones:
     def new_project_go(self, step):
         w = self.np
         page = self.new_project_page() + step
-        if page == 5:
+        if page == 4:
             self.new_project_run()
             return
         page = max(1, page)
@@ -35279,19 +35452,22 @@ class AppVersiones:
                 w["version"] = insts[0]["folder"]
                 first.set_active(True)
             w["versions"].show_all()
-        if page == 3 and w.get("db_auto", True) and not w["db"].get_text() and not w["nodb"].get_active():
-            # (el último tramo de la carpeta: dob-wordpress-panaderia → panaderia)
-            w["db"].set_text(db_name_guess(w["folder"].get_text()))
         w["stack"].set_visible_child_name(str(page))
         self.new_project_check()
+        # (la ventana, al alto del paso nuevo cuando acaba el cambio: Gtk.Window no encoge sola)
+        win = self.new_proj_rev.get_toplevel()
+        if isinstance(win, Gtk.Window) and win is not self.win:
+            GLib.timeout_add(w["stack"].get_transition_duration() + 60,
+                             lambda: (win.resize(win.get_size()[0], 1), False)[1])
 
     def new_project_run(self):
         w = self.np
         url, folder = w["url"].get_text().strip(), w["folder"].get_text().strip()
         version, db = w["version"], w["db"].get_text().strip()
-        dump = w["file"].get_filename() or ""
-        nodb = w["nodb"].get_active()
-        args = ["montar-proyecto", url, folder, version] + (["--sin-bd"] if nodb else [db] + ([dump] if dump else []))
+        dump, code = w["dump"], w["code"]
+        nodb = not dump
+        args = ["montar-proyecto", url, folder, version] + (["--sin-bd"] if nodb else [db] + ([dump] if dump else [])) \
+            + (["--codigo", code] if code else [])
         with_db = "sin BBDD" if nodb else "con la BBDD %s" % db
         domain = w["domain"].get_text().strip().lower() if w["fake"].get_active() else ""
 
@@ -37275,7 +37451,7 @@ class AppBasesDatos:
             if not valid:
                 hint.set_label("Letras sin acentos, números, _ y - (sin - delante).")
             elif t and self.has_db(t["folder"], name):
-                hint.set_markup('<span foreground="#e01b24">lampp-%s ya tiene una BBDD %s: se '
+                hint.set_markup('<span foreground="#F38020" weight="bold">lampp-%s ya tiene una BBDD %s: se '
                                 'sustituye (al confirmar puedes guardar antes una copia suya).</span>'
                                 % (t["folder"], GLib.markup_escape_text(name)))
             else:
@@ -38896,6 +39072,8 @@ headerbar.nv-cabecera { min-height: 60px; padding-top: 8px; padding-bottom: 8px;
 button.nv-avisos, button.nv-avisos:checked, button.nv-avisos:active { border: none; box-shadow: none; background: transparent; }
 button.nv-avisos:hover { background-color: alpha(@theme_fg_color, 0.08); }
 .nv-claro .nv-aviso-icono { color: #d4a300; }
+/* Los avisos, en tema claro: el naranja más oscuro (sobre blanco, el de los bordes apenas se lee) */
+.nv-claro .aviso-rojo { color: #B35400; }
 .nv-permitida { color: #30d158; }
 .nv-claro .nv-permitida { color: #1e9e45; }
 .nv-correo-num { background-color: %(b)s; color: white; border-radius: 9px; padding: 0 6px; font-size: 0.75em; font-weight: bold; }
@@ -40396,9 +40574,9 @@ class NvTerminal:
         else:
             s.set_property("gtk-theme-name", base if theme_exists(base) else "Adwaita")
             s.set_property("gtk-application-prefer-dark-theme", False)
-        # (lo que cambia de color con el tema claro: .nv-claro en la ventana)
-        if getattr(self, "win", None) is not None:
-            ctx = self.win.get_style_context()
+        # (lo que cambia de color con el tema claro: .nv-claro en la ventana y en los diálogos, como los avisos)
+        for w in Gtk.Window.list_toplevels():
+            ctx = w.get_style_context()
             (ctx.remove_class if dark else ctx.add_class)("nv-claro")
         # (los logotipos que dependen del fondo, con su color de nuevo)
         _logo_cache.clear()
@@ -42531,9 +42709,9 @@ class NvActualizarProyecto:
         def put(path):
             why = on_path(path)
             ctx = name.get_style_context()
-            ctx.remove_class("error")
+            ctx.remove_class("aviso-rojo")
             if why:
-                ctx.add_class("error")
+                ctx.add_class("aviso-rojo")
                 name.set_label(why)
             else:
                 name.set_label(path or "Arrástralo aquí: %s" % formats)
@@ -47506,6 +47684,10 @@ class App2(NvBandeja,
                 # (y encima de la modal que haya a la vista: si no, se quedaba debajo y sin poder usarse)
                 keep_on_top(widget, getattr(self, "win", None))
                 self.nv_fit_dialog(widget)
+                # (con el tema claro, como la ventana: los avisos, en el naranja oscuro)
+                main = getattr(self, "win", None)
+                if main is not None and main.get_style_context().has_class("nv-claro"):
+                    widget.get_style_context().add_class("nv-claro")
                 # (al esconderse o cerrarse, lo que cuelga de ella a la vista pasa a la de debajo, encima de todo; y la
                 # modal de debajo vuelve con el foco, si se lo ha llevado la principal)
                 if not getattr(widget, "nv_adopts", False):
@@ -51516,7 +51698,7 @@ case "$1" in
     borrar-proyecto) shift; delete_project "$@" ;;
     usuario-pruebas) test_admin "$2" "$3" ;;
     admin-pruebas) shift; test_admin_config "$@" ;;
-    montar-proyecto) mount_project "$2" "$3" "$4" "$5" "$6" ;;
+    montar-proyecto) mount_project "${@:2}" ;;
     rama-proyecto) project_branch "$2" "$3" "$4" ;;
     gui-ramas-proyecto) gui_project_branches "$2" ;;
     vaciar-cache) if [ "$2" == "--bd" ]; then ps_clear_cache_db "$3"; else ps_clear_cache "$2"; fi ;;

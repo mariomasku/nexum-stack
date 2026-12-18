@@ -2375,25 +2375,51 @@ def adopt_orphans(gone, main=None):
 
 
 def regain_modal(gone, main=None):
-    """Al cerrarse una ventana que colgaba de una modal (el diálogo de en qué rama se empieza, encima de «Montando el
-    proyecto»): si el gestor de ventanas le da el foco a la principal en vez de a la modal de debajo, esa se queda
-    detrás, sin verse, y la principal no se puede pulsar. Con present() en Wayland no vuelve (no deja quitarle el
-    foco a otra ventana): se esconde y se vuelve a enseñar, y así vuelve encima y con el foco. Solo si el foco se lo
-    ha llevado la principal: si se ha ido a otro programa o a una ventana nueva, no se toca."""
+    """Al cerrarse (o cancelarse) una ventana que colgaba de otra que no es la principal (el diálogo de en qué rama se
+    empieza, encima de «Montando el proyecto»; el de elegir un fichero, encima de Nuevo proyecto o de Actualizar
+    proyecto): si el gestor de ventanas le da el foco a la principal en vez de a la de debajo, esa se queda detrás,
+    sin verse y, si es modal, la principal no se puede pulsar. Con present() en Wayland no vuelve (no deja quitarle
+    el foco a otra ventana): se esconde y se vuelve a enseñar, y así vuelve encima y con el foco. Se mira varias veces
+    (el foco puede tardar en moverse) y solo si el foco se lo ha llevado la principal o no lo tiene ninguna de las
+    nuestras: si se ha ido a una ventana nueva nuestra, no se toca."""
     if gone is main or main is None:
         return
     below = gone.get_transient_for()
     while below is not None and not below.get_visible():
         below = below.get_transient_for()
-    if below is None or below is main or not below.get_modal():
+    if below is None or below is main:
         return
+    tries = [150, 400, 900]
+    # (sin el foco de ninguna nuestra, solo si lo tenía la que se cierra: una tarea que acaba sola mientras usas otro
+    # programa no te trae nada delante)
+    had_focus = gone.is_active()
+
+    def lost():
+        if not below.get_visible() or below.is_active() or not main.get_visible():
+            return False
+        ours = [w for w in Gtk.Window.list_toplevels() if w.get_visible() and w.is_active()
+                and w.get_window_type() == Gtk.WindowType.TOPLEVEL]
+        return ours == [main] or (not ours and had_focus)
 
     def check():
-        if below.get_visible() and below.get_modal() and not below.is_active() and main.is_active():
-            below.hide()
-            below.show()
+        if lost():
+            if getattr(below, "nv_running", False):
+                # (un diálogo esperando respuesta, como Actualizar proyecto: esconderlo lo cerraría, porque run()
+                # acaba al esconderse. Se vuelve a colgar de la suya, que lo pone encima, y se trae al frente)
+                parent = below.get_transient_for()
+                below.set_transient_for(None)
+                below.set_transient_for(parent)
+                below.present_with_time(Gtk.get_current_event_time())
+            else:
+                below.hide()
+                below.show()
+            # (con lo que cuelgue de ella a la vista, encima, en su orden)
+            restack_children(below)
+            return False
+        if tries:
+            GLib.timeout_add(tries.pop(0), check)
         return False
-    GLib.timeout_add(150, check)
+    GLib.timeout_add(tries.pop(0), check)
 
 
 def restack_children(win):
@@ -2412,7 +2438,12 @@ def run_dialog(dlg):
     """Abre un diálogo (modal) con más aire entre sus campos. Todos los diálogos se abren así."""
     if not isinstance(dlg, Gtk.FileChooserDialog):
         airy_dialog(dlg)
-    return dlg.run()
+    # (mientras espera respuesta: regain_modal no lo puede esconder para traerlo al frente)
+    dlg.nv_running = True
+    try:
+        return dlg.run()
+    finally:
+        dlg.nv_running = False
 
 
 def widen(dlg):

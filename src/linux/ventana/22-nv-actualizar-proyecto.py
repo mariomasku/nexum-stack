@@ -22,9 +22,9 @@ class NvActualizarProyecto:
         def put(path):
             why = on_path(path)
             ctx = name.get_style_context()
-            ctx.remove_class("error")
+            ctx.remove_class("aviso-rojo")
             if why:
-                ctx.add_class("error")
+                ctx.add_class("aviso-rojo")
                 name.set_label(why)
             else:
                 name.set_label(path or "Arrástralo aquí: %s" % formats)

@@ -225,7 +225,7 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
         n.preferredMaxLayoutWidth = width
         n.alignment = .center
         n.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        n.textColor = .systemRed
+        n.textColor = WARN_NS
         stack.addArrangedSubview(n)
     }
     let validator = DialogValidator()
@@ -245,7 +245,7 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
         n.preferredMaxLayoutWidth = width
         n.alignment = .center
         n.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        n.textColor = .systemRed
+        n.textColor = WARN_NS
         stack.addArrangedSubview(n)
         copyNote = n
     }
@@ -291,7 +291,7 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
         if let n = copyNote, let w = copyWarning {
             // (el mismo sitio con otro texto: el diálogo no cambia de alto al marcarla)
             n.stringValue = isChecked ? "La copia queda en ~/nexum-backups: se puede volver a cargar." : w
-            n.textColor = isChecked ? .secondaryLabelColor : .systemRed
+            n.textColor = isChecked ? .secondaryLabelColor : WARN_NS
         }
         // (checkboxLocksField: la casilla marcada deja el campo sin usar; si no, son independientes)
         if let f = input, box != nil, checkboxLocksField { f.isEnabled = !isChecked }
@@ -300,7 +300,7 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
             ok.isEnabled = enabled
             if let n = note, let m = message {
                 n.stringValue = m
-                n.textColor = isError ? .systemRed : .secondaryLabelColor
+                n.textColor = isError ? WARN_NS : .secondaryLabelColor
             }
         }
     }
@@ -348,7 +348,7 @@ struct PasswordView: View {
             if retry {
                 Text("Contraseña incorrecta. Vuelve a intentarlo.")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(RED)
+                    .foregroundColor(WARN)
                     .padding(.top, 10)
             }
             SecureField("Contraseña", text: $text)
@@ -396,6 +396,21 @@ struct PasswordView: View {
     }
 }
 
+/// Un diálogo modal suelto (una alerta, la contraseña, elegir un fichero): delante, con el programa activo y, al
+/// cerrarse (también al cancelar), el foco vuelve a la ventana de la que salió, con su hoja encima si la tiene. Si
+/// no, al cancelar la principal podía quedarse sin el foco, o el diálogo detrás de ella sin verse, bloqueándola
+@discardableResult
+func modalFront<T>(_ body: () -> T) -> T {
+    let back = NSApp.keyWindow ?? NSApp.mainWindow
+    NSApp.activate(ignoringOtherApps: true)
+    let result = body()
+    if let w = back, w.isVisible {
+        w.makeKeyAndOrderFront(nil)
+        if let sheet = w.attachedSheet { sheet.makeKeyAndOrderFront(nil) }
+    }
+    return result
+}
+
 enum PasswordPanel {
     /// Pide la contraseña en una ventana propia (modal). nil si se cancela
     static func ask(user: String, retry: Bool, note: String = "") -> String? {
@@ -415,9 +430,13 @@ enum PasswordPanel {
         panel.contentView = host
         panel.setContentSize(host.fittingSize)
         panel.center()
-        NSApp.activate(ignoringOtherApps: true)
-        NSApp.runModal(for: panel)
-        panel.orderOut(nil)
+        // (por encima de la ventana principal: si no, podía quedarse detrás, sin verse, y bloquearla)
+        panel.level = .modalPanel
+        _ = modalFront({ () -> NSApplication.ModalResponse in
+            let r = NSApp.runModal(for: panel)
+            panel.orderOut(nil)
+            return r
+        })
         return result
     }
 }
@@ -472,7 +491,7 @@ extension NSAlert {
         // (después de layout() se pueden mover sus vistas: NSAlert ya no las vuelve a colocar)
         layout()
         centerTexts()
-        return runModal()
+        return modalFront({ self.runModal() })
     }
 
     /// El título y el texto informativo, centrados. Con una vista accesoria ancha, NSAlert los pone
@@ -547,12 +566,12 @@ func copyCheckViews(warning: String = COPY_WARNING) -> (box: NSButton, note: NST
     n.preferredMaxLayoutWidth = DIALOG_WIDTH
     n.alignment = .center
     n.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-    n.textColor = .systemRed
+    n.textColor = WARN_NS
     validator.update = { [weak b, weak n] in
         guard let b = b, let n = n else { return }
         let on = b.state == .on
         n.stringValue = on ? "La copia queda en ~/nexum-backups: se puede volver a cargar." : warning
-        n.textColor = on ? .secondaryLabelColor : .systemRed
+        n.textColor = on ? .secondaryLabelColor : WARN_NS
     }
     return (b, n, validator)
 }

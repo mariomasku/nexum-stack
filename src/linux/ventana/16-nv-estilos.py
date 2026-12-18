@@ -90,6 +90,8 @@ headerbar.nv-cabecera { min-height: 60px; padding-top: 8px; padding-bottom: 8px;
 button.nv-avisos, button.nv-avisos:checked, button.nv-avisos:active { border: none; box-shadow: none; background: transparent; }
 button.nv-avisos:hover { background-color: alpha(@theme_fg_color, 0.08); }
 .nv-claro .nv-aviso-icono { color: #d4a300; }
+/* Los avisos, en tema claro: el naranja más oscuro (sobre blanco, el de los bordes apenas se lee) */
+.nv-claro .aviso-rojo { color: #B35400; }
 .nv-permitida { color: #30d158; }
 .nv-claro .nv-permitida { color: #1e9e45; }
 .nv-correo-num { background-color: %(b)s; color: white; border-radius: 9px; padding: 0 6px; font-size: 0.75em; font-weight: bold; }

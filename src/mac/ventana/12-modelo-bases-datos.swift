@@ -187,7 +187,7 @@ extension AppModel {
         } else {
             panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         }
-        if panel.runModal() != .OK { return }
+        if modalFront({ panel.runModal() }) != .OK { return }
         guard let url = panel.url else { return }
         impFile = url.path
         // Si hay una base que se llama como el fichero (mi_web.sql -> mi_web), se propone
@@ -502,7 +502,11 @@ extension AppModel {
             npVersion = data?.active ?? ""
             npDb = ""
             npFile = nil
-            npNoDb = false
+            npCode = ""
+            npExtraOpen = false
+            npSqlError = ""
+            npCodeError = ""
+            npDbAuto = true
             npStep = 1
             projQuery = ""
             npRepoQuery = ""

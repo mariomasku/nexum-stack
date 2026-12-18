@@ -63,6 +63,10 @@ class App2(NvBandeja,
                 # (y encima de la modal que haya a la vista: si no, se quedaba debajo y sin poder usarse)
                 keep_on_top(widget, getattr(self, "win", None))
                 self.nv_fit_dialog(widget)
+                # (con el tema claro, como la ventana: los avisos, en el naranja oscuro)
+                main = getattr(self, "win", None)
+                if main is not None and main.get_style_context().has_class("nv-claro"):
+                    widget.get_style_context().add_class("nv-claro")
                 # (al esconderse o cerrarse, lo que cuelga de ella a la vista pasa a la de debajo, encima de todo; y la
                 # modal de debajo vuelve con el foco, si se lo ha llevado la principal)
                 if not getattr(widget, "nv_adopts", False):

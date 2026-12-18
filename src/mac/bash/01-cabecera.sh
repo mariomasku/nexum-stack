@@ -217,13 +217,15 @@
 #       configuracion usa otra base (codigo de produccion volcado encima), vuelve a la de la
 #       carpeta
 #
-#   nexum montar-proyecto <url de git> <carpeta> <version> <base> [volcado]
-#   nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd
+#   nexum montar-proyecto <url de git> <carpeta> <version> <base> [volcado] [--codigo <zip, tar.gz o carpeta>]
+#   nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd [--codigo <zip, tar.gz o carpeta>]
 #       Proyecto nuevo desde GitHub (u otro repositorio): lo clona en htdocs/<carpeta> con tu
 #       usuario (solo https o ssh, sin submodulos), lo carga en esa version, crea su base y,
 #       si se indica, carga en ella el volcado (.sql, .gz o .zip) con importar-bd (con el usuario de la base).
 #       Con --sin-bd, sin base: se clona y se carga sin BBDD vinculada (un WordPress o una
 #       tienda no abren hasta que tengan la suya: se sube en Bases de datos)
+#       Con --codigo, el codigo de produccion se fusiona sobre el clon antes de cargarlo (como
+#       actualizar-proyecto --modo fusionar, sin git pull): queda como cambios sin commit.
 #
 #   nexum rama-proyecto <carpeta> <rama> [--nueva]
 #       Cambia el proyecto a esa rama con git switch y con tu usuario (el dueño de la carpeta):

@@ -4,6 +4,13 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.67.7 · 18 dic 2026
+
+- **Nuevo proyecto:** en el primer paso, el botón azul «Añadir BBDD y Código (opcional)» despliega dos zonas donde arrastrar (o elegir) el volcado y el código. Al añadir el volcado se pregunta ahí el nombre de la BBDD nueva; sin él, el proyecto se monta sin BBDD. El código se fusiona sobre el clon antes de cargarlo: queda como cambios sin commit. En la terminal: montar-proyecto … --codigo <zip o carpeta>.
+- **El asistente pasa a tres pasos:** ya no hay uno para la BBDD.
+- Al cancelar un diálogo (elegir un fichero, una confirmación), la ventana de debajo (Nuevo proyecto, Actualizar proyecto, una tarea) ya no se queda escondida detrás de la de Nexum: vuelve al frente con el foco.
+- Los avisos de los diálogos y del asistente, en naranja (el de los bordes) en lugar de en rojo; con el tema claro, uno más oscuro.
+
 ## 1.67.6 · 16 dic 2026
 
 - **Actualizar proyecto:** el cuadro vuelve a tener dos columnas. «En git» es lo que sale en git status (nuevos y modificados) e «Ignorados», lo que no sale. Lo de dentro de otro repositorio (un vendor con su .git) ya no cuenta como «En git».

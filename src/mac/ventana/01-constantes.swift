@@ -98,6 +98,14 @@ let FOLDED_FILE = LOG_DIR + "/ventana-plegados"
 let GREEN = Color(red: 0x45 / 255.0, green: 0xA5 / 255.0, blue: 0x7C / 255.0)
 let BLUE = Color(red: 0x35 / 255.0, green: 0x84 / 255.0, blue: 0xE4 / 255.0)
 let RED = Color(red: 0.88, green: 0.11, blue: 0.14)
+/// Los avisos (textos de alerta de los diálogos y del asistente): en naranja, el de los bordes (#F38020) con el tema
+/// oscuro y uno más oscuro con el claro, para que se lean bien
+let WARN_NS = NSColor(name: nil) { a in
+    a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(srgbRed: 0xF3 / 255.0, green: 0x80 / 255.0, blue: 0x20 / 255.0, alpha: 1)
+        : NSColor(srgbRed: 0xB3 / 255.0, green: 0x54 / 255.0, blue: 0, alpha: 1)
+}
+let WARN = Color(WARN_NS)
 let ANSI = try! NSRegularExpression(pattern: "\u{1B}\\[[0-9;?]*[A-Za-z]|\u{1B}[78()][0-9A-Za-z]?")
 // La marca de fin lleva otro codigo al azar (no el de la contraseña)
 let FIN_TOKEN = UUID().uuidString.replacingOccurrences(of: "-", with: "")

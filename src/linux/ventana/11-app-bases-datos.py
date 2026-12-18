@@ -291,7 +291,7 @@ class AppBasesDatos:
             if not valid:
                 hint.set_label("Letras sin acentos, números, _ y - (sin - delante).")
             elif t and self.has_db(t["folder"], name):
-                hint.set_markup('<span foreground="#e01b24">lampp-%s ya tiene una BBDD %s: se '
+                hint.set_markup('<span foreground="#F38020" weight="bold">lampp-%s ya tiene una BBDD %s: se '
                                 'sustituye (al confirmar puedes guardar antes una copia suya).</span>'
                                 % (t["folder"], GLib.markup_escape_text(name)))
             else:

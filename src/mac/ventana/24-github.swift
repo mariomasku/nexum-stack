@@ -989,7 +989,7 @@ extension AppModel {
         f.dateFormat = "yyyyMMdd-HHmm"
         panel.nameFieldStringValue = "busqueda-\(slug.isEmpty ? "busqueda" : String(slug.prefix(40)))-\(f.string(from: Date())).csv"
         panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Downloads", isDirectory: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard modalFront({ panel.runModal() }) == .OK, let url = panel.url else { return }
         func cell(_ v: String) -> String {
             if v.contains(";") || v.contains("\"") || v.contains("\n") {
                 return "\"" + v.replacingOccurrences(of: "\"", with: "\"\"") + "\""

@@ -397,7 +397,8 @@ list.anidada > row:last-child { border-bottom: none; }
 .etiqueta-parche.seguridad-parche { color: #3584e4; }
 .fecha-version { font-size: smaller; }
 .boton-proyecto { min-width: 34px; min-height: 34px; padding: 2px 4px; }
-.aviso-rojo { color: #e01b24; font-weight: bold; }
+/* Los avisos (aunque la clase se llame así): en naranja, el de los bordes, que se lee bien sobre oscuro */
+.aviso-rojo { color: #F38020; font-weight: bold; }
 .asistente { padding: 14px 16px; border-radius: 12px; background-color: alpha(@theme_fg_color, 0.05);
              border: 1px solid alpha(@theme_fg_color, 0.10); }
 .asistente-paso { font-weight: bold; }

@@ -81,7 +81,10 @@ PY
     check "Linux: al esconderse una ventana, lo que cuelga de ella pasa a la de debajo" 'grep -qF "def adopt_orphans(gone, main=None):" "$SRC" && grep -qF "                    widget.connect(\"unmap\", lambda w: (adopt_orphans(w, getattr(self, \"win\", None))," "$SRC"'
     # (1.67.4: «Más tarde» en el diálogo de la rama dejaba «Montando el proyecto», modal, detrás de la principal: el
     # gestor de ventanas de Wayland le daba el foco a la principal. Se esconde y se vuelve a enseñar)
-    check "Linux: al cerrarse un diálogo, la modal de debajo vuelve con el foco (1.67.4)" 'grep -qF "def regain_modal(gone, main=None):" "$SRC" && grep -qF "                                                       regain_modal(w, getattr(self, \"win\", None))))" "$SRC" && grep -qF "        if below.get_visible() and below.get_modal() and not below.is_active() and main.is_active():" "$SRC"'
+    check "Linux: al cerrarse un diálogo, la modal de debajo vuelve con el foco (1.67.4)" 'grep -qF "def regain_modal(gone, main=None):" "$SRC" && grep -qF "                                                       regain_modal(w, getattr(self, \"win\", None))))" "$SRC" && grep -qF "        return ours == [main] or (not ours and had_focus)" "$SRC"'
+    # (1.67.7: también la de debajo que no es modal (Nuevo proyecto) y la que espera en run(), sin esconderla: run()
+    # acabaría)
+    check "Linux: al cancelar, también vuelve Nuevo proyecto (no modal), varias veces y sin cerrar un run() (1.67.7)" '! grep -qF "    if below is None or below is main or not below.get_modal():" "$SRC" && grep -qF "    tries = [150, 400, 900]" "$SRC" && grep -qF "            if getattr(below, \"nv_running\", False):" "$SRC" && grep -qF "    dlg.nv_running = True" "$SRC"'
     if [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && python3 -c "import gi" 2> /dev/null; then
         W2=$(mktemp -d "$TMPBASE/dialogos.XXXXXX") || exit 1
         trap 'rm -rf "${W:-/nada}" "${W2:?}"' EXIT

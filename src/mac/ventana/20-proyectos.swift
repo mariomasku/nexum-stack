@@ -100,7 +100,7 @@ struct UpdateProjectSheet: View {
                 .pickerStyle(RadioGroupPickerStyle())
                 .labelsHidden()
                 Text("Se escribe sobre \(HTDOCS)/\(model.upFolder). Su .git no se toca; lo sustituido o borrado solo se puede recuperar si al confirmar guardas antes una copia en ~/nexum-backups.")
-                    .font(.caption).foregroundColor(RED).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundColor(WARN).fixedSize(horizontal: false, vertical: true)
             }
             .disabled(model.upCode.isEmpty)
             HStack {
@@ -122,7 +122,7 @@ struct UpdateProjectSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .semibold))
                 Text(!error.isEmpty ? error : (path.isEmpty ? "Arrástralo aquí: \(formats)" : path))
-                    .font(.caption).foregroundColor(!error.isEmpty ? RED : .secondary)
+                    .font(.caption).foregroundColor(!error.isEmpty ? WARN : .secondary)
                     .lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
@@ -219,7 +219,7 @@ struct ProjectsView: View {
             }
             heroCard(x, isLoaded, p, d)
             if let warn = projectWarning(p, d) {
-                Text(warn).font(.callout.weight(.semibold)).foregroundColor(RED)
+                Text(warn).font(.callout.weight(.semibold)).foregroundColor(WARN)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

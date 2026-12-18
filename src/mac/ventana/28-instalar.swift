@@ -79,7 +79,7 @@ struct InstallSection: View {
             .padding(.vertical, 10)
             if let err = model.patchesError {
                 Divider()
-                Text(err).foregroundColor(RED).padding(.horizontal, 14).padding(.vertical, 10)
+                Text(err).foregroundColor(WARN).padding(.horizontal, 14).padding(.vertical, 10)
             } else if let ps = model.patches {
                 ForEach(ps) { p in
                     Divider()

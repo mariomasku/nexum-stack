@@ -96,7 +96,7 @@ extension AppModel {
         panel.canChooseDirectories = folder
         panel.allowsMultipleSelection = false
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        if panel.runModal() == .OK, let url = panel.url { upSet(code: code, url.path) }
+        if modalFront({ panel.runModal() }) == .OK, let url = panel.url { upSet(code: code, url.path) }
     }
 
     /// Antes de copiar: si es un repositorio, ¿git pull antes?, avisando de lo que no se ha subido
@@ -150,7 +150,7 @@ extension AppModel {
             if canPull { alert.addButton(withTitle: "Hacer pull y copiar") }
             alert.addButton(withTitle: "Copiar sin pull")
             alert.addButton(withTitle: "Cancelar")
-            let resp = withExtendedLifetime(cc.validator) { alert.runModal() }
+            let resp = withExtendedLifetime(cc.validator) { modalFront({ alert.runModal() }) }
             let copy = cc.box.state == .on
             let root: Bool = !sql.isEmpty && rc.box.state == .on
             if canPull && resp == .alertFirstButtonReturn {
@@ -196,6 +196,7 @@ extension AppModel {
         npRepoQuery = r.full
         npUrl = "git@github.com:\(r.full).git"
         if npFolderAuto { npFolder = folderFromGitURL(npUrl) }
+        npFolderChanged()
         var dom = r.web.lowercased().replacingOccurrences(of: "^https?://", with: "", options: .regularExpression)
         dom = String(dom.split(separator: "/").first ?? "").components(separatedBy: ":").first ?? ""
         if matches(DOMAIN_RX, dom) {
@@ -223,10 +224,23 @@ extension AppModel {
             if (try? FileManager.default.attributesOfItem(atPath: HTDOCS + "/" + folder)) != nil {
                 return (false, "Ya existe htdocs/\(folder): elige otro nombre")
             }
+            // (con volcado, el nombre de la BBDD nueva; sin él, se monta sin BBDD)
+            if npFile != nil {
+                let db = npDb.trimmingCharacters(in: .whitespaces)
+                if db.isEmpty { return (false, "Pon el nombre de la BBDD nueva") }
+                if cleanDbName(db).isEmpty {
+                    return (false, "El nombre de la BBDD solo puede llevar letras sin acentos, números, _ y -")
+                }
+            }
             return (true, "")
         case 2:
+            // (con volcado, su nombre no puede estar ya en esa versión)
+            let db = npDb.trimmingCharacters(in: .whitespaces)
+            if npFile != nil && (d.dbs[npVersion] ?? []).contains(where: { $0.lowercased() == db.lowercased() }) {
+                return (false, "XAMPP-\(npVersion) ya tiene una BBDD \(db): elige otra versión o vuelve atrás y cambia el nombre")
+            }
             return (d.installs.contains { $0.folder == npVersion }, "")
-        case 4:
+        default:
             let dom = npDomain.trimmingCharacters(in: .whitespaces).lowercased()
             if npFake && !matches(DOMAIN_RX, dom) {
                 return (false, dom.isEmpty ? "" : "Dominio no válido (por ejemplo: midominio.com)")
@@ -241,32 +255,17 @@ extension AppModel {
                 return (false, "Ya hay un vhost para \(dom) que lleva a \(to), no a esta carpeta: no se puede falsear para este proyecto. Apágalo aquí o cambia ese vhost («Editar vhosts»).")
             }
             return (true, "")
-        default:
-            // (sin BBDD: ni nombre ni volcado)
-            if npNoDb { return (true, "") }
-            let db = npDb.trimmingCharacters(in: .whitespaces)
-            if db.isEmpty { return (false, "") }
-            if cleanDbName(db).isEmpty {
-                return (false, "El nombre de la BBDD solo puede llevar letras sin acentos, números, _ y -")
-            }
-            if (d.dbs[npVersion] ?? []).contains(where: { $0.lowercased() == db.lowercased() }) {
-                return (false, "XAMPP-\(npVersion) ya tiene una BBDD \(db): elige otro nombre")
-            }
-            return (true, "")
         }
     }
 
     func npGo(_ step: Int) {
         let next = npStep + step
-        if next >= 5 {
+        if next >= 4 {
             mountProject()
             return
         }
         if next == 2 && !(data?.installs ?? []).contains(where: { $0.folder == npVersion }) {
             npVersion = data?.active ?? data?.installs.first?.folder ?? ""
-        }
-        if next == 3 && npDb.isEmpty && !npNoDb {
-            npDb = dbNameGuess(npFolder)
         }
         npStep = max(1, next)
     }
@@ -279,14 +278,57 @@ extension AppModel {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = fileTypes(["sql", "gz", "zip"])
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        if panel.runModal() == .OK, let url = panel.url { npFile = url.path }
+        if modalFront({ panel.runModal() }) == .OK, let url = panel.url { npSet(code: false, url.path) }
+    }
+
+    /// Paso 1 del asistente: el volcado (con el nombre de su BBDD nueva) o el código de producción, elegidos o arrastrados (ruta
+    /// vacía: quitarlo). Lo que no vale se dice en su zona
+    func npSet(code: Bool, _ path: String) {
+        var isDir: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
+        let low = path.lowercased()
+        if code {
+            let ok = path.isEmpty || (exists && (isDir.boolValue || [".zip", ".tar", ".tgz", ".tar.gz", ".tar.bz2", ".tar.xz"].contains(where: { low.hasSuffix($0) })))
+            npCodeError = ok ? "" : "Tiene que ser un .zip, un .tar.gz o una carpeta"
+            npCode = ok ? path : ""
+        } else {
+            let ok = path.isEmpty || (exists && !isDir.boolValue && [".sql", ".gz", ".zip"].contains(where: { low.hasSuffix($0) }))
+            npSqlError = ok ? "" : "Tiene que ser .sql, .gz o .zip"
+            npFile = ok && !path.isEmpty ? path : nil
+            // (con el volcado, el nombre de su BBDD nueva: propuesto por la carpeta)
+            if npFile != nil && (npDbAuto || npDb.isEmpty) { npDbGuess() }
+        }
+    }
+
+    /// El nombre propuesto para la BBDD nueva: el último tramo de la carpeta
+    func npDbGuess() {
+        let f = npFolder.trimmingCharacters(in: .whitespaces)
+        npDb = f.isEmpty ? "" : dbNameGuess(f)
+        npDbAuto = true
+    }
+
+    /// La carpeta ha cambiado: con volcado y el nombre propuesto, se propone el de la nueva
+    func npFolderChanged() {
+        if npFile != nil && npDbAuto { npDbGuess() }
+    }
+
+    func npPick(code: Bool, folder: Bool) {
+        if !code && !folder { npPickDump(); return }
+        let panel = NSOpenPanel()
+        panel.title = "Código de producción"
+        panel.prompt = "Elegir"
+        panel.canChooseFiles = !folder
+        panel.canChooseDirectories = folder
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        if modalFront({ panel.runModal() }) == .OK, let url = panel.url { npSet(code: true, url.path) }
     }
 
     /// Sin BBDD: lo que pasa con la web (por el nombre del repositorio y de la carpeta, si es un WordPress o una
     /// tienda; si no se sabe, los dos casos)
     func npNoDbNote() -> String {
         let name = (npUrl + " " + npFolder).lowercased()
-        let then = "Súbela después en Bases de datos («Subir o actualizar una BBDD»), eligiendo este proyecto, y se vincula sola."
+        let then = "Añádela arriba (paso 1) o súbela después en Bases de datos («Subir o actualizar una BBDD»), eligiendo este proyecto, y se vincula sola."
         if name.contains("prestashop") {
             return "Es una tienda PrestaShop: se monta igual, pero la web no funcionará hasta que tenga su BBDD. " + then
         }
@@ -303,7 +345,7 @@ extension AppModel {
         let folder = npFolder.trimmingCharacters(in: .whitespaces)
         let db = npDb.trimmingCharacters(in: .whitespaces)
         let version = npVersion
-        let noDb = npNoDb
+        let noDb = npFile == nil
         var args = ["montar-proyecto", url, folder, version]
         if noDb {
             args.append("--sin-bd")
@@ -311,6 +353,8 @@ extension AppModel {
             args.append(db)
             if let f = npFile { args.append(f) }
         }
+        // (el código de producción, fusionado sobre el clon antes de cargarlo)
+        if !npCode.isEmpty { args += ["--codigo", npCode] }
         let withDb: String = noDb ? "sin BBDD" : "con la BBDD \(db)"
         let domain = npFake ? npDomain.trimmingCharacters(in: .whitespaces).lowercased() : ""
         runTask("Montando el proyecto \(folder)", args, progress: true,
@@ -403,7 +447,7 @@ extension AppModel {
         entry.widthAnchor.constraint(equalToConstant: 360).isActive = true
         let err = NSTextField(wrappingLabelWithString: " ")
         err.font = small
-        err.textColor = .systemRed
+        err.textColor = WARN_NS
         err.preferredMaxLayoutWidth = DIALOG_WIDTH - 40
         func indented(_ v: NSView) -> NSView {
             let row = NSStackView(views: [v])
@@ -424,7 +468,7 @@ extension AppModel {
             if changes > 0 {
                 let w = NSTextField(wrappingLabelWithString: "Tiene \(plural(changes, "cambio", "cambios")) sin commit: no se puede cambiar de rama hasta hacer commit o descartarlos (se queda en \(current.isEmpty ? "la que está" : current)).")
                 w.font = small
-                w.textColor = .systemRed
+                w.textColor = WARN_NS
                 w.preferredMaxLayoutWidth = DIALOG_WIDTH
                 views.append(w)
                 let controls: [NSControl] = [exist, new, pop, entry]
@@ -571,7 +615,7 @@ extension AppModel {
             let boxes = made
             let w = NSTextField(wrappingLabelWithString: CLEAN_WARNING)
             w.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-            w.textColor = .systemRed
+            w.textColor = WARN_NS
             w.preferredMaxLayoutWidth = DIALOG_WIDTH
             stack.addArrangedSubview(w)
             validator.update = { ok.isEnabled = boxes.contains { $0.state == .on } }
@@ -675,7 +719,7 @@ extension AppModel {
         if ahead > 0 {
             let w = NSTextField(wrappingLabelWithString: "Tiene \(plural(ahead, "commit", "commits")) sin subir a su rama remota: el zip los lleva, pero el repositorio remoto no.")
             w.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-            w.textColor = .systemRed
+            w.textColor = WARN_NS
             w.preferredMaxLayoutWidth = DIALOG_WIDTH
             stack.addArrangedSubview(w)
         }
@@ -721,7 +765,7 @@ extension AppModel {
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = shownName.isEmpty ? "\(name)_nexum.zip" : shownName
         panel.directoryURL = URL(fileURLWithPath: dest, isDirectory: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard modalFront({ panel.runModal() }) == .OK, let url = panel.url else { return }
         var path: String = url.path
         if !path.lowercased().hasSuffix(".zip") { path += ".zip" }
         let zipURL = URL(fileURLWithPath: path)
@@ -1018,7 +1062,7 @@ extension AppModel {
                 hint.textColor = .secondaryLabelColor
             } else if let t = target(), hasDb(t.folder, name) {
                 hint.stringValue = "XAMPP-\(t.folder) ya tiene una BBDD \(name): se sustituye (al confirmar puedes guardar antes una copia suya)."
-                hint.textColor = .systemRed
+                hint.textColor = WARN_NS
             } else {
                 hint.stringValue = target().map { "Se crea \(name) en XAMPP-\($0.folder)." } ?? ""
                 hint.textColor = .secondaryLabelColor
@@ -1076,7 +1120,7 @@ extension AppModel {
             panel.canChooseDirectories = folder
             panel.allowsMultipleSelection = false
             panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-            guard panel.runModal() == .OK, let url = panel.url else { return nil }
+            guard modalFront({ panel.runModal() }) == .OK, let url = panel.url else { return nil }
             return url.path
         }
         func setSql(_ path: String) {
@@ -1086,7 +1130,7 @@ extension AppModel {
             let ok: Bool = path.isEmpty || (exists && !isDir.boolValue && [".sql", ".gz", ".zip"].contains(where: { low.hasSuffix($0) }))
             sqlPath = ok ? path : ""
             sqlShown.stringValue = ok ? (path.isEmpty ? "Ninguna: se copia la de «Desde»" : path) : "Tiene que ser .sql, .gz o .zip"
-            sqlShown.textColor = ok ? .secondaryLabelColor : .systemRed
+            sqlShown.textColor = ok ? .secondaryLabelColor : WARN_NS
         }
         func setCode(_ path: String) {
             let low: String = path.lowercased()
@@ -1096,7 +1140,7 @@ extension AppModel {
             let ok: Bool = path.isEmpty || (exists && (isDir.boolValue || archive))
             codePath = ok ? path : ""
             codeShown.stringValue = ok ? (path.isEmpty ? "Ninguno" : path) : "Tiene que ser un .zip, un .tar.gz o una carpeta"
-            codeShown.textColor = ok ? .secondaryLabelColor : .systemRed
+            codeShown.textColor = ok ? .secondaryLabelColor : WARN_NS
         }
         let sqlPickAct = DialogValidator(), sqlClearAct = DialogValidator()
         let codeFileAct = DialogValidator(), codeDirAct = DialogValidator(), codeClearAct = DialogValidator(), fAct = DialogValidator()
@@ -1228,7 +1272,7 @@ extension AppModel {
         if !running {
             panel.message = "XAMPP-\(folder) no está en marcha: se arranca un MariaDB temporal solo para la copia (pide la contraseña de administrador)."
         }
-        if panel.runModal() != .OK { return }
+        if modalFront({ panel.runModal() }) != .OK { return }
         guard let url = panel.url else { return }
         let start = {
             _ = self.runTask("Descargando \(db)", ["exportar-bd", db, url.path, folder],

@@ -217,13 +217,15 @@
 #       configuracion usa otra base (codigo de produccion volcado encima), vuelve a la de la
 #       carpeta
 #
-#   nexum montar-proyecto <url de git> <carpeta> <version> <base> [volcado]
-#   nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd
+#   nexum montar-proyecto <url de git> <carpeta> <version> <base> [volcado] [--codigo <zip, tar.gz o carpeta>]
+#   nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd [--codigo <zip, tar.gz o carpeta>]
 #       Proyecto nuevo desde GitHub (u otro repositorio): lo clona en htdocs/<carpeta> con tu
 #       usuario (solo https o ssh, sin submodulos), lo carga en esa version, crea su base y,
 #       si se indica, carga en ella el volcado (.sql, .gz o .zip) con importar-bd (con el usuario de la base).
 #       Con --sin-bd, sin base: se clona y se carga sin BBDD vinculada (un WordPress o una
 #       tienda no abren hasta que tengan la suya: se sube en Bases de datos)
+#       Con --codigo, el codigo de produccion se fusiona sobre el clon antes de cargarlo (como
+#       actualizar-proyecto --modo fusionar, sin git pull): queda como cambios sin commit.
 #
 #   nexum rama-proyecto <carpeta> <rama> [--nueva]
 #       Cambia el proyecto a esa rama con git switch y con tu usuario (el dueño de la carpeta):
@@ -2425,7 +2427,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.67.6"
+APP_VERSION="1.67.7"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -7040,7 +7042,17 @@ function project_branch() {
     fi
 }
 function mount_project() {
-    local url=$1 folder=$2 version=$3 db=$4 file=$5 dest dir owner nodb=0
+    local url folder version db file dest dir owner nodb=0 code="" stamp args=()
+    # (--codigo <zip, tar.gz o carpeta>, en cualquier sitio: el codigo de produccion, que se fusiona sobre el
+    # clon antes de cargarlo, como en actualizar-proyecto)
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --codigo) code=$2; shift ;;
+            *) args+=("$1") ;;
+        esac
+        shift
+    done
+    url=${args[0]} folder=${args[1]} version=${args[2]} db=${args[3]} file=${args[4]}
     # (--sin-bd en lugar de la base: el proyecto se clona y se carga sin BBDD vinculada)
     if [ "$db" == --sin-bd ]; then
         nodb=1 db=""
@@ -7051,8 +7063,8 @@ function mount_project() {
         fi
     fi
     if [ -z "$url" ] || [ -z "$folder" ] || [ -z "$version" ] || { [ -z "$db" ] && [ $nodb -eq 0 ]; }; then
-        echo "Uso: nexum montar-proyecto <url de git> <carpeta> <version> <base de datos> [volcado]"
-        echo "     nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd"
+        echo "Uso: nexum montar-proyecto <url de git> <carpeta> <version> <base de datos> [volcado] [--codigo <zip, tar.gz o carpeta>]"
+        echo "     nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd [--codigo <zip, tar.gz o carpeta>]"
 
         return 1
     fi
@@ -7093,6 +7105,11 @@ function mount_project() {
 
         return 1
     fi
+    if [ -n "$code" ] && [ ! -r "$code" ]; then
+        echo "No se puede leer $code"
+
+        return 1
+    fi
     if ! command -v git > /dev/null; then
         echo "Hace falta git para clonar el repositorio: xcode-select --install"
 
@@ -7105,18 +7122,26 @@ function mount_project() {
     fi
 
     # (sin BBDD, dos pasos: clonarlo y cargarlo)
-    local n=3 steps=("Clonar el repositorio" "Cargarlo en XAMPP-$version" "Preparar la BBDD $db")
-    [ $nodb -eq 1 ] && n=2 steps=("Clonar el repositorio" "Cargarlo en XAMPP-$version (sin BBDD)")
+    # (sin BBDD, sin su paso; con el codigo de produccion, uno mas tras clonar)
+    local steps=("Clonar el repositorio") k=1 n
+    [ -n "$code" ] && steps+=("Copiar el código de producción")
+    if [ $nodb -eq 1 ]; then
+        steps+=("Cargarlo en XAMPP-$version (sin BBDD)")
+    else
+        steps+=("Cargarlo en XAMPP-$version" "Preparar la BBDD $db")
+    fi
+    n=${#steps[@]}
     task_plan "Montando el proyecto $folder" "${steps[@]}"
     task_step
     echo "1/$n Clonando $url en $dest..."
     if [ "$DRY" -eq 1 ]; then
         echo "  [simulacion] git clone --no-recurse-submodules -- $url $dest"
+        [ -n "$code" ] && echo "$((++k))/$n [simulacion] fusionar $code sobre $dest"
         if [ $nodb -eq 1 ]; then
-            echo "2/2 [simulacion] cargar-proyecto $folder $version (sin BBDD)"
+            echo "$((++k))/$n [simulacion] cargar-proyecto $folder $version (sin BBDD)"
         else
-            echo "2/3 [simulacion] cargar-proyecto $folder $version $db"
-            echo "3/3 [simulacion] BBDD $db: $([ -n "$file" ] && echo "importar-bd $file $db --crear" || echo "crear-bd $db")"
+            echo "$((++k))/$n [simulacion] cargar-proyecto $folder $version $db"
+            echo "$((++k))/$n [simulacion] BBDD $db: $([ -n "$file" ] && echo "importar-bd $file $db --crear" || echo "crear-bd $db")"
         fi
 
         return 0
@@ -7155,8 +7180,21 @@ function mount_project() {
     mkdir -p "$LOG_DIR" && { grep -qxF -- "$folder" "$REPO_PROJECTS_FILE" 2> /dev/null \
         || printf '%s\n' "$folder" >> "$REPO_PROJECTS_FILE"; }
 
+    # El codigo de produccion, fusionado sobre el clon (lo que traiga sustituye a lo del repositorio; su .git
+    # no se toca): queda como cambios sin commit, a la vista en git status
+    if [ -n "$code" ]; then
+        task_step
+        echo "$((++k))/$n Copiando el codigo de produccion ($(basename -- "$code")) sobre $dest..."
+        stamp=$(date +%Y%m%d-%H%M%S)
+        if ! python3 -I -c "$GROUP_FILES_PY$PROJECT_CODE_PY" "$dest" "$code" fusionar "" "$LOG_DIR/temporal" "$DRY" \
+                "$LISTS_DIR/$folder-$stamp"; then
+            echo "El proyecto esta clonado en $dest, pero no se ha podido copiar el codigo de produccion."
+            return 1
+        fi
+        htdocs_close_world "$dest"
+    fi
     task_step
-    echo "2/$n Cargando $folder en XAMPP-$version$([ $nodb -eq 1 ] && echo " (sin BBDD)")..."
+    echo "$((++k))/$n Cargando $folder en XAMPP-$version$([ $nodb -eq 1 ] && echo " (sin BBDD)")..."
     load_project "$folder" "$version" "$db" || { echo "El proyecto esta clonado en $dest, pero no se ha podido cargar."; return 1; }
     if [ $nodb -eq 1 ]; then
         # Sin BBDD: cargado y sin ninguna vinculada. Un WordPress o una tienda no abren hasta tener la suya
@@ -7173,7 +7211,7 @@ function mount_project() {
     fi
 
     task_step
-    echo "3/3 BBDD $db..."
+    echo "$((++k))/$n BBDD $db..."
     if [ -n "$file" ]; then
         import_database "$file" "$db" --crear || return 1
     else
@@ -23407,6 +23445,14 @@ let FOLDED_FILE = LOG_DIR + "/ventana-plegados"
 let GREEN = Color(red: 0x45 / 255.0, green: 0xA5 / 255.0, blue: 0x7C / 255.0)
 let BLUE = Color(red: 0x35 / 255.0, green: 0x84 / 255.0, blue: 0xE4 / 255.0)
 let RED = Color(red: 0.88, green: 0.11, blue: 0.14)
+/// Los avisos (textos de alerta de los diálogos y del asistente): en naranja, el de los bordes (#F38020) con el tema
+/// oscuro y uno más oscuro con el claro, para que se lean bien
+let WARN_NS = NSColor(name: nil) { a in
+    a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(srgbRed: 0xF3 / 255.0, green: 0x80 / 255.0, blue: 0x20 / 255.0, alpha: 1)
+        : NSColor(srgbRed: 0xB3 / 255.0, green: 0x54 / 255.0, blue: 0, alpha: 1)
+}
+let WARN = Color(WARN_NS)
 let ANSI = try! NSRegularExpression(pattern: "\u{1B}\\[[0-9;?]*[A-Za-z]|\u{1B}[78()][0-9A-Za-z]?")
 // La marca de fin lleva otro codigo al azar (no el de la contraseña)
 let FIN_TOKEN = UUID().uuidString.replacingOccurrences(of: "-", with: "")
@@ -24401,7 +24447,7 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
         n.preferredMaxLayoutWidth = width
         n.alignment = .center
         n.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        n.textColor = .systemRed
+        n.textColor = WARN_NS
         stack.addArrangedSubview(n)
     }
     let validator = DialogValidator()
@@ -24421,7 +24467,7 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
         n.preferredMaxLayoutWidth = width
         n.alignment = .center
         n.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        n.textColor = .systemRed
+        n.textColor = WARN_NS
         stack.addArrangedSubview(n)
         copyNote = n
     }
@@ -24467,7 +24513,7 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
         if let n = copyNote, let w = copyWarning {
             // (el mismo sitio con otro texto: el diálogo no cambia de alto al marcarla)
             n.stringValue = isChecked ? "La copia queda en ~/nexum-backups: se puede volver a cargar." : w
-            n.textColor = isChecked ? .secondaryLabelColor : .systemRed
+            n.textColor = isChecked ? .secondaryLabelColor : WARN_NS
         }
         // (checkboxLocksField: la casilla marcada deja el campo sin usar; si no, son independientes)
         if let f = input, box != nil, checkboxLocksField { f.isEnabled = !isChecked }
@@ -24476,7 +24522,7 @@ func runDialog(title: String, text: String, okLabel: String, style: NSAlert.Styl
             ok.isEnabled = enabled
             if let n = note, let m = message {
                 n.stringValue = m
-                n.textColor = isError ? .systemRed : .secondaryLabelColor
+                n.textColor = isError ? WARN_NS : .secondaryLabelColor
             }
         }
     }
@@ -24524,7 +24570,7 @@ struct PasswordView: View {
             if retry {
                 Text("Contraseña incorrecta. Vuelve a intentarlo.")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(RED)
+                    .foregroundColor(WARN)
                     .padding(.top, 10)
             }
             SecureField("Contraseña", text: $text)
@@ -24572,6 +24618,21 @@ struct PasswordView: View {
     }
 }
 
+/// Un diálogo modal suelto (una alerta, la contraseña, elegir un fichero): delante, con el programa activo y, al
+/// cerrarse (también al cancelar), el foco vuelve a la ventana de la que salió, con su hoja encima si la tiene. Si
+/// no, al cancelar la principal podía quedarse sin el foco, o el diálogo detrás de ella sin verse, bloqueándola
+@discardableResult
+func modalFront<T>(_ body: () -> T) -> T {
+    let back = NSApp.keyWindow ?? NSApp.mainWindow
+    NSApp.activate(ignoringOtherApps: true)
+    let result = body()
+    if let w = back, w.isVisible {
+        w.makeKeyAndOrderFront(nil)
+        if let sheet = w.attachedSheet { sheet.makeKeyAndOrderFront(nil) }
+    }
+    return result
+}
+
 enum PasswordPanel {
     /// Pide la contraseña en una ventana propia (modal). nil si se cancela
     static func ask(user: String, retry: Bool, note: String = "") -> String? {
@@ -24591,9 +24652,13 @@ enum PasswordPanel {
         panel.contentView = host
         panel.setContentSize(host.fittingSize)
         panel.center()
-        NSApp.activate(ignoringOtherApps: true)
-        NSApp.runModal(for: panel)
-        panel.orderOut(nil)
+        // (por encima de la ventana principal: si no, podía quedarse detrás, sin verse, y bloquearla)
+        panel.level = .modalPanel
+        _ = modalFront({ () -> NSApplication.ModalResponse in
+            let r = NSApp.runModal(for: panel)
+            panel.orderOut(nil)
+            return r
+        })
         return result
     }
 }
@@ -24648,7 +24713,7 @@ extension NSAlert {
         // (después de layout() se pueden mover sus vistas: NSAlert ya no las vuelve a colocar)
         layout()
         centerTexts()
-        return runModal()
+        return modalFront({ self.runModal() })
     }
 
     /// El título y el texto informativo, centrados. Con una vista accesoria ancha, NSAlert los pone
@@ -24723,12 +24788,12 @@ func copyCheckViews(warning: String = COPY_WARNING) -> (box: NSButton, note: NST
     n.preferredMaxLayoutWidth = DIALOG_WIDTH
     n.alignment = .center
     n.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-    n.textColor = .systemRed
+    n.textColor = WARN_NS
     validator.update = { [weak b, weak n] in
         guard let b = b, let n = n else { return }
         let on = b.state == .on
         n.stringValue = on ? "La copia queda en ~/nexum-backups: se puede volver a cargar." : warning
-        n.textColor = on ? .secondaryLabelColor : .systemRed
+        n.textColor = on ? .secondaryLabelColor : WARN_NS
     }
     return (b, n, validator)
 }
@@ -26304,8 +26369,14 @@ final class AppModel: ObservableObject {
     @Published var npVersion = ""
     @Published var npDb = ""
     @Published var npFile: String? = nil
-    /// Asistente: sin BBDD (montar-proyecto --sin-bd: se clona y se carga sin ninguna vinculada)
-    @Published var npNoDb = false
+    /// Asistente, paso 1 (plegado): el código de producción, fusionado sobre el clon (montar-proyecto --codigo), y lo
+    /// que no vale de lo arrastrado (el volcado es npFile, el del paso 3)
+    @Published var npCode = ""
+    @Published var npExtraOpen = false
+    @Published var npSqlError = ""
+    @Published var npCodeError = ""
+    /// Asistente: el nombre de la BBDD es el propuesto por la carpeta (cambia con ella) mientras no se escriba otro
+    var npDbAuto = true
     // Formulario «Nuevo proyecto con dominio falseado»
     @Published var newDomain = ""
     @Published var newFolder = ""
@@ -28324,7 +28395,7 @@ extension AppModel {
         } else {
             panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         }
-        if panel.runModal() != .OK { return }
+        if modalFront({ panel.runModal() }) != .OK { return }
         guard let url = panel.url else { return }
         impFile = url.path
         // Si hay una base que se llama como el fichero (mi_web.sql -> mi_web), se propone
@@ -28639,7 +28710,11 @@ extension AppModel {
             npVersion = data?.active ?? ""
             npDb = ""
             npFile = nil
-            npNoDb = false
+            npCode = ""
+            npExtraOpen = false
+            npSqlError = ""
+            npCodeError = ""
+            npDbAuto = true
             npStep = 1
             projQuery = ""
             npRepoQuery = ""
@@ -28783,7 +28858,7 @@ extension AppModel {
         panel.canChooseDirectories = folder
         panel.allowsMultipleSelection = false
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        if panel.runModal() == .OK, let url = panel.url { upSet(code: code, url.path) }
+        if modalFront({ panel.runModal() }) == .OK, let url = panel.url { upSet(code: code, url.path) }
     }
 
     /// Antes de copiar: si es un repositorio, ¿git pull antes?, avisando de lo que no se ha subido
@@ -28837,7 +28912,7 @@ extension AppModel {
             if canPull { alert.addButton(withTitle: "Hacer pull y copiar") }
             alert.addButton(withTitle: "Copiar sin pull")
             alert.addButton(withTitle: "Cancelar")
-            let resp = withExtendedLifetime(cc.validator) { alert.runModal() }
+            let resp = withExtendedLifetime(cc.validator) { modalFront({ alert.runModal() }) }
             let copy = cc.box.state == .on
             let root: Bool = !sql.isEmpty && rc.box.state == .on
             if canPull && resp == .alertFirstButtonReturn {
@@ -28883,6 +28958,7 @@ extension AppModel {
         npRepoQuery = r.full
         npUrl = "git@github.com:\(r.full).git"
         if npFolderAuto { npFolder = folderFromGitURL(npUrl) }
+        npFolderChanged()
         var dom = r.web.lowercased().replacingOccurrences(of: "^https?://", with: "", options: .regularExpression)
         dom = String(dom.split(separator: "/").first ?? "").components(separatedBy: ":").first ?? ""
         if matches(DOMAIN_RX, dom) {
@@ -28910,10 +28986,23 @@ extension AppModel {
             if (try? FileManager.default.attributesOfItem(atPath: HTDOCS + "/" + folder)) != nil {
                 return (false, "Ya existe htdocs/\(folder): elige otro nombre")
             }
+            // (con volcado, el nombre de la BBDD nueva; sin él, se monta sin BBDD)
+            if npFile != nil {
+                let db = npDb.trimmingCharacters(in: .whitespaces)
+                if db.isEmpty { return (false, "Pon el nombre de la BBDD nueva") }
+                if cleanDbName(db).isEmpty {
+                    return (false, "El nombre de la BBDD solo puede llevar letras sin acentos, números, _ y -")
+                }
+            }
             return (true, "")
         case 2:
+            // (con volcado, su nombre no puede estar ya en esa versión)
+            let db = npDb.trimmingCharacters(in: .whitespaces)
+            if npFile != nil && (d.dbs[npVersion] ?? []).contains(where: { $0.lowercased() == db.lowercased() }) {
+                return (false, "XAMPP-\(npVersion) ya tiene una BBDD \(db): elige otra versión o vuelve atrás y cambia el nombre")
+            }
             return (d.installs.contains { $0.folder == npVersion }, "")
-        case 4:
+        default:
             let dom = npDomain.trimmingCharacters(in: .whitespaces).lowercased()
             if npFake && !matches(DOMAIN_RX, dom) {
                 return (false, dom.isEmpty ? "" : "Dominio no válido (por ejemplo: midominio.com)")
@@ -28928,32 +29017,17 @@ extension AppModel {
                 return (false, "Ya hay un vhost para \(dom) que lleva a \(to), no a esta carpeta: no se puede falsear para este proyecto. Apágalo aquí o cambia ese vhost («Editar vhosts»).")
             }
             return (true, "")
-        default:
-            // (sin BBDD: ni nombre ni volcado)
-            if npNoDb { return (true, "") }
-            let db = npDb.trimmingCharacters(in: .whitespaces)
-            if db.isEmpty { return (false, "") }
-            if cleanDbName(db).isEmpty {
-                return (false, "El nombre de la BBDD solo puede llevar letras sin acentos, números, _ y -")
-            }
-            if (d.dbs[npVersion] ?? []).contains(where: { $0.lowercased() == db.lowercased() }) {
-                return (false, "XAMPP-\(npVersion) ya tiene una BBDD \(db): elige otro nombre")
-            }
-            return (true, "")
         }
     }
 
     func npGo(_ step: Int) {
         let next = npStep + step
-        if next >= 5 {
+        if next >= 4 {
             mountProject()
             return
         }
         if next == 2 && !(data?.installs ?? []).contains(where: { $0.folder == npVersion }) {
             npVersion = data?.active ?? data?.installs.first?.folder ?? ""
-        }
-        if next == 3 && npDb.isEmpty && !npNoDb {
-            npDb = dbNameGuess(npFolder)
         }
         npStep = max(1, next)
     }
@@ -28966,14 +29040,57 @@ extension AppModel {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = fileTypes(["sql", "gz", "zip"])
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        if panel.runModal() == .OK, let url = panel.url { npFile = url.path }
+        if modalFront({ panel.runModal() }) == .OK, let url = panel.url { npSet(code: false, url.path) }
+    }
+
+    /// Paso 1 del asistente: el volcado (con el nombre de su BBDD nueva) o el código de producción, elegidos o arrastrados (ruta
+    /// vacía: quitarlo). Lo que no vale se dice en su zona
+    func npSet(code: Bool, _ path: String) {
+        var isDir: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
+        let low = path.lowercased()
+        if code {
+            let ok = path.isEmpty || (exists && (isDir.boolValue || [".zip", ".tar", ".tgz", ".tar.gz", ".tar.bz2", ".tar.xz"].contains(where: { low.hasSuffix($0) })))
+            npCodeError = ok ? "" : "Tiene que ser un .zip, un .tar.gz o una carpeta"
+            npCode = ok ? path : ""
+        } else {
+            let ok = path.isEmpty || (exists && !isDir.boolValue && [".sql", ".gz", ".zip"].contains(where: { low.hasSuffix($0) }))
+            npSqlError = ok ? "" : "Tiene que ser .sql, .gz o .zip"
+            npFile = ok && !path.isEmpty ? path : nil
+            // (con el volcado, el nombre de su BBDD nueva: propuesto por la carpeta)
+            if npFile != nil && (npDbAuto || npDb.isEmpty) { npDbGuess() }
+        }
+    }
+
+    /// El nombre propuesto para la BBDD nueva: el último tramo de la carpeta
+    func npDbGuess() {
+        let f = npFolder.trimmingCharacters(in: .whitespaces)
+        npDb = f.isEmpty ? "" : dbNameGuess(f)
+        npDbAuto = true
+    }
+
+    /// La carpeta ha cambiado: con volcado y el nombre propuesto, se propone el de la nueva
+    func npFolderChanged() {
+        if npFile != nil && npDbAuto { npDbGuess() }
+    }
+
+    func npPick(code: Bool, folder: Bool) {
+        if !code && !folder { npPickDump(); return }
+        let panel = NSOpenPanel()
+        panel.title = "Código de producción"
+        panel.prompt = "Elegir"
+        panel.canChooseFiles = !folder
+        panel.canChooseDirectories = folder
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        if modalFront({ panel.runModal() }) == .OK, let url = panel.url { npSet(code: true, url.path) }
     }
 
     /// Sin BBDD: lo que pasa con la web (por el nombre del repositorio y de la carpeta, si es un WordPress o una
     /// tienda; si no se sabe, los dos casos)
     func npNoDbNote() -> String {
         let name = (npUrl + " " + npFolder).lowercased()
-        let then = "Súbela después en Bases de datos («Subir o actualizar una BBDD»), eligiendo este proyecto, y se vincula sola."
+        let then = "Añádela arriba (paso 1) o súbela después en Bases de datos («Subir o actualizar una BBDD»), eligiendo este proyecto, y se vincula sola."
         if name.contains("prestashop") {
             return "Es una tienda PrestaShop: se monta igual, pero la web no funcionará hasta que tenga su BBDD. " + then
         }
@@ -28990,7 +29107,7 @@ extension AppModel {
         let folder = npFolder.trimmingCharacters(in: .whitespaces)
         let db = npDb.trimmingCharacters(in: .whitespaces)
         let version = npVersion
-        let noDb = npNoDb
+        let noDb = npFile == nil
         var args = ["montar-proyecto", url, folder, version]
         if noDb {
             args.append("--sin-bd")
@@ -28998,6 +29115,8 @@ extension AppModel {
             args.append(db)
             if let f = npFile { args.append(f) }
         }
+        // (el código de producción, fusionado sobre el clon antes de cargarlo)
+        if !npCode.isEmpty { args += ["--codigo", npCode] }
         let withDb: String = noDb ? "sin BBDD" : "con la BBDD \(db)"
         let domain = npFake ? npDomain.trimmingCharacters(in: .whitespaces).lowercased() : ""
         runTask("Montando el proyecto \(folder)", args, progress: true,
@@ -29090,7 +29209,7 @@ extension AppModel {
         entry.widthAnchor.constraint(equalToConstant: 360).isActive = true
         let err = NSTextField(wrappingLabelWithString: " ")
         err.font = small
-        err.textColor = .systemRed
+        err.textColor = WARN_NS
         err.preferredMaxLayoutWidth = DIALOG_WIDTH - 40
         func indented(_ v: NSView) -> NSView {
             let row = NSStackView(views: [v])
@@ -29111,7 +29230,7 @@ extension AppModel {
             if changes > 0 {
                 let w = NSTextField(wrappingLabelWithString: "Tiene \(plural(changes, "cambio", "cambios")) sin commit: no se puede cambiar de rama hasta hacer commit o descartarlos (se queda en \(current.isEmpty ? "la que está" : current)).")
                 w.font = small
-                w.textColor = .systemRed
+                w.textColor = WARN_NS
                 w.preferredMaxLayoutWidth = DIALOG_WIDTH
                 views.append(w)
                 let controls: [NSControl] = [exist, new, pop, entry]
@@ -29258,7 +29377,7 @@ extension AppModel {
             let boxes = made
             let w = NSTextField(wrappingLabelWithString: CLEAN_WARNING)
             w.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-            w.textColor = .systemRed
+            w.textColor = WARN_NS
             w.preferredMaxLayoutWidth = DIALOG_WIDTH
             stack.addArrangedSubview(w)
             validator.update = { ok.isEnabled = boxes.contains { $0.state == .on } }
@@ -29362,7 +29481,7 @@ extension AppModel {
         if ahead > 0 {
             let w = NSTextField(wrappingLabelWithString: "Tiene \(plural(ahead, "commit", "commits")) sin subir a su rama remota: el zip los lleva, pero el repositorio remoto no.")
             w.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-            w.textColor = .systemRed
+            w.textColor = WARN_NS
             w.preferredMaxLayoutWidth = DIALOG_WIDTH
             stack.addArrangedSubview(w)
         }
@@ -29408,7 +29527,7 @@ extension AppModel {
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = shownName.isEmpty ? "\(name)_nexum.zip" : shownName
         panel.directoryURL = URL(fileURLWithPath: dest, isDirectory: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard modalFront({ panel.runModal() }) == .OK, let url = panel.url else { return }
         var path: String = url.path
         if !path.lowercased().hasSuffix(".zip") { path += ".zip" }
         let zipURL = URL(fileURLWithPath: path)
@@ -29705,7 +29824,7 @@ extension AppModel {
                 hint.textColor = .secondaryLabelColor
             } else if let t = target(), hasDb(t.folder, name) {
                 hint.stringValue = "XAMPP-\(t.folder) ya tiene una BBDD \(name): se sustituye (al confirmar puedes guardar antes una copia suya)."
-                hint.textColor = .systemRed
+                hint.textColor = WARN_NS
             } else {
                 hint.stringValue = target().map { "Se crea \(name) en XAMPP-\($0.folder)." } ?? ""
                 hint.textColor = .secondaryLabelColor
@@ -29763,7 +29882,7 @@ extension AppModel {
             panel.canChooseDirectories = folder
             panel.allowsMultipleSelection = false
             panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-            guard panel.runModal() == .OK, let url = panel.url else { return nil }
+            guard modalFront({ panel.runModal() }) == .OK, let url = panel.url else { return nil }
             return url.path
         }
         func setSql(_ path: String) {
@@ -29773,7 +29892,7 @@ extension AppModel {
             let ok: Bool = path.isEmpty || (exists && !isDir.boolValue && [".sql", ".gz", ".zip"].contains(where: { low.hasSuffix($0) }))
             sqlPath = ok ? path : ""
             sqlShown.stringValue = ok ? (path.isEmpty ? "Ninguna: se copia la de «Desde»" : path) : "Tiene que ser .sql, .gz o .zip"
-            sqlShown.textColor = ok ? .secondaryLabelColor : .systemRed
+            sqlShown.textColor = ok ? .secondaryLabelColor : WARN_NS
         }
         func setCode(_ path: String) {
             let low: String = path.lowercased()
@@ -29783,7 +29902,7 @@ extension AppModel {
             let ok: Bool = path.isEmpty || (exists && (isDir.boolValue || archive))
             codePath = ok ? path : ""
             codeShown.stringValue = ok ? (path.isEmpty ? "Ninguno" : path) : "Tiene que ser un .zip, un .tar.gz o una carpeta"
-            codeShown.textColor = ok ? .secondaryLabelColor : .systemRed
+            codeShown.textColor = ok ? .secondaryLabelColor : WARN_NS
         }
         let sqlPickAct = DialogValidator(), sqlClearAct = DialogValidator()
         let codeFileAct = DialogValidator(), codeDirAct = DialogValidator(), codeClearAct = DialogValidator(), fAct = DialogValidator()
@@ -29915,7 +30034,7 @@ extension AppModel {
         if !running {
             panel.message = "XAMPP-\(folder) no está en marcha: se arranca un MariaDB temporal solo para la copia (pide la contraseña de administrador)."
         }
-        if panel.runModal() != .OK { return }
+        if modalFront({ panel.runModal() }) != .OK { return }
         guard let url = panel.url else { return }
         let start = {
             _ = self.runTask("Descargando \(db)", ["exportar-bd", db, url.path, folder],
@@ -34270,7 +34389,7 @@ struct UpdateProjectSheet: View {
                 .pickerStyle(RadioGroupPickerStyle())
                 .labelsHidden()
                 Text("Se escribe sobre \(HTDOCS)/\(model.upFolder). Su .git no se toca; lo sustituido o borrado solo se puede recuperar si al confirmar guardas antes una copia en ~/nexum-backups.")
-                    .font(.caption).foregroundColor(RED).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundColor(WARN).fixedSize(horizontal: false, vertical: true)
             }
             .disabled(model.upCode.isEmpty)
             HStack {
@@ -34292,7 +34411,7 @@ struct UpdateProjectSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .semibold))
                 Text(!error.isEmpty ? error : (path.isEmpty ? "Arrástralo aquí: \(formats)" : path))
-                    .font(.caption).foregroundColor(!error.isEmpty ? RED : .secondary)
+                    .font(.caption).foregroundColor(!error.isEmpty ? WARN : .secondary)
                     .lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
@@ -34389,7 +34508,7 @@ struct ProjectsView: View {
             }
             heroCard(x, isLoaded, p, d)
             if let warn = projectWarning(p, d) {
-                Text(warn).font(.callout.weight(.semibold)).foregroundColor(RED)
+                Text(warn).font(.callout.weight(.semibold)).foregroundColor(WARN)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -37800,7 +37919,7 @@ extension AppModel {
         f.dateFormat = "yyyyMMdd-HHmm"
         panel.nameFieldStringValue = "busqueda-\(slug.isEmpty ? "busqueda" : String(slug.prefix(40)))-\(f.string(from: Date())).csv"
         panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Downloads", isDirectory: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard modalFront({ panel.runModal() }) == .OK, let url = panel.url else { return }
         func cell(_ v: String) -> String {
             if v.contains(";") || v.contains("\"") || v.contains("\n") {
                 return "\"" + v.replacingOccurrences(of: "\"", with: "\"\"") + "\""
@@ -38688,23 +38807,20 @@ struct NewProjectWizard: View {
     var body: some View {
         let check = model.npCheck()
         return VStack(alignment: .leading, spacing: 12) {
-            Text(["", "Paso 1 de 4: el repositorio", "Paso 2 de 4: versión de PHP",
-                  model.npNoDb ? "Paso 3 de 4: sin BBDD" : "Paso 3 de 4: BBDD nueva",
-                  "Paso 4 de 4: dominio de producción"][model.npStep])
+            Text(["", "Paso 1 de 3: el repositorio", "Paso 2 de 3: versión de PHP",
+                  "Paso 3 de 3: dominio de producción"][model.npStep])
                 .font(.headline).frame(maxWidth: .infinity)
             Group {
                 if model.npStep == 1 {
                     stepRepo()
                 } else if model.npStep == 2 {
                     stepVersion()
-                } else if model.npStep == 3 {
-                    stepDb()
                 } else {
                     stepDomain()
                 }
             }
             if !check.1.isEmpty {
-                Text(check.1).font(.callout.weight(.semibold)).foregroundColor(RED)
+                Text(check.1).font(.callout.weight(.semibold)).foregroundColor(WARN)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -38713,7 +38829,7 @@ struct NewProjectWizard: View {
                 if model.npStep > 1 {
                     Button("Atrás") { model.npGo(-1) }.buttonStyle(OutlineButton(big: true))
                 }
-                Button(model.npStep == 4 ? "Montar proyecto" : "Siguiente") { model.npGo(1) }
+                Button(model.npStep == 3 ? "Montar proyecto" : "Siguiente") { model.npGo(1) }
                     .buttonStyle(OutlineButton(kind: "primary", big: true))
                     .disabled(!check.0).busyGuard(model.busy)
             }
@@ -38757,6 +38873,7 @@ struct NewProjectWizard: View {
                 set: { v in
                     model.npUrl = v
                     if model.npFolderAuto { model.npFolder = folderFromGitURL(v) }
+                    model.npFolderChanged()
                 }))
                 .textFieldStyle(RoundedBorderTextFieldStyle())
             Text("Carpeta en htdocs:")
@@ -38765,11 +38882,60 @@ struct NewProjectWizard: View {
                 set: { v in
                     model.npFolder = v
                     model.npFolderAuto = v.isEmpty
+                    model.npFolderChanged()
                 }))
                 .textFieldStyle(RoundedBorderTextFieldStyle())
             Text("Se clona con tu usuario (sin sudo). Los de la lista, por SSH con tu clave; una dirección https de un privado de GitHub, GitLab o Bitbucket se prueba sola por SSH.")
                 .font(.caption).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            extra()
+        }
+    }
+
+    /// La BBDD y el código de producción (opcionales), plegados tras un botón para no llenar la primera pantalla. El
+    /// volcado es el del paso 3 (la BBDD nueva) y el código se fusiona sobre el clon antes de cargarlo
+    func extra() -> some View {
+        let names = [model.npFile ?? "", model.npCode].filter { !$0.isEmpty }.map { ($0 as NSString).lastPathComponent }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Button(action: { withAnimation(.easeInOut(duration: 0.2)) { model.npExtraOpen.toggle() } }) {
+                    HStack(spacing: 6) {
+                        UIIcon("plus", size: 12)
+                        Text("Añadir BBDD y Código (opcional)")
+                        UIIcon(model.npExtraOpen ? "chevron.down" : "chevron.right", size: 11)
+                    }
+                }
+                // (en azul, resaltado: se ve aunque esté plegado)
+                .buttonStyle(OutlineButton(kind: "primary"))
+                .tip(model.npExtraOpen ? "Plegar" : "Desplegar")
+                // (plegado, lo elegido al lado del botón)
+                if !model.npExtraOpen && !names.isEmpty {
+                    Text("· " + names.joined(separator: ", ")).font(.caption).foregroundColor(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .padding(.top, 6)
+            if model.npExtraOpen {
+                NpDropZone(title: "Base de datos de producción", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
+                           path: model.npFile ?? "", error: model.npSqlError, code: false, folders: false)
+                // (al añadir el volcado: cómo se llama la BBDD nueva, propuesto por la carpeta)
+                if model.npFile != nil {
+                    HStack(spacing: 10) {
+                        Text("Nombre de la BBDD nueva:")
+                        TextField("wp_proyecto", text: Binding(get: { model.npDb }, set: { v in
+                            model.npDb = v
+                            model.npDbAuto = false
+                        }))
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                        .frame(width: 240)
+                    }
+                }
+                NpDropZone(title: "Código de producción", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
+                           path: model.npCode, error: model.npCodeError, code: true, folders: true)
+                Text("La BBDD se crea con ese nombre y se carga como root, sin DEFINER. El código se fusiona sobre el clon: lo que traiga sustituye a lo del repositorio y queda como cambios sin commit.")
+                    .font(.caption).foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -38779,7 +38945,7 @@ struct NewProjectWizard: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("¿En qué versión de PHP quieres crear el proyecto?")
             if insts.isEmpty {
-                Text("No hay ninguna versión instalada: instala una en Versiones de PHP.").foregroundColor(RED)
+                Text("No hay ninguna versión instalada: instala una en Versiones de PHP.").foregroundColor(WARN)
             } else {
                 Picker("", selection: $model.npVersion) {
                     ForEach(insts) { i in
@@ -38788,6 +38954,12 @@ struct NewProjectWizard: View {
                 }
                 .pickerStyle(RadioGroupPickerStyle())
                 .labelsHidden()
+            }
+            // (sin volcado, se monta sin BBDD: lo que pasa con la web)
+            if model.npFile == nil {
+                Text(model.npNoDbNote())
+                    .font(.callout).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -38805,41 +38977,58 @@ struct NewProjectWizard: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
+}
 
-    func stepDb() -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // (sin BBDD: se clona y se carga sin ninguna vinculada; ni nombre ni volcado)
-            Toggle("Sin base de datos", isOn: $model.npNoDb)
-                .toggleStyle(CheckboxToggleStyle())
-            Text("Nombre de la BBDD nueva:")
-                .foregroundColor(model.npNoDb ? .secondary : .primary)
-            TextField("wp_proyecto", text: $model.npDb)
-                .textFieldStyle(RoundedBorderTextFieldStyle())
-                .disabled(model.npNoDb)
-            Text("Volcado que se sube a la BBDD (.sql, .gz o .zip):")
-                .foregroundColor(model.npNoDb ? .secondary : .primary)
-            HStack {
-                Button("Elegir…") { model.npPickDump() }
-                if let f = model.npFile {
-                    Text((f as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle)
-                    Button(action: { model.npFile = nil }) {
-                        UIIcon("xmark.circle.fill").foregroundColor(.secondary)
-                    }
-                    .buttonStyle(BorderlessButtonStyle())
-                    .tip("Quitar el volcado: la BBDD se crea vacía")
-                } else {
-                    Text("Ninguno").foregroundColor(.secondary)
+/// Zona del asistente donde arrastrar el volcado o el código de producción, con sus botones de elegir (como las de
+/// Actualizar proyecto)
+struct NpDropZone: View {
+    @EnvironmentObject var model: AppModel
+    let title: String
+    let formats: String
+    let symbol: String
+    let path: String
+    let error: String
+    let code: Bool
+    let folders: Bool
+    @State private var over = false
+
+    var body: some View {
+        HStack(spacing: 16) {
+            UIIcon(symbol, size: 30).foregroundColor(.blue)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(!error.isEmpty ? error : (path.isEmpty ? "Arrástralo aquí: \(formats)" : path))
+                    .font(.caption).foregroundColor(!error.isEmpty ? WARN : .secondary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            if !path.isEmpty {
+                Button(action: { model.npSet(code: code, "") }) { TintIcon("xmark.circle") }
+                    .buttonStyle(LinkHoverButton())
+                    .tip("Quitar")
+            }
+            Button("Elegir fichero…") { model.npPick(code: code, folder: false) }
+            if folders {
+                Button("Elegir carpeta…") { model.npPick(code: code, folder: true) }
+            }
+        }
+        .padding(.horizontal, 20)
+        // (alta: es donde se suelta, tiene que verse bien)
+        .frame(minHeight: 96)
+        .background(RoundedRectangle(cornerRadius: 12).fill(over ? Color.blue.opacity(0.30)
+                                                            : !path.isEmpty ? Color.blue.opacity(0.10) : Color.primary.opacity(0.06)))
+        // (el recuadro azul, solo con algo incorporado o al arrastrar encima)
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .stroke(over || !path.isEmpty ? Color.blue : Color.primary.opacity(0.28),
+                    style: StrokeStyle(lineWidth: 2, dash: over || !path.isEmpty ? [] : [5])))
+        .onDrop(of: [UTType.fileURL], isTargeted: $over) { providers in
+            guard let item = providers.first else { return false }
+            _ = item.loadObject(ofClass: URL.self) { url, _ in
+                if let url = url {
+                    DispatchQueue.main.async { model.npSet(code: code, url.path) }
                 }
             }
-            .disabled(model.npNoDb)
-            Text("Si no eliges ninguno, la BBDD se crea vacía. El volcado se carga como root (con todos los permisos) y sin DEFINER.")
-                .font(.caption).foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if model.npNoDb {
-                Text(model.npNoDbNote())
-                    .font(.callout).foregroundColor(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            return true
         }
     }
 }
@@ -38926,7 +39115,7 @@ struct InstallSection: View {
             .padding(.vertical, 10)
             if let err = model.patchesError {
                 Divider()
-                Text(err).foregroundColor(RED).padding(.horizontal, 14).padding(.vertical, 10)
+                Text(err).foregroundColor(WARN).padding(.horizontal, 14).padding(.vertical, 10)
             } else if let ps = model.patches {
                 ForEach(ps) { p in
                     Divider()
@@ -41062,7 +41251,7 @@ struct VSCodeWsTile: View {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
         if !dir.isEmpty { panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true) }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard modalFront({ panel.runModal() }) == .OK, let url = panel.url else { return }
         saveVscodeWsDir(url.path)
         dir = url.path
         model.toast("Los proyectos se abren en VS Code con su espacio de trabajo de \(url.path)")
@@ -47524,6 +47713,19 @@ QUE HACE
 
 VERSIONES
 
+1.67.7 (18 dic 2026)
+- Nuevo proyecto: en el primer paso, el botón azul «Añadir BBDD y
+  Código (opcional)» despliega dos zonas donde arrastrar (o elegir)
+  el volcado y el código. Al añadir el volcado se pregunta ahí el nombre
+  de la BBDD nueva; sin él, el proyecto se monta sin BBDD. El código se
+  fusiona sobre el clon antes de cargarlo: queda como cambios sin
+  commit. En la terminal: montar-proyecto … --codigo <zip o carpeta>.
+- El asistente pasa a tres pasos: ya no hay uno para la BBDD.
+- Las alertas, la contraseña y los de elegir un fichero salen siempre
+  delante y, al cancelarlos, el foco vuelve a la ventana de Nexum.
+- Los avisos de los diálogos y del asistente, en naranja (el de los
+  bordes) en lugar de en rojo; con el tema claro, uno más oscuro.
+
 1.67.6 (16 dic 2026)
 - Actualizar proyecto: el cuadro vuelve a tener dos columnas. «En git»
   es lo que sale en git status (nuevos y modificados) e «Ignorados», lo
@@ -52898,7 +53100,7 @@ case "$1" in
     borrar-proyecto) shift; delete_project "$@" ;;
     usuario-pruebas) test_admin "$2" "$3" ;;
     admin-pruebas) shift; test_admin_config "$@" ;;
-    montar-proyecto) mount_project "$2" "$3" "$4" "$5" "$6" ;;
+    montar-proyecto) mount_project "${@:2}" ;;
     rama-proyecto) project_branch "$2" "$3" "$4" ;;
     gui-ramas-proyecto) gui_project_branches "$2" ;;
     vaciar-cache) if [ "$2" == "--bd" ]; then ps_clear_cache_db "$3"; else ps_clear_cache "$2"; fi ;;

@@ -59,7 +59,17 @@ function github_disconnect() {
 #@incluir comun/repositorios-github/github_command.sh
 #@incluir comun/repositorios-github/project_branches.sh
 function mount_project() {
-    local url=$1 folder=$2 version=$3 db=$4 file=$5 dest dir owner nodb=0
+    local url folder version db file dest dir owner nodb=0 code="" stamp args=()
+    # (--codigo <zip, tar.gz o carpeta>, en cualquier sitio: el codigo de produccion, que se fusiona sobre el
+    # clon antes de cargarlo, como en actualizar-proyecto)
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --codigo) code=$2; shift ;;
+            *) args+=("$1") ;;
+        esac
+        shift
+    done
+    url=${args[0]} folder=${args[1]} version=${args[2]} db=${args[3]} file=${args[4]}
     # (--sin-bd en lugar de la base: el proyecto se clona y se carga sin BBDD vinculada)
     if [ "$db" == --sin-bd ]; then
         nodb=1 db=""
@@ -70,8 +80,8 @@ function mount_project() {
         fi
     fi
     if [ -z "$url" ] || [ -z "$folder" ] || [ -z "$version" ] || { [ -z "$db" ] && [ $nodb -eq 0 ]; }; then
-        echo "Uso: nexum montar-proyecto <url de git> <carpeta> <version> <base de datos> [volcado]"
-        echo "     nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd"
+        echo "Uso: nexum montar-proyecto <url de git> <carpeta> <version> <base de datos> [volcado] [--codigo <zip, tar.gz o carpeta>]"
+        echo "     nexum montar-proyecto <url de git> <carpeta> <version> --sin-bd [--codigo <zip, tar.gz o carpeta>]"
 
         return 1
     fi
@@ -112,6 +122,11 @@ function mount_project() {
 
         return 1
     fi
+    if [ -n "$code" ] && [ ! -r "$code" ]; then
+        echo "No se puede leer $code"
+
+        return 1
+    fi
     if ! command -v git > /dev/null; then
         echo "Hace falta git para clonar el repositorio: xcode-select --install"
 
@@ -124,18 +139,26 @@ function mount_project() {
     fi
 
     # (sin BBDD, dos pasos: clonarlo y cargarlo)
-    local n=3 steps=("Clonar el repositorio" "Cargarlo en XAMPP-$version" "Preparar la BBDD $db")
-    [ $nodb -eq 1 ] && n=2 steps=("Clonar el repositorio" "Cargarlo en XAMPP-$version (sin BBDD)")
+    # (sin BBDD, sin su paso; con el codigo de produccion, uno mas tras clonar)
+    local steps=("Clonar el repositorio") k=1 n
+    [ -n "$code" ] && steps+=("Copiar el código de producción")
+    if [ $nodb -eq 1 ]; then
+        steps+=("Cargarlo en XAMPP-$version (sin BBDD)")
+    else
+        steps+=("Cargarlo en XAMPP-$version" "Preparar la BBDD $db")
+    fi
+    n=${#steps[@]}
     task_plan "Montando el proyecto $folder" "${steps[@]}"
     task_step
     echo "1/$n Clonando $url en $dest..."
     if [ "$DRY" -eq 1 ]; then
         echo "  [simulacion] git clone --no-recurse-submodules -- $url $dest"
+        [ -n "$code" ] && echo "$((++k))/$n [simulacion] fusionar $code sobre $dest"
         if [ $nodb -eq 1 ]; then
-            echo "2/2 [simulacion] cargar-proyecto $folder $version (sin BBDD)"
+            echo "$((++k))/$n [simulacion] cargar-proyecto $folder $version (sin BBDD)"
         else
-            echo "2/3 [simulacion] cargar-proyecto $folder $version $db"
-            echo "3/3 [simulacion] BBDD $db: $([ -n "$file" ] && echo "importar-bd $file $db --crear" || echo "crear-bd $db")"
+            echo "$((++k))/$n [simulacion] cargar-proyecto $folder $version $db"
+            echo "$((++k))/$n [simulacion] BBDD $db: $([ -n "$file" ] && echo "importar-bd $file $db --crear" || echo "crear-bd $db")"
         fi
 
         return 0
@@ -174,8 +197,21 @@ function mount_project() {
     mkdir -p "$LOG_DIR" && { grep -qxF -- "$folder" "$REPO_PROJECTS_FILE" 2> /dev/null \
         || printf '%s\n' "$folder" >> "$REPO_PROJECTS_FILE"; }
 
+    # El codigo de produccion, fusionado sobre el clon (lo que traiga sustituye a lo del repositorio; su .git
+    # no se toca): queda como cambios sin commit, a la vista en git status
+    if [ -n "$code" ]; then
+        task_step
+        echo "$((++k))/$n Copiando el codigo de produccion ($(basename -- "$code")) sobre $dest..."
+        stamp=$(date +%Y%m%d-%H%M%S)
+        if ! python3 -I -c "$GROUP_FILES_PY$PROJECT_CODE_PY" "$dest" "$code" fusionar "" "$LOG_DIR/temporal" "$DRY" \
+                "$LISTS_DIR/$folder-$stamp"; then
+            echo "El proyecto esta clonado en $dest, pero no se ha podido copiar el codigo de produccion."
+            return 1
+        fi
+        htdocs_close_world "$dest"
+    fi
     task_step
-    echo "2/$n Cargando $folder en XAMPP-$version$([ $nodb -eq 1 ] && echo " (sin BBDD)")..."
+    echo "$((++k))/$n Cargando $folder en XAMPP-$version$([ $nodb -eq 1 ] && echo " (sin BBDD)")..."
     load_project "$folder" "$version" "$db" || { echo "El proyecto esta clonado en $dest, pero no se ha podido cargar."; return 1; }
     if [ $nodb -eq 1 ]; then
         # Sin BBDD: cargado y sin ninguna vinculada. Un WordPress o una tienda no abren hasta tener la suya
@@ -192,7 +228,7 @@ function mount_project() {
     fi
 
     task_step
-    echo "3/3 BBDD $db..."
+    echo "$((++k))/$n BBDD $db..."
     if [ -n "$file" ]; then
         import_database "$file" "$db" --crear || return 1
     else
