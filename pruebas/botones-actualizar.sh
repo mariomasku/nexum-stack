@@ -157,7 +157,7 @@ exec(re.search(r"(?ms)^def db_name_guess\(.*?\n(?=\S)", s).group(0), g)
 print(",".join(g["db_name_guess"](f) for f in ("dob-wordpress-desatascoshenares", "Tienda_Moda.Verde", "panaderia")))
 PY
 )
-check "ventana: la BBDD nueva se propone con el último tramo de la carpeta ($nombre)" '[ "$nombre" = "desatascoshenares,verde,panaderia" ] && grep -qF "guess = known_db or db_name_guess(folder)" "$SRC" && grep -qF "w[\"db\"].set_text(db_name_guess(w[\"folder\"].get_text()))" "$SRC"'
+check "ventana: la BBDD nueva se propone con el último tramo de la carpeta ($nombre)" '[ "$nombre" = "desatascoshenares,verde,panaderia" ] && grep -qF "guess = known_db or db_name_guess(folder)" "$SRC" && grep -qF "w[\"db\"].set_text(db_name_guess(w[\"folder\"].get_text().strip()) if w[\"folder\"].get_text().strip() else \"\")" "$SRC"'
 check "ventana: el proyecto del visor de arriba, en mayúsculas y a unos 100 px de los botones" 'grep -qF "short_project_name(x[\"name\"]).upper() if x else \"Sin proyecto\"" "$SRC" && grep -qF "self.top_btns.pack_start(css(Gtk.Box(), \"nv-sep\"), False, False, 46)" "$SRC"'
 check "ventana: registro de tareas con 10 filas a la vista; la ventana de una tarea, de 820" 'grep -qx "TASKS_VISIBLE = 10" "$SRC" && grep -qF "rows = lb.get_children()[:TASKS_VISIBLE]" "$SRC" && grep -qF "dlg.set_default_size(820, -1)" "$SRC"'
 check "ventana: los buscadores de Proyectos y BBDD, más anchos y claros" '[ "$(grep -c "\"nv-buscador\")" "$SRC")" -eq 2 ] && grep -qF "entry.nv-buscador { background-image: none;" "$SRC"'
