@@ -171,7 +171,9 @@ EOF
     check "WordPress (de mentira): corta las API de correo (Brevo, Sendinblue, Mailgun, SES, Gmail) y deja las demas" '[ "$(tail -n +2 <<< "$r" | tr "\n" " ")" = "corta corta corta corta corta pasa pasa pasa " ]'
     WPI=$(ls -d "${LVM_HTDOCS:-/opt/htdocs}"/*/wp-includes 2> /dev/null | while read -r d; do [ -f "$d/class-wp-hook.php" ] && echo "$d" && break; done)
     if [ -n "$WPI" ]; then
-        r=$(WPINC=$WPI php -n -c "$S/php/etc/conf.d/99-lvm-correo.ini" "$W/prueba-wp.php" 2>&1)
+        # (sin los avisos de funciones obsoletas: con PHP 8.6 activo, el propio WordPress avisa de spl_object_hash())
+        r=$(WPINC=$WPI php -n -c "$S/php/etc/conf.d/99-lvm-correo.ini" -d "error_reporting=E_ALL & ~E_DEPRECATED" \
+            "$W/prueba-wp.php" 2>&1)
         check "WordPress de verdad ($(basename "$(dirname "$WPI")")): su plugin.php recoge los ganchos y van a Mailpit" '[[ "$(head -1 <<< "$r")" == "smtp|127.0.0.1|$MAIL_SMTP_PORT|false|"*"|false" ]] && [ "$(tail -n +2 <<< "$r" | tr "\n" " ")" = "corta corta corta corta corta pasa pasa pasa " ]'
     fi
     # (auto_prepend_file no vale con -r: un script)

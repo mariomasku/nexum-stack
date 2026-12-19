@@ -472,6 +472,9 @@ componentes-actualizar                ambos  si
 actualizar-a                          linux  si
     upgrade_to "$2" "$3" "$4"
 
+unificar                              ambos  si
+    shift; unify_version "$@"
+
 descargas                             ambos  si
     downloads_command "$2"
 

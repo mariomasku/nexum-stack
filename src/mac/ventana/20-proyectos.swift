@@ -297,10 +297,10 @@ struct ProjectsView: View {
         let db = envs.first(where: { $0.0 == current })?.2 ?? ""
         return VStack(alignment: .leading, spacing: 8) {
           HStack(alignment: .bottom, spacing: 12) {
-            // Llevarlo a otro entorno: el +, a la izquierda del entorno (su SQL se importa en la
-            // pestaña Bases de datos; la fila de abajo queda para los accesos directos del proyecto)
+            // Llevarlo a otro entorno: el +, a la izquierda del entorno (la fila de abajo queda para los
+            // accesos directos del proyecto)
             OutlineMenu("Nueva versión", symbol: "plus") {
-                Button("En otra versión de PHP (copiar su BBDD)…") { model.replicate(x) }
+                Button("En otra versión de PHP…") { model.replicate(x) }
                 Button("En Docker…") { model.openDockerForm(folder: x.name) }
             }
             .busyGuard(model.busy)
@@ -518,7 +518,6 @@ struct ProjectsView: View {
                             Button("Actualizar código…") { model.upOpenCode(x) }
                             Button("Añadir entorno en otra versión de PHP…") { model.replicate(x) }
                             Button("Añadir entorno en Docker…") { model.dockerForLoaded(x) }
-                            Button("Importar SQL…") { model.importFor(x) }
                             Button("Opciones de la BBDD…") { model.linkProject(x) }
                             Button("Abrir la carpeta") { showFolder(HTDOCS + "/" + x.name) }
                         }
@@ -668,7 +667,9 @@ extension AppModel {
         return items
     }
 
-    /// Opciones del menú ⋮ de un proyecto en un visor: «Personalizar los botones…» abre los de ese visor
+    /// Opciones del menú ⋮ de un proyecto en un visor: «Personalizar los botones…» abre los de ese visor. Solo lo que no
+    /// está ya a la vista en el visor de arriba ni en el de Proyectos (visibleOptions): un botón que se oculta en
+    /// Personalizar los botones vuelve aquí
     func moreItems(_ x: Project, visor: String = "proyectos") -> [(String, () -> Void)] {
         let db = self.projectBase(x)
         var items: [(String, () -> Void)] = [("Opciones de la BBDD…", { self.linkProject(x) }),
@@ -686,12 +687,10 @@ extension AppModel {
         }
         items.append(("Sitio de FileZilla…", { self.filezilla(x.name, folder: HTDOCS + "/" + x.name, choose: true) }))
         items.append(("Limpiar caché…", { self.cleanProject(x) }))
-        // (las imágenes de producción del cargado ya tienen su botón en el visor)
-        let loaded = self.loadedEntry()?.name == x.name
-        if !loaded && (x.kind == "ps" || x.kind == "wp") {
+        if x.kind == "ps" || x.kind == "wp" {
             items.append(("Imágenes de producción…", { self.wpMedia(x) }))
         }
-        if !loaded && x.kind == "ps" {
+        if x.kind == "ps" {
             items.append(("Descargar de producción las imágenes que faltan…", { self.psImages(x) }))
         }
         if !self.projectHosts(x.name).isEmpty {
@@ -702,7 +701,25 @@ extension AppModel {
             self.panel = .buttons
         }))
         items.append(("Borrar el proyecto…", { self.deleteProject(x) }))
-        return items
+        let seen = self.visibleOptions(x)
+        return items.filter { !seen.contains($0.0) }
+    }
+
+    /// Las opciones del menú ⋮ que ya tienen su botón a la vista: «Opciones de la BBDD…» (el enlace junto al entorno,
+    /// siempre en el visor de Proyectos) y, del proyecto cargado, las de los botones que se ven en el visor de arriba
+    /// (si está) o en el de Proyectos
+    func visibleOptions(_ x: Project) -> Set<String> {
+        var seen: Set<String> = ["Opciones de la BBDD…"]
+        guard self.loadedEntry()?.name == x.name else { return seen }
+        var shown: Set<String> = []
+        for visor in self.look.visor == "clasico" ? ["proyectos"] : ["proyectos", "arriba"] {
+            let c = self.visorConf.of(visor)
+            shown.formUnion(Set(c.order).subtracting(c.hidden))
+        }
+        for (key, names) in VISOR_MENU where shown.contains(key) { seen.formUnion(names) }
+        // (el botón de FileZilla pide el sitio solo si no tiene ninguno: con uno elegido, se cambia desde el menú)
+        if shown.contains("filezilla") && (filezillaLinks()[x.name] ?? "").isEmpty { seen.insert("Sitio de FileZilla…") }
+        return seen
     }
 
 }

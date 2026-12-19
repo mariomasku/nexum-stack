@@ -14,6 +14,7 @@ if grep -q "^let ERROR_LOG = " "$SRC"; then
     check "Mac: Instalar versiones se puede pulsar con otra tarea (y lo dice)" 'grep -qF ".disabled(model.selected.isEmpty)" "$SRC" && ! grep -qF ".disabled(model.selected.isEmpty || model.busy)" "$SRC"'
     check "Mac: ya no hay listas con viñetas en los diálogos" '! grep -qE "confirm\(.*map \{ \"• \" \+" "$SRC"'
     check "Mac: la tarea que se cierra sola se quita antes de su onDone (1.67.2)" 'grep -A1 -F "        if ok && autoClose { model?.task = nil }" "$SRC" | grep -qF "        onDone?(ok, self, p)"'
+    check "Mac: borrar proyecto: cada BBDD suya en cada versión; la activa ya, las demás marcadas (1.67.8)" 'grep -qF "for (f, b) in later { runQuick([\"marcar-bd\", f, b]) { _, _ in } }" "$SRC"'
 else
     check "Linux: confirm acepta los pasos" 'grep -qF "def confirm(parent, title, text, ok_label, destructive=False, extra=None, steps=None, task=True):" "$SRC"'
     check "Linux: «Qué se va a realizar», numerado y a la izquierda" 'grep -qF "head.set_markup(\"<b>Qué se va a realizar</b>\")" "$SRC" && grep -qF "% (GREEN, i))" "$SRC"'
@@ -78,13 +79,17 @@ PY
     # de Montar proyecto colgaba de Nuevo proyecto, que se esconde al acabar: se quedaba detrás de la principal,
     # modal, y la principal no se podía pulsar)
     check "Linux: al volver la principal, lo que cuelga de ella otra vez encima" 'grep -qF "def restack_children(win):" "$SRC" && grep -qF "        self.win.connect(\"map\", lambda w: GLib.idle_add(lambda: (restack_children(w), False)[1]))" "$SRC"'
-    check "Linux: al esconderse una ventana, lo que cuelga de ella pasa a la de debajo" 'grep -qF "def adopt_orphans(gone, main=None):" "$SRC" && grep -qF "                    widget.connect(\"unmap\", lambda w: (adopt_orphans(w, getattr(self, \"win\", None))," "$SRC"'
+    check "Linux: al esconderse una ventana, lo que cuelga de ella pasa a la de debajo" 'grep -qF "def adopt_orphans(gone, main=None):" "$SRC" && grep -qF "                                   (adopt_orphans(w, getattr(self, \"win\", None))," "$SRC"'
     # (1.67.4: «Más tarde» en el diálogo de la rama dejaba «Montando el proyecto», modal, detrás de la principal: el
     # gestor de ventanas de Wayland le daba el foco a la principal. Se esconde y se vuelve a enseñar)
-    check "Linux: al cerrarse un diálogo, la modal de debajo vuelve con el foco (1.67.4)" 'grep -qF "def regain_modal(gone, main=None):" "$SRC" && grep -qF "                                                       regain_modal(w, getattr(self, \"win\", None))))" "$SRC" && grep -qF "        return ours == [main] or (not ours and had_focus)" "$SRC"'
+    check "Linux: al cerrarse un diálogo, la modal de debajo vuelve con el foco (1.67.4)" 'grep -qF "def regain_modal(gone, main=None):" "$SRC" && grep -qF "                                    regain_modal(w, getattr(self, \"win\", None))))" "$SRC" && grep -qF "        return ours == [main] or (not ours and had_focus)" "$SRC"'
     # (1.67.7: también la de debajo que no es modal (Nuevo proyecto) y la que espera en run(), sin esconderla: run()
     # acabaría)
-    check "Linux: al cancelar, también vuelve Nuevo proyecto (no modal), varias veces y sin cerrar un run() (1.67.7)" '! grep -qF "    if below is None or below is main or not below.get_modal():" "$SRC" && grep -qF "    tries = [150, 400, 900]" "$SRC" && grep -qF "            if getattr(below, \"nv_running\", False):" "$SRC" && grep -qF "    dlg.nv_running = True" "$SRC"'
+    check "Linux: al cancelar, también vuelve Nuevo proyecto (no modal), varias veces y sin cerrar un run() (1.67.7)" '! grep -qF "    if below is None or below is main or not below.get_modal():" "$SRC" && grep -qF "    tries = [150, 400, 900]" "$SRC" && grep -qF "    if getattr(win, \"nv_running\", False):" "$SRC" && grep -qF "            raise_window(below)" "$SRC" && grep -qF "    dlg.nv_running = True" "$SRC"'
+    # (1.67.8: al pulsar la principal con «Montando el proyecto» abierta, Wayland subía la principal encima de la modal
+    # y Nexum se quedaba bloqueado sin verse por qué)
+    check "Linux: guardia de las modales: la principal o un diálogo con el foco y una modal a la vista, la modal vuelve encima (1.67.8)" 'grep -qF "def guard_modal(win, main):" "$SRC" && grep -qF "        guard_modal(self.win, self.win)" "$SRC" && grep -qF "                guard_modal(widget, getattr(self, \"win\", None))" "$SRC" && grep -qF "        if first and now - getattr(top, \"nv_raised_at\", 0) < 1:" "$SRC" && grep -qF "widget.connect(\"unmap\", lambda w: getattr(w, \"nv_restacking\", False) or" "$SRC"'
+    check "Linux: borrar proyecto: cada BBDD suya en cada versión; la activa ya, las demás marcadas (1.67.8)" 'grep -qF "            for folder, db in pairs:" "$SRC" && grep -qF "run_quick([\"marcar-bd\", f, d], lambda *_a: False)" "$SRC"'
     if [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && python3 -c "import gi" 2> /dev/null; then
         W2=$(mktemp -d "$TMPBASE/dialogos.XXXXXX") || exit 1
         trap 'rm -rf "${W:-/nada}" "${W2:?}"' EXIT

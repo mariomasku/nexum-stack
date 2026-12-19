@@ -303,7 +303,8 @@ function php2shell_missing() {
     php2shell_backport "$2" > /dev/null && [ ! -f "$1/$PHP2SHELL_MARK" ]
 }
 
-# ¿Esta al dia una version? si|<php> / no|<php nuevo> / error
+# ¿Esta al dia una version? si|<php> / no|<php nuevo> / unificar|<php nuevo> (con el numero entero de su PHP en el
+# nombre: el nuevo va en su carpeta, con unificar) / error
 function gui_up_to_date() {
     local dir=$BASE_DIR/XAMPP-$1
     # (XAMPP-7.4.33 y las demas con la version en el nombre: solo falta, si acaso, el parche)
@@ -313,7 +314,9 @@ function gui_up_to_date() {
     fi
     local full=$(rebuild_version "$dir" "$(php_releases)")
 
-    if [ -z "$full" ]; then
+    if ! [[ "$1" =~ ^[0-9]+\.[0-9]+$ ]] && [ -n "$full" ] && [ "$full" != "$1" ]; then
+        echo "unificar|$full"
+    elif [ -z "$full" ]; then
         echo "error"
     elif [ "$(stack_fields "$dir")" == "$(stack_versions "$full")" ] && ! php2shell_missing "$dir" "$full" \
             && [ -z "$(stack_broken "$dir/xamppfiles")" ]; then

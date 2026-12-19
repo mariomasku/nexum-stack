@@ -334,11 +334,6 @@ extension AppModel {
             return
         }
         loadError = nil
-        if impFolder != d.active {
-            impFolder = d.active
-            impDb = nil
-        }
-        if let db = impDb, !(d.dbs[d.active] ?? []).contains(db) { impDb = nil }
         if d != data { data = d }
         if cached { return }
         // (con la versión ya cargada y en marcha: si tiene BBDD marcadas para borrar, se pregunta)
@@ -431,5 +426,7 @@ extension AppModel {
         }
         branches = list
         selected = selected.filter { b in list.contains(where: { $0.branch == b && $0.state == "nueva" }) }
+        // (con las ramas de php.net: las versiones que se pueden unificar, preguntadas de una en una)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.unifyOffer() }
     }
 }

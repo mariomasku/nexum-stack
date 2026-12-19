@@ -8,8 +8,6 @@ struct DatabasesView: View {
             if let d = model.data {
                 head(d)
                 cards(d)
-                // Subir o actualizar una BBDD: antes de la tabla, en un visor hundido
-                importCard(d)
                 HStack(spacing: 10) {
                     SearchField(text: $model.dbQuery, placeholder: "Buscar una BBDD o su proyecto", strong: true).frame(width: 420)
                     Spacer(minLength: 8)
@@ -251,90 +249,5 @@ struct DatabasesView: View {
         let f = DateFormatter()
         f.dateFormat = "dd/MM/yyyy HH:mm"
         return f.string(from: Date(timeIntervalSince1970: TimeInterval(when)))
-    }
-
-    /// Subir o actualizar una BBDD, compacto (como en Linux): el fichero, la BBDD de destino, el proyecto y
-    /// Cargar en columnas, dentro de un visor hundido, antes de la tabla
-    func importCard(_ d: AppData) -> some View {
-        let act = d.installs.first(where: { $0.folder == d.active })
-        let desc = "Carga una copia .sql, .gz o .zip (como las que se descargan del servidor) en el MariaDB de la versión activa. "
-            + "Antes se borran todas las tablas de la BBDD de destino (si quieres, con una copia en ~/nexum-backups), para que no quede nada de lo anterior."
-        let dbs = d.dbs[d.active] ?? []
-        let hint = model.importHint()
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                UIIcon("square.and.arrow.up").foregroundColor(.secondary)
-                Text("Subir o actualizar una BBDD").font(.system(size: 13, weight: .semibold))
-                UIIcon("info.circle").foregroundColor(.secondary).tip(desc)
-                if let a = act {
-                    Text("en XAMPP-\(a.folder) · MariaDB \(a.mariadb)").font(.caption).foregroundColor(.secondary)
-                }
-            }
-            if act == nil {
-                Text("Activa una versión en Versiones de PHP para cargar BBDD.").font(.caption).foregroundColor(.secondary)
-            } else {
-                HStack(alignment: .top, spacing: 16) {
-                    importColumn("Fichero SQL") {
-                        HStack(spacing: 6) {
-                            Button("Elegir…") { model.pickSql() }
-                            Text(fileSubtitle()).font(.caption).foregroundColor(model.impFile == nil ? Color.secondary : Color.primary)
-                                .lineLimit(1).truncationMode(.middle).tip(model.impFile ?? "")
-                        }
-                        // (lo que falta para poder cargar: debajo del fichero, que tiene sitio)
-                        if let h = hint {
-                            Text(h).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    importColumn("BBDD de destino") {
-                        HStack(spacing: 4) {
-                            SearchPicker(selection: Binding(get: { model.impDb ?? "" },
-                                                            set: { model.impDb = $0.isEmpty ? nil : $0 }),
-                                         items: (model.impDb == nil ? [("", "Elige una BBDD")] : [] as [(String, String)]) + dbs.map { ($0, $0) },
-                                         width: 230)
-                            IconButton(symbol: "plus", help: "Crear una BBDD nueva") { model.createDb() }
-                                .busyGuard(model.busy)
-                            IconButton(symbol: "trash", help: "Borrar la BBDD elegida") {
-                                if let db = model.impDb { model.dropDb(db) }
-                            }
-                            .disabled(model.impDb == nil).busyGuard(model.busy)
-                        }
-                    }
-                    importColumn("Proyecto (opcional)") {
-                        SearchPicker(selection: Binding(get: { model.impProject ?? "" },
-                                                        set: { model.impProject = $0.isEmpty ? nil : $0 }),
-                                     items: [("", "Ninguno")] + model.impProjects.map { ($0, $0) }, width: 230)
-                        Text(model.importProjectHint()).font(.caption).foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .onAppear { if model.impProjects.isEmpty { model.refreshImpProjects() } }
-                    Button("Cargar") { model.importDb() }
-                        .buttonStyle(OutlineButton(kind: "primary"))
-                        .disabled(hint != nil).busyGuard(model.busy)
-                        .padding(.top, 20)
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SoftSunken(radius: 12))
-    }
-
-    /// Una columna del formulario de carga: su título en pequeño y lo de debajo
-    func importColumn<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title.uppercased()).font(.system(size: 10.5, weight: .semibold)).foregroundColor(.secondary)
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    func fileSubtitle() -> String {
-        guard let f = model.impFile else { return "Ningún fichero elegido" }
-        let name = (f as NSString).lastPathComponent
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: f), let size = attrs[.size] as? NSNumber {
-            return "\(name)  ·  \(fmtSize(size.int64Value))"
-        }
-        return "\(name)  ·  ya no existe"
     }
 }

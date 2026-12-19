@@ -155,7 +155,10 @@ struct VersionsView: View {
     /// 8.0.30 y 8.1.34 sin el parche de seguridad se rehacen con él. Sin datos de php.net, se
     /// comprueba al pulsar
     func versionMenu(_ inst: Install, _ newer: String?) -> some View {
-        let updatable = inst.folder.split(separator: ".").count == 2
+        // (las XAMPP-X.Y de antes y las que llevan el número entero de su PHP se ponen al día en su carpeta; un PHP
+        // más nuevo, o el nombre de la rama, se unifica en la carpeta del nuevo)
+        let updatable = inst.folder.split(separator: ".").count == 2 || inst.folder == inst.php
+        let unify = model.unifyTarget(inst)
         let st = model.data?.php2shell[inst.folder] ?? "ok"
         return OutlineMenu(nil, symbol: "ellipsis", bordered: false) {
             Button("Componentes…") { model.panel = .components(inst.folder) }
@@ -163,9 +166,11 @@ struct VersionsView: View {
             if let bad = model.broken[inst.folder], !bad.isEmpty, updatable {
                 Button("Reparar (\(bad.joined(separator: ", ")) dañado)…") { model.update(inst.folder) }
             }
-            if st == "parcheable" && newer == nil {
+            if let t = unify {
+                Button("Unificar en XAMPP-\(t)…") { model.unify(inst, t) }
+            } else if st == "parcheable" && newer == nil {
                 Button("Poner el parche de seguridad (PHP2Shell)…") { model.update(inst.folder) }
-            } else if updatable && (newer != nil || model.branch(inst.php) == nil) {
+            } else if updatable && (newer != nil || model.branch(inst.php) == nil || inst.folder == inst.php) {
                 Button(newer.map { "Actualizar a PHP \($0)" } ?? "Buscar parches nuevos") { model.update(inst.folder) }
             } else if let n = newer {
                 Button("Actualizar a PHP \(n)…") { model.upgradePinned(inst, n) }

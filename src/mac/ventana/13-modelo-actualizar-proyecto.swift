@@ -56,22 +56,6 @@ extension AppModel {
         upShown = true
     }
 
-    /// Solo el código de producción en una carpeta, ya elegido (después de Replicar): el mismo camino que «Actualizar
-    /// código…» (upAsk, con la pregunta del git pull), sin pasar por su diálogo
-    func upCodeOnlyAsk(_ folder: String, _ code: String, _ mode: String) {
-        upCodeOnly = true
-        upFolder = folder
-        upSql = ""
-        upCode = code
-        upMode = mode
-        upDb = ""
-        upNoDb = false
-        upCreateDb = false
-        upDbGone = ""
-        upDbKnown = false
-        upAsk()
-    }
-
     /// Fichero o carpeta elegidos o arrastrados (ruta vacía: quitarlo). Lo que no vale se dice en su zona
     func upSet(code: Bool, _ path: String) {
         var isDir: ObjCBool = false
@@ -224,22 +208,29 @@ extension AppModel {
             if (try? FileManager.default.attributesOfItem(atPath: HTDOCS + "/" + folder)) != nil {
                 return (false, "Ya existe htdocs/\(folder): elige otro nombre")
             }
-            // (con volcado, el nombre de la BBDD nueva; sin él, se monta sin BBDD)
+            return (true, "")
+        case 2:
+            return (d.installs.contains { $0.folder == npVersion }, "")
+        case 4, 7:
+            return (true, "")
+        case 5:
+            // (lo que no vale de la rama nueva; si no, el fallo de rama-proyecto, si lo ha habido)
+            if let p = npBranchChoice().2 { return (false, p) }
+            return (!npBranchBusy, npBranchErr)
+        case 6:
+            // (la BBDD y el código: alguno de los dos; con volcado, el nombre de su BBDD nueva, que no esté ya)
+            if npFile == nil && npCode.isEmpty { return (false, "") }
             if npFile != nil {
                 let db = npDb.trimmingCharacters(in: .whitespaces)
                 if db.isEmpty { return (false, "Pon el nombre de la BBDD nueva") }
                 if cleanDbName(db).isEmpty {
                     return (false, "El nombre de la BBDD solo puede llevar letras sin acentos, números, _ y -")
                 }
+                if (d.dbs[npVersion] ?? []).contains(where: { $0.lowercased() == db.lowercased() }) {
+                    return (false, "XAMPP-\(npVersion) ya tiene una BBDD \(db): elige otro nombre")
+                }
             }
             return (true, "")
-        case 2:
-            // (con volcado, su nombre no puede estar ya en esa versión)
-            let db = npDb.trimmingCharacters(in: .whitespaces)
-            if npFile != nil && (d.dbs[npVersion] ?? []).contains(where: { $0.lowercased() == db.lowercased() }) {
-                return (false, "XAMPP-\(npVersion) ya tiene una BBDD \(db): elige otra versión o vuelve atrás y cambia el nombre")
-            }
-            return (d.installs.contains { $0.folder == npVersion }, "")
         default:
             let dom = npDomain.trimmingCharacters(in: .whitespaces).lowercased()
             if npFake && !matches(DOMAIN_RX, dom) {
@@ -259,6 +250,12 @@ extension AppModel {
     }
 
     func npGo(_ step: Int) {
+        switch npStep {
+        case 5: npBranchGo(); return
+        case 6: npExtraGo(); return
+        case 7: npClose(); return
+        default: break
+        }
         let next = npStep + step
         if next >= 4 {
             mountProject()
@@ -328,53 +325,146 @@ extension AppModel {
     /// tienda; si no se sabe, los dos casos)
     func npNoDbNote() -> String {
         let name = (npUrl + " " + npFolder).lowercased()
-        let then = "Añádela arriba (paso 1) o súbela después en Bases de datos («Subir o actualizar una BBDD»), eligiendo este proyecto, y se vincula sola."
+        let then = "Pásasela cuando quieras con «Actualizar», en el visor del proyecto."
         if name.contains("prestashop") {
-            return "Es una tienda PrestaShop: se monta igual, pero la web no funcionará hasta que tenga su BBDD. " + then
+            return "Es una tienda PrestaShop: la web no funcionará hasta que tenga su BBDD. " + then
         }
         if name.contains("wordpress") || name.range(of: "(^|[^a-z0-9])wp[-_]", options: .regularExpression) != nil {
-            return "Es un WordPress: se monta igual, pero la web no funcionará hasta que tenga su BBDD. " + then
+            return "Es un WordPress: la web no funcionará hasta que tenga su BBDD. " + then
         }
-        return "Se clona y se carga sin ninguna BBDD vinculada. Si es un WordPress o una tienda PrestaShop, la web no funcionará hasta que tenga su BBDD. " + then
+        return "Sin BBDD vinculada. Si es un WordPress o una tienda PrestaShop, la web no funcionará hasta que tenga la suya. " + then
     }
 
-    /// Clona el repositorio, lo carga en la versión elegida y le crea su BBDD (montar-proyecto; sin BBDD,
-    /// --sin-bd). Al acabar, la primera vez, en qué rama se empieza a trabajar
+    /// Las tareas del asistente que ya han acabado, cerradas: hasta que se cierra una, la cola no lanza la siguiente
+    func npFree() {
+        if let t = task, t.embedded, t.finished { task = nil }
+    }
+
+    /// Una tarea con su avance dentro del asistente (sin hoja). done(bien) al acabar
+    func npTask(_ title: String, _ args: [String], progress: Bool = false, doneText: String, env: [String: String] = [:],
+                _ done: @escaping (Bool) -> Void) {
+        npFree()
+        DispatchQueue.main.async {
+            _ = self.runTask(title, args, progress: progress, doneText: doneText, env: env, embedded: true) { ok, _, _ in
+                DispatchQueue.main.async { done(ok) }
+            }
+        }
+    }
+
+    /// Paso 4: se clona y se carga sin BBDD (la BBDD, si se quiere, en el paso 6) y, si se ha pedido, se falsea su
+    /// dominio; con el avance aquí dentro. Al acabar bien, la rama
     func mountProject() {
         let url = npUrl.trimmingCharacters(in: .whitespaces)
         let folder = npFolder.trimmingCharacters(in: .whitespaces)
-        let db = npDb.trimmingCharacters(in: .whitespaces)
         let version = npVersion
-        let noDb = npFile == nil
-        var args = ["montar-proyecto", url, folder, version]
-        if noDb {
-            args.append("--sin-bd")
-        } else {
-            args.append(db)
-            if let f = npFile { args.append(f) }
-        }
-        // (el código de producción, fusionado sobre el clon antes de cargarlo)
-        if !npCode.isEmpty { args += ["--codigo", npCode] }
-        let withDb: String = noDb ? "sin BBDD" : "con la BBDD \(db)"
         let domain = npFake ? npDomain.trimmingCharacters(in: .whitespaces).lowercased() : ""
-        runTask("Montando el proyecto \(folder)", args, progress: true,
-                doneText: noDb ? "\(folder) está clonado y cargado en XAMPP-\(version) (sin BBDD)"
-                    : "\(folder) está clonado, cargado en XAMPP-\(version) y con su BBDD \(db)") { ok, _, _ in
-            guard ok else { return }
-            self.npOpen = false
-            self.toast("Proyecto nuevo montado: \(folder) en XAMPP-\(version) \(withDb)")
-            // (después, si se ha pedido, su dominio de producción falseado; y luego, en qué rama se empieza)
-            if !domain.isEmpty {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    _ = self.runTask("Falseando \(domain) para \(folder)", ["nuevo-dominio", domain, folder],
-                                     doneText: "\(domain) falseado: se abre en local", autoClose: true) { _, _, _ in
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.askBranch(folder) }
-                    }
-                }
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.askBranch(folder) }
+        npFlow = true
+        npFailed = false
+        npFolderDone = folder
+        npDomainDone = domain
+        npStep = 4
+        npTask("Montando el proyecto \(folder)", ["montar-proyecto", url, folder, version, "--sin-bd"], progress: true,
+               doneText: "\(folder) está clonado y cargado en XAMPP-\(version)") { ok in
+            guard ok else { self.npFailed = true; return }
+            self.toast("Proyecto nuevo montado: \(folder) en XAMPP-\(version)")
+            if domain.isEmpty {
+                self.askBranch(folder)
+                return
+            }
+            self.npTask("Falseando \(domain) para \(folder)", ["nuevo-dominio", domain, folder],
+                        doneText: "\(domain) falseado: se abre en local") { faked in
+                if !faked { self.npDomainDone = "" }
+                self.askBranch(folder)
             }
         }
+    }
+
+    /// Paso 5: la rama elegida (rama-proyecto, con tu usuario) y VS Code; después, la BBDD y el código
+    func npBranchChoice() -> (String?, Bool, String?) {
+        let g = npBranchG["G"] ?? ["G", "2"]
+        let current = field(npBranchG["A"] ?? [], 1)
+        let changes = Int(field(npBranchG["N"] ?? [], 1)) ?? 0
+        if field(g, 1) != "1" || changes > 0 { return (nil, false, nil) }
+        if npBranchNew {
+            let name = npBranchName.trimmingCharacters(in: .whitespaces)
+            if name.isEmpty { return (nil, true, "") }
+            if !branchNameOK(name) {
+                return (name, true, "«\(name)» no vale como nombre de rama: sin espacios ni ~ ^ : ? * [ \\, sin .. y sin - ni / al principio ni / o punto al final")
+            }
+            if npBranches.contains(where: { $0[1] == name }) { return (name, true, "Ya hay una rama \(name): elígela de la lista de arriba") }
+            return (name, true, nil)
+        }
+        return (npBranchPick.isEmpty || npBranchPick == current ? nil : npBranchPick, false, nil)
+    }
+
+    func npBranchGo() {
+        let (branch, isNew, problem) = npBranchChoice()
+        if problem != nil { return }
+        let folder = npFolderDone, path = HTDOCS + "/" + npFolderDone, open = npOpenCode && vscodeURL() != nil
+        guard let b = branch else {
+            if open { openInVSCode(path) }
+            npStep = 6
+            return
+        }
+        npBranchBusy = true
+        npBranchErr = ""
+        runQuick(["rama-proyecto", folder, b] + (isNew ? ["--nueva"] : [])) { rc, out in
+            self.npBranchBusy = false
+            if rc == 0 {
+                self.npBranchDone = b
+                if open { openInVSCode(path) }
+                self.npStep = 6
+            } else {
+                let last = out.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.last ?? "sin respuesta"
+                self.npBranchErr = "No se ha podido cambiar de rama: " + last
+            }
+        }
+    }
+
+    /// Paso 6, «Actualizar el proyecto»: actualizar-proyecto con la BBDD nueva (creada con el volcado, como root) y el
+    /// código fusionado sobre el clon, con su avance aquí dentro. Después, cómo ha quedado
+    func npExtraGo() {
+        let folder = npFolderDone, db = npDb.trimmingCharacters(in: .whitespaces), code = npCode
+        var args = ["actualizar-proyecto", folder]
+        if !code.isEmpty { args += ["--codigo", code, "--modo", "fusionar"] }
+        if let f = npFile { args += ["--bd", f, "--base", db, "--crear-base", "--como-root"] }
+        npExtraDb = npFile != nil ? db : ""
+        npExtraCode = code
+        let withDb = npFile != nil
+        let go: () -> Void = {
+            self.npTask("Actualizando \(folder)", args, progress: true, doneText: "\(folder) actualizado",
+                        env: withDb ? self.dbEnv() : [:]) { ok in
+                if ok { self.npDone() }
+            }
+        }
+        if withDb { checkDbAccess { go() } } else { go() }
+    }
+
+    /// Paso 7: cómo ha quedado
+    func npDone() {
+        npFree()
+        npFlow = false
+        npStep = 7
+    }
+
+    /// El botón de la izquierda: Cancelar (pasos 1 a 3), Más tarde (la rama), Saltar (la BBDD y el código) o Cerrar
+    func npSkip() {
+        switch npStep {
+        case 5: npStep = 6
+        case 6: npDone()
+        default: npClose()
+        }
+    }
+
+    /// Cerrar el asistente: con una tarea suya en marcha, solo se esconde (al volver a abrirlo, donde estaba)
+    func npClose() {
+        if let t = task, t.embedded, !t.finished {
+            npOpen = false
+            return
+        }
+        npFree()
+        npFlow = false
+        newProject(false)
     }
 
     /// Proyecto recién montado: sus ramas (gui-ramas-proyecto, solo lee) y el diálogo «¿En qué rama empiezas a
@@ -385,8 +475,29 @@ extension AppModel {
             var f: [String: [String]] = [:]
             for l in lines where !l.isEmpty && f[l[0]] == nil { f[l[0]] = l }
             let found: [[String]] = lines.filter { $0.count >= 4 && $0[0] == "R" && !$0[1].isEmpty }
-            self.branchDialog(folder, f, found)
+            // (en el asistente de Nuevo proyecto, su paso 5; si no, su diálogo)
+            if self.npFlow && self.npFolderDone == folder {
+                self.npBranchStep(f, found)
+            } else {
+                self.branchDialog(folder, f, found)
+            }
         }
+    }
+
+    /// Paso 5 del asistente: la rama en la que ha quedado el clon (la primera) y las demás, para elegir
+    func npBranchStep(_ f: [String: [String]], _ found: [[String]]) {
+        npFree()
+        let current = field(f["A"] ?? [], 1)
+        var all = found
+        if !current.isEmpty && !all.contains(where: { $0[1] == current }) { all.insert(["R", current, "1", "0"], at: 0) }
+        npBranchG = f
+        npBranches = all.filter { $0[1] == current } + all.filter { $0[1] != current }
+        npBranchNew = npBranches.isEmpty
+        npBranchPick = npBranches.first?[1] ?? ""
+        npBranchName = ""
+        npBranchErr = ""
+        npOpenCode = vscodeURL() != nil
+        npStep = 5
     }
 
     /// La rama en la que ha quedado el clon (la predeterminada) y las demás, locales y de origin: elegir una que ya
@@ -890,12 +1001,14 @@ extension AppModel {
         if docker && x.kind == "ps" { psImages(x) } else { wpMedia(x) }
     }
 
-    /// borrar-proyecto: su carpeta, sus vhosts y dominios, lo de Docker y, si se quiere, su BBDD de la
-    /// versión activa (la de phpMyAdmin), con copia si se marca. Hay que escribir el nombre de la carpeta
-    /// para confirmar: la carpeta no se puede recuperar
+    /// borrar-proyecto: su carpeta, sus vhosts y dominios y lo de Docker. Hay que escribir el nombre de la carpeta
+    /// para confirmar: la carpeta no se puede recuperar. Después, sus BBDD en cada versión (ninguna marcada): la de la
+    /// activa (la de phpMyAdmin) se borra ya, con copia si se marca; las de otras versiones se marcan (marcar-bd) y se
+    /// borran la próxima vez que se cargue su versión
     func deleteProject(_ x: Project) {
         guard let d = data, !busy else { return }
-        let db = projectPairs(x).first(where: { $0.0.folder == d.active })?.1
+        // (la de la activa, la primera)
+        let pairs = projectPairs(x).map { ($0.0.folder, $0.1) }.sorted { a, b in a.0 == d.active && b.0 != d.active }
         let docker = dockerOf(x.name)
         var what = ["su carpeta \(HTDOCS)/\(x.name)", "sus vhosts y las líneas de sus dominios en /etc/hosts"]
         if !docker.isEmpty {
@@ -908,26 +1021,57 @@ extension AppModel {
                           fieldLabel: "Escribe \(x.name) para confirmar:",
                           validate: { _, typed in (typed.trimmingCharacters(in: .whitespaces) == x.name, nil, false) })
         if !r.ok { return }
-        var args = ["borrar-proyecto", x.name]
-        var withDb = false, copy = false
-        if let db = db {
-            let r2 = runDialog(title: "¿Borrar también su BBDD «\(db)»?",
-                               text: "Es la de XAMPP-\(d.active), la que se ve en phpMyAdmin. Si no, solo se borra el proyecto y la BBDD se queda.",
-                               okLabel: "Borrar también la BBDD", style: .critical, destructive: true,
-                               checkbox: "Guardar antes una copia en ~/nexum-backups (se puede volver a cargar)", checked: false,
-                               cancelLabel: "Solo el proyecto",
-                               copyWarning: "Sin copia, la BBDD no se podrá recuperar.")
-            if r2.ok {
-                withDb = true
-                copy = r2.checked
-                args += ["--bd", db] + (copy ? ["--copia"] : [])
+        var chosen: [(String, String)] = []
+        var copy = false
+        if !pairs.isEmpty {
+            let alert = NSAlert()
+            alert.alertStyle = .critical
+            alert.messageText = pairs.count == 1 ? "¿Borrar también su BBDD?" : "¿Borrar también sus BBDD? Elige cuáles:"
+            alert.informativeText = "La de XAMPP-\(d.active) (la activa) se borra ya; las de otras versiones se marcan y se borran al cargar esa versión. Si no marcas ninguna, solo se borra el proyecto."
+            let stack = NSStackView()
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 6
+            var boxes: [(NSButton, String, String)] = []
+            var copyBox: NSButton? = nil
+            for (folder, db) in pairs {
+                let now = folder == d.active
+                let b = NSButton(checkboxWithTitle: "\(db)  (XAMPP-\(folder)" + (now ? ", la activa: se borra ya)" : ": se borra al cargar esa versión)"),
+                                 target: nil, action: nil)
+                b.state = .off
+                boxes.append((b, folder, db))
+                stack.addArrangedSubview(b)
+                if now {
+                    let c = NSButton(checkboxWithTitle: "    Guardar antes una copia en ~/nexum-backups (se puede volver a cargar)",
+                                     target: nil, action: nil)
+                    c.state = .off
+                    copyBox = c
+                    stack.addArrangedSubview(c)
+                }
             }
+            stack.setFrameSize(stack.fittingSize)
+            alert.accessoryView = stack
+            alert.addButton(withTitle: "Continuar")
+            alert.addButton(withTitle: "Cancelar")
+            if alert.runStyled() != .alertFirstButtonReturn { return }
+            chosen = boxes.filter { $0.0.state == .on }.map { ($0.1, $0.2) }
+            copy = copyBox?.state == .on
         }
-        let finalArgs = args, useDb = withDb
-        let done = "Proyecto «\(x.name)» borrado" + (useDb ? " con su BBDD" : "") + (useDb && copy ? " (copia en ~/nexum-backups)" : "")
+        let db = chosen.first(where: { $0.0 == d.active })?.1
+        let later = chosen.filter { $0.0 != d.active }
+        var args = ["borrar-proyecto", x.name]
+        if let db = db { args += ["--bd", db] + (copy ? ["--copia"] : []) }
+        let finalArgs = args, useDb = db != nil, withCopy = copy
+        let done = "Proyecto «\(x.name)» borrado" + (useDb ? " con su BBDD" : "") + (useDb && withCopy ? " (copia en ~/nexum-backups)" : "")
         let go: () -> Void = {
             _ = self.runTask("Borrando el proyecto \(x.name)", finalArgs, doneText: done,
-                             env: useDb ? self.dbEnv() : [:])
+                             env: useDb ? self.dbEnv() : [:]) { ok, _, _ in
+                // (las de otras versiones, marcadas al acabar bien: se borran al cargar su versión)
+                guard ok, !later.isEmpty else { return }
+                for (f, b) in later { runQuick(["marcar-bd", f, b]) { _, _ in } }
+                self.toast(plural(later.count, "BBDD marcada", "BBDD marcadas") + " para borrar al cargar su versión: "
+                           + later.map { "\($0.1) (XAMPP-\($0.0))" }.joined(separator: ", "))
+            }
         }
         if useDb { checkDbAccess { go() } } else { go() }
     }
@@ -997,265 +1141,222 @@ extension AppModel {
         runTask("Copiando \(db) a XAMPP-\(dst)", args, doneText: "\(db) copiada a XAMPP-\(dst)", autoClose: true)
     }
 
-    /// Replicar un proyecto en otra versión de PHP: copia su BBDD de una versión a otra con el nombre
-    /// que se elija (se propone el de la de destino: wp_x_8_4 → wp_x_8_5) y la vincula allí a la
-    /// carpeta que se elija (la misma, otra o ninguna)
+    // MARK: Llevar un proyecto a otra versión de PHP: en una sola ventana con sus pasos, como Nuevo proyecto
+
+    /// Abre el asistente (VersionWizard). Paso 1: de qué versión a cuál, el nombre de su BBDD allí (se propone el de la de
+    /// destino: wp_x_8_4 → wp_x_8_5) y la carpeta a la que se vincula. Paso 2, opcional: una BBDD de producción más nueva
+    /// (se carga esa en lugar de copiar la de ahora) y el código. Paso 3: la copia, con su avance dentro
     func replicate(_ project: Project? = nil) {
-        guard let d = data, let p = projects, !busy else { return }
-        let list = p.list.filter { !projectPairs($0).isEmpty }
-        if list.isEmpty {
-            message("No hay proyectos que replicar", "Ningún proyecto de htdocs tiene su BBDD en una versión instalada.")
+        guard let d = data else { return }
+        // (con una tarea de un asistente en marcha, ese asistente, donde estaba)
+        if let t = task, t.embedded, !t.finished {
+            if rv != nil { rvOpen = true } else { npOpen = true }
+            return
+        }
+        if let cur = runningTask {
+            refuseTask(cur)
+            return
+        }
+        let x = project ?? loadedEntry()
+        let pairs = (x.map { projectPairs($0) } ?? []).sorted { $0.0.php.compare($1.0.php, options: .numeric) == .orderedDescending }
+        guard let p = x, !pairs.isEmpty else {
+            message("No hay BBDD que copiar", "\(x?.name ?? "El proyecto") no tiene su BBDD en ninguna versión instalada.")
             return
         }
         if d.installs.count < 2 {
-            message("No hay otra versión de PHP", "Instala otra versión de PHP para replicar un proyecto en ella.")
+            message("No hay otra versión de PHP", "Instala otra versión de PHP para llevar el proyecto a ella.")
             return
         }
-        let alert = NSAlert()
-        alert.messageText = "Replicar un proyecto en otra versión de PHP"
-        alert.addButton(withTitle: "Replicar")
-        alert.addButton(withTitle: "Cancelar")
-        let okButton = alert.buttons[0]
-        let width: CGFloat = 380
-        func popup() -> NSPopUpButton {
-            let b = DropDownButton(frame: NSRect(x: 0, y: 0, width: width, height: 26), pullsDown: false)
-            b.translatesAutoresizingMaskIntoConstraints = false
-            b.widthAnchor.constraint(equalToConstant: width).isActive = true
-            return b
-        }
-        func line(_ title: String, _ view: NSView) -> NSView {
-            let t = NSTextField(labelWithString: title)
-            t.textColor = .secondaryLabelColor
-            t.translatesAutoresizingMaskIntoConstraints = false
-            t.widthAnchor.constraint(equalToConstant: 130).isActive = true
-            let row = NSStackView(views: [t, view])
-            row.orientation = .horizontal
-            row.spacing = 10
-            return row
-        }
-        let pPop = popup(), sPop = popup(), tPop = popup(), fPop = popup()
-        for x in list { pPop.addItem(withTitle: x.name) }
-        let field = NSTextField(string: "")
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.widthAnchor.constraint(equalToConstant: width).isActive = true
-        let hint = dialogLabel("", color: .secondaryLabelColor, align: .left)
-        let folders = p.list.map { $0.name }
-        fPop.addItem(withTitle: "— Ninguna: vincúlala después —")
-        for f in folders { fPop.addItem(withTitle: f) }
-        var pairs: [(Install, String)] = []
-        var targets: [Install] = []
-        var auto = true, setting = false
-        func source() -> (Install, String)? {
-            let n = sPop.indexOfSelectedItem
-            return n >= 0 && n < pairs.count ? pairs[n] : nil
-        }
-        func target() -> Install? {
-            let n = tPop.indexOfSelectedItem
-            return n >= 0 && n < targets.count ? targets[n] : nil
-        }
-        func update() {
-            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-            let valid = !cleanDbName(name).isEmpty && cleanDbName(name) == name
-                && !["information_schema", "mysql", "performance_schema", "phpmyadmin", "sys", "test"].contains(name.lowercased())
-            if !valid {
-                hint.stringValue = "Letras sin acentos, números, _ y - (sin - delante)."
-                hint.textColor = .secondaryLabelColor
-            } else if let t = target(), hasDb(t.folder, name) {
-                hint.stringValue = "XAMPP-\(t.folder) ya tiene una BBDD \(name): se sustituye (al confirmar puedes guardar antes una copia suya)."
-                hint.textColor = WARN_NS
-            } else {
-                hint.stringValue = target().map { "Se crea \(name) en XAMPP-\($0.folder)." } ?? ""
-                hint.textColor = .secondaryLabelColor
-            }
-            okButton.isEnabled = valid && target() != nil && source() != nil
-        }
-        func onTarget() {
-            // (mientras no se escriba otro, el nombre sigue a la versión elegida)
-            if let s = source(), let t = target(), auto {
-                setting = true
-                field.stringValue = copyName(s.1, t.php)
-                setting = false
-            }
-            update()
-        }
-        func onSource() {
-            let s = source()
-            tPop.removeAllItems()
-            targets = d.installs.filter { s != nil && $0.folder != s!.0.folder }
-                .sorted { $0.php.compare($1.php, options: .numeric) == .orderedDescending }
-            for i in targets { tPop.addItem(withTitle: "PHP \(i.php)  (XAMPP-\(i.folder))") }
-            if !targets.isEmpty { tPop.selectItem(at: 0) }
-            onTarget()
-        }
-        func onProject() {
-            let x = list.indices.contains(pPop.indexOfSelectedItem) ? list[pPop.indexOfSelectedItem] : nil
-            sPop.removeAllItems()
-            pairs = x.map { projectPairs($0).sorted { $0.0.php.compare($1.0.php, options: .numeric) == .orderedDescending } } ?? []
-            for (i, db) in pairs { sPop.addItem(withTitle: "PHP \(i.php)  (XAMPP-\(i.folder))  ·  BBDD \(db)") }
-            // (la de la versión activa, si la tiene)
-            if !pairs.isEmpty { sPop.selectItem(at: pairs.firstIndex(where: { $0.0.folder == d.active }) ?? 0) }
-            if let x = x, let n = folders.firstIndex(of: x.name) { fPop.selectItem(at: n + 1) }
-            onSource()
-        }
-        let pAct = DialogValidator(), sAct = DialogValidator(), tAct = DialogValidator(), fieldAct = DialogValidator()
-        pAct.update = { onProject() }
-        sAct.update = { onSource() }
-        tAct.update = { onTarget() }
-        fieldAct.update = { if !setting { auto = false }; update() }
-        for (pop, act) in [(pPop, pAct), (sPop, sAct), (tPop, tAct)] {
-            pop.target = act
-            pop.action = #selector(DialogValidator.changed(_:))
-        }
-        field.delegate = fieldAct
-        // Opcional, como en Linux: una copia de producción más nueva (se carga esa en lugar de copiar la de «Desde») y
-        // el código de producción para la carpeta (al acabar, como en Actualizar proyecto, con la pregunta del git pull)
-        var sqlPath: String = "", codePath: String = ""
-        let sqlShown = dialogLabel("Ninguna: se copia la de «Desde»", color: .secondaryLabelColor, align: .left)
-        let codeShown = dialogLabel("Ninguno", color: .secondaryLabelColor, align: .left)
-        func pickPath(code: Bool, folder: Bool) -> String? {
-            let panel = NSOpenPanel()
-            panel.title = code ? "Código de producción" : "BBDD de producción más nueva"
-            panel.prompt = "Elegir"
-            panel.canChooseFiles = !folder
-            panel.canChooseDirectories = folder
-            panel.allowsMultipleSelection = false
-            panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-            guard modalFront({ panel.runModal() }) == .OK, let url = panel.url else { return nil }
-            return url.path
-        }
-        func setSql(_ path: String) {
-            let low: String = path.lowercased()
-            var isDir: ObjCBool = false
-            let exists: Bool = FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
-            let ok: Bool = path.isEmpty || (exists && !isDir.boolValue && [".sql", ".gz", ".zip"].contains(where: { low.hasSuffix($0) }))
-            sqlPath = ok ? path : ""
-            sqlShown.stringValue = ok ? (path.isEmpty ? "Ninguna: se copia la de «Desde»" : path) : "Tiene que ser .sql, .gz o .zip"
-            sqlShown.textColor = ok ? .secondaryLabelColor : WARN_NS
-        }
-        func setCode(_ path: String) {
-            let low: String = path.lowercased()
-            var isDir: ObjCBool = false
-            let exists: Bool = FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
-            let archive: Bool = [".zip", ".tar", ".tgz", ".tar.gz", ".tar.bz2", ".tar.xz"].contains(where: { low.hasSuffix($0) })
-            let ok: Bool = path.isEmpty || (exists && (isDir.boolValue || archive))
-            codePath = ok ? path : ""
-            codeShown.stringValue = ok ? (path.isEmpty ? "Ninguno" : path) : "Tiene que ser un .zip, un .tar.gz o una carpeta"
-            codeShown.textColor = ok ? .secondaryLabelColor : WARN_NS
-        }
-        let sqlPickAct = DialogValidator(), sqlClearAct = DialogValidator()
-        let codeFileAct = DialogValidator(), codeDirAct = DialogValidator(), codeClearAct = DialogValidator(), fAct = DialogValidator()
-        sqlPickAct.update = { if let path = pickPath(code: false, folder: false) { setSql(path) } }
-        sqlClearAct.update = { setSql("") }
-        codeFileAct.update = { if let path = pickPath(code: true, folder: false) { setCode(path) } }
-        codeDirAct.update = { if let path = pickPath(code: true, folder: true) { setCode(path) } }
-        codeClearAct.update = { setCode("") }
-        let sel = #selector(DialogValidator.changed(_:))
-        let sqlPick = NSButton(title: "Elegir fichero…", target: sqlPickAct, action: sel)
-        let sqlClear = NSButton(title: "Quitar", target: sqlClearAct, action: sel)
-        let codeFile = NSButton(title: "Elegir fichero…", target: codeFileAct, action: sel)
-        let codeDir = NSButton(title: "Elegir carpeta…", target: codeDirAct, action: sel)
-        let codeClear = NSButton(title: "Quitar", target: codeClearAct, action: sel)
-        let modeGroup = RadioGroup()
-        let merge = NSButton(radioButtonWithTitle: "Fusionar: copia lo que trae y deja lo demás de la carpeta",
-                             target: modeGroup, action: #selector(RadioGroup.pick(_:)))
-        let over = NSButton(radioButtonWithTitle: "Sobrescribir: además borra lo que no traiga",
-                            target: modeGroup, action: #selector(RadioGroup.pick(_:)))
-        modeGroup.buttons = [merge, over]
-        merge.state = .on
-        over.state = .off
-        func buttonsRow(_ buttons: [NSButton]) -> NSView {
-            let row = NSStackView(views: buttons)
-            row.orientation = .horizontal
-            row.spacing = 8
-            return row
-        }
-        // (el código va a una carpeta: sin carpeta, nada)
-        func updateCode() {
-            let on: Bool = fPop.indexOfSelectedItem >= 1
-            for b in [codeFile, codeDir, codeClear, merge, over] { b.isEnabled = on }
-            // (sin carpeta no hay código: que no se quede su ruta a la vista)
-            if !on { setCode("") }
-        }
-        fAct.update = { updateCode() }
-        fPop.target = fAct
-        fPop.action = sel
-        pAct.update = { onProject(); updateCode() }
-        // (el de la fila desde la que se pide o, si no, el cargado)
-        if let x = project ?? loadedEntry(), let n = list.firstIndex(where: { $0.name == x.name }) { pPop.selectItem(at: n) } else { pPop.selectItem(at: 0) }
-        onProject()
-        updateCode()
-        let views: [NSView] = [
-            dialogLabel("Se copia su BBDD a otra versión, con el nombre y la carpeta que elijas, y Cargar proyecto ya lo monta con ella. La de origen no se toca.", color: .secondaryLabelColor),
-            line("Proyecto", pPop), line("Desde", sPop), line("A la versión", tPop),
-            line("Nombre de la BBDD", field), line("", hint), line("Carpeta", fPop),
-            line("", dialogLabel("La carpeta con la que se carga en esa versión.", color: .secondaryLabelColor, align: .left)),
-            line("BBDD más nueva", buttonsRow([sqlPick, sqlClear])), line("", sqlShown),
-            line("", dialogLabel("BBDD de producción más nueva (opcional). Si eliges una, se carga esa en la versión de destino en lugar de copiar la BBDD de «Desde» (que da el nombre y no se toca).", color: .secondaryLabelColor, align: .left)),
-            line("Código", buttonsRow([codeFile, codeDir, codeClear])), line("", codeShown),
-            line("", merge), line("", over),
-            line("", dialogLabel("Código de producción (opcional). Al acabar de replicar se pasa a la carpeta elegida, como en Actualizar proyecto (si es un repositorio, te pregunta si hacer git pull antes).", color: .secondaryLabelColor, align: .left)),
-        ]
-        alert.accessoryView = dialogStack(views, spacing: 10)
-        alert.window.initialFirstResponder = field
-        let resp = alert.runStyled()
-        // (los objetos de las acciones viven hasta aquí)
-        withExtendedLifetime([pAct, sAct, tAct, fieldAct, sqlPickAct, sqlClearAct, codeFileAct, codeDirAct, codeClearAct, fAct]) {}
-        withExtendedLifetime(modeGroup) {}
-        guard resp == .alertFirstButtonReturn, let s = source(), let t = target() else { return }
-        let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, cleanDbName(name) == name else { return }
-        let (src, db) = s
-        let dst = t.folder
-        let fi = fPop.indexOfSelectedItem
-        let folder = fi >= 1 && fi <= folders.count ? folders[fi - 1] : ""
-        let sql: String = sqlPath
-        let code: String = folder.isEmpty ? "" : codePath
-        let mode: String = over.state == .on ? "sobrescribir" : "fusionar"
-        // (tu propia BBDD local, de confianza: como root, como hasta ahora; un volcado de fuera, con el usuario de su
-        // BBDD salvo que se marque «Cargar como root»)
-        var args = ["copiar-bd", db, src.folder, dst, "--como", name, "--carpeta", folder.isEmpty ? "-" : folder]
-        args += sql.isEmpty ? ["--como-root"] : ["--desde-fichero", sql]
-        let linked: String = folder.isEmpty ? "ninguna carpeta" : folder
-        var notes: [String] = []
-        if sql.isEmpty {
-            notes.append("\(db) de XAMPP-\(src.folder) (PHP \(src.php)) se copia a XAMPP-\(dst) (PHP \(t.php)) como \(name), vinculada a \(linked).")
+        var v = VersionCopy(project: p, pairs: pairs)
+        // (la de la versión activa, si la tiene)
+        v.from = String(pairs.firstIndex(where: { $0.0.folder == d.active }) ?? 0)
+        v.folder = p.name
+        rv = v
+        rvSource()
+        rvOpen = true
+    }
+
+    /// Las versiones a las que se puede llevar: todas menos la de origen, de la más nueva a la más antigua
+    func rvTargets() -> [Install] {
+        guard let d = data, let v = rv else { return [] }
+        return d.installs.filter { $0.folder != v.source.0.folder }
+            .sorted { $0.php.compare($1.php, options: .numeric) == .orderedDescending }
+    }
+
+    func rvTarget() -> Install? {
+        return rvTargets().first(where: { $0.folder == rv?.to })
+    }
+
+    /// Otra versión de origen: la de destino, la más nueva de las demás (si la elegida ya no vale)
+    func rvSource() {
+        if rvTarget() == nil { rv?.to = rvTargets().first?.folder ?? "" }
+        rvRename()
+    }
+
+    /// Mientras no se escriba otro, el nombre de la BBDD sigue a la versión elegida
+    func rvRename() {
+        guard let v = rv, v.auto, let t = rvTarget() else { return }
+        rv?.name = copyName(v.source.1, t.php)
+    }
+
+    /// ¿La de destino ya tiene una BBDD con ese nombre? (se sustituye)
+    func rvReplace() -> Bool {
+        guard let v = rv, let t = rvTarget() else { return false }
+        return hasDb(t.folder, v.cleanName)
+    }
+
+    /// El paso 1: si se puede seguir
+    func rvReady() -> Bool {
+        guard let v = rv, rvTarget() != nil else { return false }
+        let n = v.cleanName
+        return !n.isEmpty && cleanDbName(n) == n && !SYSTEM_DBS.contains(n.lowercased())
+    }
+
+    /// El volcado o el código del paso 2 (ruta vacía: quitarlo). Lo que no vale se dice en su zona
+    func rvSet(code: Bool, _ path: String) {
+        var isDir: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
+        let low = path.lowercased()
+        if code {
+            let pack = [".zip", ".tar", ".tgz", ".tar.gz", ".tar.bz2", ".tar.xz"].contains(where: { low.hasSuffix($0) })
+            let ok = path.isEmpty || (exists && (isDir.boolValue || pack))
+            rv?.codeError = ok ? "" : "Tiene que ser un .zip, un .tar.gz o una carpeta"
+            rv?.code = ok ? path : ""
         } else {
-            let file: String = (sql as NSString).lastPathComponent
-            notes.append("Se carga «\(file)» en XAMPP-\(dst) (PHP \(t.php)) como \(name), vinculada a \(linked). La BBDD \(db) de XAMPP-\(src.folder) no se toca.")
+            let dump = [".sql", ".gz", ".zip"].contains(where: { low.hasSuffix($0) })
+            let ok = path.isEmpty || (exists && !isDir.boolValue && dump)
+            rv?.sqlError = ok ? "" : "Tiene que ser .sql, .gz o .zip"
+            rv?.sql = ok ? path : ""
         }
-        if !code.isEmpty {
-            let base: String = (code as NSString).lastPathComponent
-            notes.append(mode == "fusionar" ? "Después, se fusiona «\(base)» con \(HTDOCS)/\(folder)."
-                         : "Después, se sobrescribe \(HTDOCS)/\(folder) con «\(base)»: se borra lo que no traiga.")
+    }
+
+    func rvPick(code: Bool, folder: Bool) {
+        let panel = NSOpenPanel()
+        panel.title = code ? "Código de producción" : "BBDD de producción más nueva"
+        panel.prompt = "Elegir"
+        panel.canChooseFiles = !folder
+        panel.canChooseDirectories = folder
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        if modalFront({ panel.runModal() }) == .OK, let url = panel.url { rvSet(code: code, url.path) }
+    }
+
+    /// Si la carpeta es un repositorio: su rama, lo que hay sin commit o sin subir y si se puede hacer pull
+    func rvGit() {
+        rv?.git = ""
+        rv?.canPull = false
+        guard let folder = rv?.folder, !folder.isEmpty else { return }
+        runQuick(["gui-proyecto-git", folder]) { _, out in
+            guard self.rv?.folder == folder,
+                  let g = parseLines(out).first(where: { $0.first == "G" && $0.count >= 6 }), g[1] == "1" else { return }
+            let dirty = Int(g[3]) ?? 0, ahead = Int(g[4]) ?? 0
+            var state = ["Rama " + (g[2].isEmpty ? "sin rama (HEAD suelto)" : g[2])]
+            if dirty > 0 { state.append(plural(dirty, "cambio", "cambios") + " sin commit") }
+            if ahead > 0 { state.append(plural(ahead, "commit", "commits") + " sin subir") }
+            self.rv?.git = state.joined(separator: "  ·  ")
+            self.rv?.canPull = g[5] == "1" && !g[2].isEmpty
         }
-        if dst != d.active {
-            notes.append("XAMPP-\(dst) no es la activa: su MariaDB se arranca solo para la copia (pide la contraseña de administrador).")
+    }
+
+    /// Lo que se va a hacer, paso a paso
+    func rvPlan() -> [String] {
+        guard let v = rv, let t = rvTarget() else { return [] }
+        let (src, db) = v.source
+        let place: String = v.folder.isEmpty ? "sin vincular a ninguna carpeta" : "y queda como la de \(v.folder)"
+        var first: String
+        if v.sql.isEmpty {
+            first = "Se copia \(db) de XAMPP-\(src.folder) a XAMPP-\(t.folder) como \(v.cleanName), \(place)."
+        } else {
+            let file: String = (v.sql as NSString).lastPathComponent
+            first = "Se carga «\(file)» en XAMPP-\(t.folder) como \(v.cleanName), \(place). La de XAMPP-\(src.folder) no se toca."
         }
-        let replace = hasDb(dst, name)
-        if replace {
-            notes.append("XAMPP-\(dst) ya tiene \(name): se sustituye. Lo que tenía se pierde, salvo que guardes antes una copia.")
+        if rvReplace() { first += " Sustituye a la \(v.cleanName) que ya tiene." }
+        var steps: [String] = [first]
+        if t.folder != data?.active { steps.append("XAMPP-\(t.folder) no es la activa: se arranca su MariaDB solo para la copia.") }
+        if !v.usedCode.isEmpty {
+            let file: String = (v.usedCode as NSString).lastPathComponent
+            steps.append((v.over ? "Se sobrescribe la carpeta con" : "Se fusiona") + " «\(file)» en \(HTDOCS)/\(v.folder)"
+                         + (v.pull && v.canPull ? ", después de un git pull." : "."))
+        }
+        return steps
+    }
+
+    /// Siguiente, Copiar o Cerrar (1) y Atrás (-1)
+    func rvGo(_ step: Int) {
+        guard let v = rv else { return }
+        switch v.step {
+        case 4: rvClose()
+        case 3:
+            // (Atrás, si ha fallado: la tarea, cerrada, para que la cola siga)
+            npFree()
+            rv?.failed = false
+            rv?.step = 2
+        case 2 where step > 0: rvRun()
+        case 2: rv?.step = 1
+        default:
+            rvGit()
+            rv?.step = 2
+        }
+    }
+
+    /// Paso 3: copiar-bd y, con código, actualizar-proyecto solo con él; con el avance aquí dentro
+    func rvRun() {
+        guard let v = rv, let t = rvTarget() else { return }
+        let (src, db) = v.source
+        let name = v.cleanName, code = v.usedCode, folder = v.folder
+        // (tu propia BBDD local, de confianza: como root, como siempre; un volcado de fuera, con el usuario de su BBDD
+        // salvo que se marque «Cargar como root»)
+        var args: [String] = ["copiar-bd", db, src.folder, t.folder, "--como", name, "--carpeta", folder.isEmpty ? "-" : folder]
+        if !v.sql.isEmpty { args += ["--desde-fichero", v.sql] }
+        if v.sql.isEmpty || v.root { args.append("--como-root") }
+        if rvReplace() {
             args.append("--sustituir")
+            if v.keep { args.append("--copia") }
         }
-        if replace {
-            let c = confirmCopy("¿Replicar en XAMPP-\(dst)?", "", "Sustituir y replicar", destructive: true, steps: notes,
-                                rootCheck: !sql.isEmpty)
-            if !c.ok { return }
-            if c.copy { args.append("--copia") }
-            if c.root { args.append("--como-root") }
-        } else if !sql.isEmpty {
-            // (con un volcado y sin sustituir: sin la casilla de la copia, con la de cargar como root)
-            let r = runDialog(title: "¿Replicar en XAMPP-\(dst)?", text: withTaskNote(""), okLabel: "Replicar en XAMPP-\(dst)",
-                              steps: notes, rootCheck: true)
-            if !r.ok { return }
-            if r.root { args.append("--como-root") }
-        } else {
-            guard confirm("¿Replicar en XAMPP-\(dst)?", "", "Replicar en XAMPP-\(dst)", steps: notes) else { return }
+        var codeArgs: [String] = ["actualizar-proyecto", folder]
+        if v.keep { codeArgs.append("--copia") }
+        codeArgs += ["--codigo", code, "--modo", v.over ? "sobrescribir" : "fusionar"]
+        if v.pull && v.canPull { codeArgs.append("--pull") }
+        let what: String = v.sql.isEmpty ? db : "«" + (v.sql as NSString).lastPathComponent + "»"
+        var lines: [String] = ["\(what) está en XAMPP-\(t.folder) (PHP \(t.php)) como \(name)"
+                               + (folder.isEmpty ? "." : ", la BBDD de \(folder).")]
+        let finish: () -> Void = {
+            self.npFree()
+            if !folder.isEmpty { lines.append("Para trabajar con ella, elige PHP \(t.php) en «Entorno», en el visor del proyecto.") }
+            self.rv?.lines = lines
+            self.rv?.step = 4
+            if !self.rvOpen { self.toast(lines[0]) }
         }
-        // (y el código, si se ha dado: como en Actualizar proyecto, solo con el código y la pregunta del git pull)
-        runTask("Replicando en XAMPP-\(dst)", args, doneText: "\(db) replicada en XAMPP-\(dst) como \(name)", autoClose: true) { ok, _, _ in
-            guard ok && !code.isEmpty else { return }
-            DispatchQueue.main.async { self.upCodeOnlyAsk(folder, code, mode) }
+        rv?.failed = false
+        rv?.step = 3
+        npTask("Copiando a XAMPP-\(t.folder)", args, doneText: "\(db), en XAMPP-\(t.folder) como \(name)") { ok in
+            if !ok {
+                self.rv?.failed = true
+            } else if code.isEmpty {
+                finish()
+            } else {
+                self.npTask("Actualizando el código de \(folder)", codeArgs, progress: true, doneText: "\(folder) actualizado",
+                            env: self.dbEnv()) { done in
+                    if !done {
+                        self.rv?.failed = true
+                        return
+                    }
+                    lines.append("Con el código de producción en \(HTDOCS)/\(folder).")
+                    finish()
+                }
+            }
         }
+    }
+
+    /// Cerrarlo: con la copia en marcha sigue, escondido (se vuelve a abrir desde el mismo botón); si no, se acaba
+    func rvClose() {
+        rvOpen = false
+        if let t = task, t.embedded, !t.finished {
+            toast("La copia sigue: vuelve a pulsar «Nueva versión» para verla")
+            return
+        }
+        npFree()
+        rv = nil
     }
 
     func downloadDb(_ db: String, _ folder: String) {

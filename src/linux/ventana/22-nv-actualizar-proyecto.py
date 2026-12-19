@@ -325,7 +325,7 @@ class NvActualizarProyecto:
 
     def nv_add_env_menu(self, x):
         return self.nv_menu_button("Nueva versión", "list-add-symbolic", [
-            ("En otra versión de PHP (copiar su BBDD)…", lambda: self.on_replicate(x)),
+            ("En otra versión de PHP…", lambda: self.on_replicate(x)),
             ("En Docker…", lambda: self.nv_docker_new_for(x))],
             "Añadir entorno: llevar el proyecto a otra versión de PHP o a Docker")
 
@@ -347,26 +347,45 @@ class NvActualizarProyecto:
 
     def nv_row_menu(self, x):
         """Menú ⋮ de una fila de la lista (aparece al pasar el ratón, con Cargar): llevar el proyecto a
-        otra versión o a Docker, importar su SQL y lo del menú Más, sin cambiar el proyecto de arriba."""
+        otra versión o a Docker y lo del menú Más, sin cambiar el proyecto de arriba."""
         def items():
             return [("Actualizar código…", lambda: self.nv_update_code(x)),
                     ("Añadir entorno en otra versión de PHP…", lambda: self.on_replicate(x)),
-                    ("Añadir entorno en Docker…", lambda: self.nv_docker_add_env(x)),
-                    ("Importar SQL…", lambda: self.nv_import(x))] + self.nv_more_items(x)
+                    ("Añadir entorno en Docker…", lambda: self.nv_docker_add_env(x))] + self.nv_more_items(x)
         # (se llena al abrirlo: con muchos proyectos, hacer el de cada fila al rehacer la lista costaba)
         return self.nv_menu_button(None, "view-more-symbolic", items)
 
     def nv_more_menu(self, x, visor="proyectos"):
-        """⋮ del proyecto cargado (o del elegido) en un visor: «Personalizar los botones…» abre los de ese visor."""
+        """⋮ del proyecto cargado (o del elegido) en un visor: «Personalizar los botones…» abre los de ese visor. Solo lo
+        que no está ya a la vista en el visor de arriba ni en el de Proyectos (nv_visible_options): un botón que se
+        oculta en Personalizar los botones vuelve aquí."""
         items = self.nv_more_items(x, visor)
         loaded = self.loaded_project_folder()
-        if loaded is not None and os.path.basename(loaded) == x["name"]:
-            # (las imágenes de producción del cargado ya tienen su botón en el visor)
-            items = [it for it in items if it[0] not in ("Imágenes de producción…",
-                                                         "Descargar de producción las imágenes que faltan…")]
+        is_loaded = loaded is not None and os.path.basename(loaded) == x["name"]
+        if is_loaded:
             # (solo el cargado: se exporta con la versión de PHP donde está y su BBDD de esa versión)
             items.insert(2, ("Exportar proyecto…", lambda: self.nv_export_project(x)))
-        return self.nv_menu_button(None, "view-more-symbolic", items)
+        seen = self.nv_visible_options(x, is_loaded)
+        return self.nv_menu_button(None, "view-more-symbolic", [it for it in items if it[0] not in seen])
+
+    def nv_visible_options(self, x, is_loaded):
+        """Las opciones del menú ⋮ que ya tienen su botón a la vista: «Opciones de la BBDD…» (el enlace junto al entorno,
+        siempre en el visor de Proyectos) y, del proyecto cargado, las de los botones que se ven en el visor de arriba
+        (si está) o en el de Proyectos."""
+        seen = {"Opciones de la BBDD…"}
+        if not is_loaded:
+            return seen
+        shown = set()
+        for visor in ("proyectos", "arriba") if getattr(self, "visor_mode", None) == "arriba" else ("proyectos",):
+            conf = buttons_conf(visor)
+            shown |= set(conf["order"]) - set(conf["hidden"])
+        for key, names in VISOR_MENU.items():
+            if key in shown:
+                seen |= set(names)
+        # (el botón de FileZilla pide el sitio solo si no tiene ninguno: con uno elegido, se cambia desde el menú)
+        if "filezilla" in shown and not filezilla_links().get(x["name"]):
+            seen.add("Sitio de FileZilla…")
+        return seen
 
     def nv_more_items(self, x, visor="proyectos"):
         items = [("Opciones de la BBDD…", lambda: self.on_link_project(x)),
@@ -751,12 +770,15 @@ class NvActualizarProyecto:
                       done_text="%s limpio" % name, auto_close=True)
 
     def nv_delete_project(self, x):
-        """Borra el proyecto entero (borrar-proyecto): su carpeta, sus vhosts y dominios, lo de Docker y,
-        si se marca, su BBDD de la versión activa (la de phpMyAdmin), con copia si se marca. Hay que
-        escribir el nombre de la carpeta para confirmar: la carpeta no se puede recuperar."""
+        """Borra el proyecto entero (borrar-proyecto): su carpeta, sus vhosts y dominios y lo de Docker. Pregunta por
+        cada BBDD suya, en cada versión de PHP (ninguna marcada): la de la versión activa (la de phpMyAdmin) se borra
+        ya, con copia si se marca; las de otras versiones se marcan (marcar-bd) y se borran la próxima vez que se
+        cargue su versión. Hay que escribir el nombre de la carpeta para confirmar: no se puede recuperar."""
         name = x["name"]
         active = self.data["active"] if self.data else None
-        db = next((d for i, d in self.project_pairs(x) if i["folder"] == active), None)
+        pairs = [(i["folder"], d) for i, d in self.project_pairs(x)]
+        # (la de la activa, la primera)
+        pairs.sort(key=lambda p: p[0] != active)
         docker = self.nv_docker_of(name)
         dlg = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.WARNING,
                                 buttons=Gtk.ButtonsType.NONE, text="¿Borrar el proyecto «%s»?" % name)
@@ -769,61 +791,76 @@ class NvActualizarProyecto:
         ok = css(dlg.add_button("Borrar el proyecto", Gtk.ResponseType.ACCEPT), "destructive-action")
         dlg.set_default_response(Gtk.ResponseType.CANCEL)
         extra = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        drop = copy = None
-        if db:
-            drop = Gtk.CheckButton(label="Borrar también su BBDD «%s» (lampp-%s, la de phpMyAdmin)" % (db, active))
-            copy = Gtk.CheckButton(label="Guardar antes una copia en ~/nexum-backups (se puede volver a cargar)",
-                                   active=False, margin_start=24)
-            no_copy = label("Sin copia, la BBDD no se podrá recuperar.", "error", wrap=True, max_width_chars=50,
-                            margin_start=24)
-            no_copy.set_no_show_all(True)
-            extra.pack_start(drop, False, False, 0)
-            extra.pack_start(copy, False, False, 0)
-            extra.pack_start(no_copy, False, False, 0)
-        extra.pack_start(label("Escribe %s para confirmar:" % name, "error", wrap=True, max_width_chars=50),
+        checks, copy = [], None
+        if pairs:
+            extra.pack_start(label("¿Borrar también su BBDD?" if len(pairs) == 1 else
+                                   "¿Borrar también sus BBDD? Elige cuáles:", "grupo-titulo", halign=Gtk.Align.START),
+                             False, False, 0)
+            for folder, db in pairs:
+                now = folder == active
+                c = Gtk.CheckButton(label="%s  (lampp-%s%s)" % (db, folder, ", la activa: se borra ya" if now else
+                                                                ": se borra al cargar esa versión"))
+                checks.append((c, folder, db))
+                extra.pack_start(c, False, False, 0)
+                if now:
+                    copy = Gtk.CheckButton(label="Guardar antes una copia en ~/nexum-backups (se puede volver a cargar)",
+                                           active=False, margin_start=24)
+                    no_copy = label("Sin copia, la BBDD no se podrá recuperar.", "aviso-rojo", wrap=True,
+                                    max_width_chars=50, margin_start=24)
+                    no_copy.set_no_show_all(True)
+                    extra.pack_start(copy, False, False, 0)
+                    extra.pack_start(no_copy, False, False, 0)
+        extra.pack_start(label("Escribe %s para confirmar:" % name, "aviso-rojo", wrap=True, max_width_chars=50),
                          False, False, 0)
         entry = Gtk.Entry(activates_default=False)
         extra.pack_start(entry, False, False, 0)
         dlg.get_message_area().pack_start(extra, False, False, 0)
+        now_check = next((c for c, f, _d in checks if f == active), None)
 
         def update(*_):
             if copy is not None:
-                copy.set_sensitive(drop.get_active())
-                no_copy.set_visible(drop.get_active() and not copy.get_active())
+                copy.set_sensitive(now_check.get_active())
+                no_copy.set_visible(now_check.get_active() and not copy.get_active())
             ok.set_sensitive(entry.get_text().strip() == name)
         entry.connect("changed", update)
-        if drop is not None:
-            drop.connect("toggled", update)
+        for c, _f, _d in checks:
+            c.connect("toggled", update)
+        if copy is not None:
             copy.connect("toggled", update)
         dlg.show_all()
         update()
         resp = run_dialog(dlg)
-        with_db = bool(drop and drop.get_active())
+        chosen = [(f, d) for c, f, d in checks if c.get_active()]
         with_copy = bool(copy and copy.get_active())
         dlg.destroy()
         if resp != Gtk.ResponseType.ACCEPT:
             return
+        db = next((d for f, d in chosen if f == active), None)
+        later = [(f, d) for f, d in chosen if f != active]
         args = ["borrar-proyecto", name]
-        if with_db:
+        if db:
             args += ["--bd", db] + (["--copia"] if with_copy else [])
-        done = "Proyecto «%s» borrado" % name + (" con su BBDD" if with_db else "") \
-            + (" (copia en ~/nexum-backups)" if with_db and with_copy else "")
+        done = "Proyecto «%s» borrado" % name + (" con su BBDD" if db else "") \
+            + (" (copia en ~/nexum-backups)" if db and with_copy else "")
+
+        def mark(ok_, *_):
+            # (las de otras versiones, marcadas al acabar bien: se borran al cargar su versión)
+            if not ok_:
+                return
+            for f, d in later:
+                run_quick(["marcar-bd", f, d], lambda *_a: False)
+            if later:
+                self.toast("%s para borrar al cargar su versión: %s" % (
+                    plural(len(later), "BBDD marcada", "BBDD marcadas"),
+                    ", ".join("%s (lampp-%s)" % (d, f) for f, d in later)))
 
         def go(*_):
-            self.run_task("Borrando el proyecto %s" % name, args, env=self.db_env() if with_db else None,
-                          done_text=done)
-        if with_db:
+            self.run_task("Borrando el proyecto %s" % name, args, env=self.db_env() if db else None,
+                          done_text=done, on_done=mark)
+        if db:
             self.check_db_access(go)
         else:
             go()
-
-    def nv_import(self, x):
-        pairs = self.project_pairs(x)
-        act = next((d for i, d in pairs if i["folder"] == self.data["active"]), None)
-        self.imp.update(project=x["name"], db=act or self.imp.get("db"))
-        self.build_databases()
-        self.show_tab("bbdd")
-        self.toast("Elige el fichero en «Subir o actualizar una BBDD»: proyecto %s" % x["name"])
 
     def nv_new_project(self):
         # El asistente de siempre (clonar de git, version y BBDD), en una ventana aparte
@@ -831,8 +868,9 @@ class NvActualizarProyecto:
             return
         if self.np_dialog is None:
             self.np_dialog = Gtk.Window(title="Nuevo proyecto", transient_for=self.win, modal=False)
-            self.np_dialog.set_default_size(700, -1)
-            self.np_dialog.connect("delete-event", lambda w, *_: (self.toggle_new_project(False), w.hide(), True)[2])
+            self.np_dialog.set_default_size(860, -1)
+            # (cerrarla con algo en marcha solo la esconde: al volver a abrirla sigue donde estaba; si no, se acaba)
+            self.np_dialog.connect("delete-event", lambda w, *_: (self.new_project_delete(), w.hide(), True)[2])
             if self.new_proj_rev.get_parent():
                 self.new_proj_rev.get_parent().remove(self.new_proj_rev)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=20)

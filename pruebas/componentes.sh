@@ -51,7 +51,9 @@ check "lo que no se ha podido consultar (su rama .x) no cuenta" '! grep -q "^L|8
 if [ $MAC -eq 1 ]; then
     check "una XAMPP-X.Y.Z (su parche en el nombre): se dice, no se rehace" '! grep -q "^L|7.4.33" <<< "$out"'
 else
-    check "un parche concreto y un XAMPP oficial: se dice por que no" 'grep -q "^F|7.4.33|parche concreto" <<< "$out" && grep -q "^F|8.1|XAMPP oficial" <<< "$out"'
+    # (1.67.8: lampp-7.4.33, con el número entero de su PHP y el último de su rama, se pone al día en su carpeta como
+    # las de la rama; un XAMPP oficial, no)
+    check "un XAMPP oficial: se dice por que no; una con el número entero de su PHP, sí se mira" 'grep -q "^F|8.1|XAMPP oficial" <<< "$out" && ! grep -q "^F|7.4.33|parche concreto" <<< "$out"'
 fi
 check "Docker: las imagenes con una nueva en Docker Hub (solo las que estan)" 'grep -qx "K|mariadb:11.8|la MariaDB 11.8 común de Docker" <<< "$out" && grep -q "^K|php:8.4-" <<< "$out" && ! grep -q "^K|phpmyadmin" <<< "$out" && ! grep -q "^K|php:8.3" <<< "$out"'
 check "Mailpit con una version nueva; cloudflared al dia" 'grep -qx "X|Mailpit|1.32.0|1.33.0" <<< "$out" && ! grep -q "^X|cloudflared" <<< "$out"'

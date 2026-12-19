@@ -172,13 +172,13 @@ check "ayuda: rama-proyecto, gui-ramas-proyecto y montar-proyecto --sin-bd" 'gre
 
 # Las ventanas
 if grep -q "LVM_SWIFT" "$SRC"; then
-    check "Mac: Nuevo proyecto sin volcado, sin BBDD (--sin-bd); con él, su nombre en el paso 1 (1.67.7)" 'grep -q "        let noDb = npFile == nil" "$SRC" && grep -q "args.append(\"--sin-bd\")" "$SRC" && grep -q "Text(\"Nombre de la BBDD nueva:\")" "$SRC"'
+    check "Mac: la rama, en el asistente (paso 5) o en su diálogo" 'grep -qF "self.npBranchStep(f, found)" "$SRC" && grep -qF "runQuick([\"rama-proyecto\", folder, b] + (isNew ? [\"--nueva\"] : []))" "$SRC"'
     check "Mac: sin base, el aviso de WordPress y PrestaShop" 'grep -q "la web no funcionará hasta que tenga su BBDD" "$SRC"'
     check "Mac: al acabar de montarlo, el diálogo de la rama (gui-ramas-proyecto)" 'grep -q "self.askBranch(folder)" "$SRC" && grep -q "runQuick(\[\"gui-ramas-proyecto\", folder\])" "$SRC" && grep -q "alert.messageText = \"¿En qué rama empiezas a trabajar?\"" "$SRC"'
     check "Mac: Empezar a trabajar y Más tarde; la rama con rama-proyecto y luego VS Code" 'grep -q "addButton(withTitle: \"Empezar a trabajar\")" "$SRC" && grep -q "addButton(withTitle: \"Más tarde\")" "$SRC" && grep -q "\[\"rama-proyecto\", folder, branch\]" "$SRC" && grep -q "if code { openInVSCode(path) }" "$SRC"'
     check "Mac: la casilla de VS Code, marcada si está instalado" 'grep -q "NSButton(checkboxWithTitle: \"Abrir en Visual Studio Code\"" "$SRC" && grep -q "vsc.state = hasCode ? .on : .off" "$SRC"'
 else
-    check "Linux: Nuevo proyecto sin volcado, sin BBDD (--sin-bd); con él, su nombre en el paso 1 (1.67.7)" 'grep -q "        nodb = not dump" "$SRC" && grep -q "\[\"--sin-bd\"\] if nodb" "$SRC" && grep -q "label(\"Nombre de la BBDD nueva:\"" "$SRC"'
+    check "Linux: la rama, en el asistente (paso 5) o en su diálogo, con la misma vista (nv_branch_form)" 'grep -qF "    def nv_branch_form(self, folder, f, branches, set_ok):" "$SRC" && grep -qF "self.new_project_branch(folder, f, branches)" "$SRC" && grep -qF "extra, choice = self.nv_branch_form(folder, f, branches, ok.set_sensitive)" "$SRC"'
     check "Linux: sin base, el aviso de WordPress y PrestaShop" 'grep -q "la web no funcionará hasta que tenga su BBDD" "$SRC"'
     check "Linux: al acabar de montarlo, el diálogo de la rama (gui-ramas-proyecto)" 'grep -q "self.nv_branch_ask(folder)" "$SRC" && grep -q "run_quick(\[\"gui-ramas-proyecto\", folder\], got)" "$SRC" && grep -q "text=\"¿En qué rama empiezas a trabajar?\")" "$SRC"'
     check "Linux: Empezar a trabajar y Más tarde; la rama con rama-proyecto y luego VS Code" 'grep -q "add_button(\"Empezar a trabajar\"" "$SRC" && grep -q "add_button(\"Más tarde\"" "$SRC" && grep -q "\[\"rama-proyecto\", folder, branch\]" "$SRC" && grep -q "self.open_in_vscode(path)" "$SRC"'

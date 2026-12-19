@@ -17,6 +17,7 @@
 #   fd_watch <pid> <fd>              cómo se ve cuánto se ha leído: «modo|ruta» del fichero de progreso
 #   download_verified <url> <fichero> <sha256> <clave>   descarga con su suma y su firma (.asc)
 #   apache_reload_if_active <versión>   si es la activa y Apache está en marcha, lo recarga
+#   version_use <versión>            la activa (use)
 
 function version_label() {
     echo "XAMPP-$1"
@@ -95,4 +96,8 @@ function apache_reload_if_active() {
         run xampp_ctl reloadapache > /dev/null
     fi
     return 0
+}
+
+function version_use() {
+    use_version "$1"
 }

@@ -4,8 +4,25 @@ struct TaskView: View {
     @ObservedObject var task: TaskRunner
     /// (la cola: las que empiezan cuando acabe esta)
     @EnvironmentObject var model: AppModel
+    /// Dentro del asistente de Nuevo proyecto (sin su hoja, sin márgenes ni su ancho)
+    var embedded: Bool = false
 
     var body: some View {
+        if embedded {
+            content
+                .sheet(isPresented: $task.showReport) { ReportView(task: task).buttonStyle(PointerButtonStyle()) }
+        } else {
+            content
+                .padding(24)
+                // (ancha: el registro de la tarea, con recuadros como el de Actualizar proyecto, se lee entero)
+                .frame(width: dialogWidth(820))
+                .fitDialog()
+                .interactiveDismissDisabled(true)
+                .sheet(isPresented: $task.showReport) { ReportView(task: task).buttonStyle(PointerButtonStyle()) }
+        }
+    }
+
+    var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             // «Terminado» en gris no se ve de un vistazo: check azul grande y el título en azul
             if task.succeeded {
@@ -72,24 +89,21 @@ struct TaskView: View {
                     Button(label) { task.extraAction?() }
                         .buttonStyle(OutlineButton(kind: "primary", big: true))
                 }
-                if !task.finished {
+                if !task.finished && !embedded {
                     Button("Seguir en segundo plano") { task.model?.taskHidden = true }
                         .buttonStyle(OutlineButton(big: true))
                         .tip("Esconder esta ventana y seguir usando el programa")
                 }
-                Button(task.finished ? "Cerrar" : "Cancelar") { task.closeTapped() }
-                    .buttonStyle(OutlineButton(big: true))
-                    .keyboardShortcut(.cancelAction)
+                // (dentro del asistente, al acabar, lo siguiente lo ponen sus botones)
+                if !(embedded && task.finished) {
+                    Button(task.finished ? "Cerrar" : "Cancelar") { task.closeTapped() }
+                        .buttonStyle(OutlineButton(big: true))
+                        .keyboardShortcut(.cancelAction)
+                }
                 Spacer()
             }
             .padding(.top, 4)
         }
-        .padding(24)
-        // (ancha: el registro de la tarea, con recuadros como el de Actualizar proyecto, se lee entero)
-        .frame(width: dialogWidth(820))
-        .fitDialog()
-        .interactiveDismissDisabled(true)
-        .sheet(isPresented: $task.showReport) { ReportView(task: task).buttonStyle(PointerButtonStyle()) }
     }
 
     @ViewBuilder

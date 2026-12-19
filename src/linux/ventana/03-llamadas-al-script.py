@@ -202,6 +202,9 @@ VISOR_BUTTONS = [("web", "Abrir web", ("logo", "globo")), ("vscode", "VS Code", 
                  ("exportar", "Exportar", ("icono", "nexum-exportar-symbolic")),
                  ("limpiar", "Limpiar caché", ("icono", "nexum-limpiar-symbolic")),
                  ("unlink", "Unlink", ("icono", "nexum-unlink-1-symbolic"))]
+# Las opciones del menú ⋮ que hacen lo mismo que un botón: con él a la vista, no salen en el menú (nv_visible_options)
+VISOR_MENU = {"carpeta": ("Abrir la carpeta",), "exportar": ("Exportar proyecto…",), "limpiar": ("Limpiar caché…",),
+              "imagenes": ("Imágenes de producción…", "Descargar de producción las imágenes que faltan…")}
 # (los que de partida no se ven: se añaden al visor en Personalizar los botones)
 VISOR_HIDDEN_NEW = {"carpeta", "exportar", "limpiar"}
 # Los visores, cada uno con sus botones (cuáles se ven y en qué orden): el de la barra de arriba (con el visor arriba de
@@ -973,7 +976,7 @@ def count_lines(file):
 def item_folder(item):
     """Carpeta (lampp-<carpeta>) de un elemento del plan, como item_folder del script."""
     kind, _, name = item.partition(":")
-    return name.rsplit(".", 1)[0] if kind in ("php", "rehacer") else name
+    return name.rsplit(".", 1)[0] if kind == "rehacer" else name
 
 
 # Caché de descargas de las pilas propias (nexum descargas)

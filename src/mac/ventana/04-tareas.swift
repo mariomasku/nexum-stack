@@ -372,6 +372,8 @@ struct QueuedTask: Identifiable {
     let cancelText: (String, String, String)?
     let reloadBranches: Bool
     let onDone: ((Bool, TaskRunner, InstallProgress?) -> Void)?
+    /// Dentro de otra vista (el asistente de Nuevo proyecto), sin su hoja
+    var embedded: Bool = false
 }
 
 final class TaskRunner: ObservableObject, Identifiable {
@@ -386,6 +388,9 @@ final class TaskRunner: ObservableObject, Identifiable {
     let cancelText: (String, String, String)?
     weak var model: AppModel?
     var onDone: ((Bool, TaskRunner, InstallProgress?) -> Void)?
+    /// Dentro de otra vista (el asistente de Nuevo proyecto, que lleva todos sus pasos en una), sin su hoja: sin
+    /// «Seguir en segundo plano» ni «Cerrar» al acabar (lo siguiente lo pone ella)
+    var embedded = false
 
     @Published var head: String
     @Published var fraction: Double? = nil

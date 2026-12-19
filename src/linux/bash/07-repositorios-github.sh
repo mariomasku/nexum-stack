@@ -232,11 +232,11 @@ function mount_project() {
     if [ $nodb -eq 1 ]; then
         # Sin BBDD: cargado y sin ninguna vinculada. Un WordPress o una tienda no abren hasta tener la suya
         if is_prestashop "$folder"; then
-            echo "Aviso: es una tienda PrestaShop: la web no funcionara hasta que tenga su BBDD. Subela en"
-            echo "Bases de datos (Subir o actualizar una BBDD) eligiendo el proyecto $folder."
+            echo "Aviso: es una tienda PrestaShop: la web no funcionara hasta que tenga su BBDD (Actualizar, en"
+            echo "el visor del proyecto, o nexum actualizar-proyecto)."
         elif is_wordpress "$folder"; then
-            echo "Aviso: es un WordPress: la web no funcionara hasta que tenga su BBDD. Subela en Bases de"
-            echo "datos (Subir o actualizar una BBDD) eligiendo el proyecto $folder."
+            echo "Aviso: es un WordPress: la web no funcionara hasta que tenga su BBDD (Actualizar, en el visor"
+            echo "del proyecto, o nexum actualizar-proyecto)."
         fi
         echo "Proyecto nuevo montado: $folder en lampp-$version, sin BBDD"
 

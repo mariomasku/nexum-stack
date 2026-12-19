@@ -18,17 +18,26 @@
 #   S|cuantos componentes tienen parche nuevo
 function components_check() {
     local dir name full cur new i n=0 names=(PHP Apache MariaDB ProFTPD Perl phpMyAdmin) releases img v
-    local a b broken more
+    local a b broken more php
     releases=$(php_releases)
     [ -z "$releases" ] && echo "E|php.net (las versiones de PHP)"
     for dir in $(lampp_dirs); do
         name=${dir#/opt/lampp-}
         is_fpm_install "$dir" || { echo "F|$name|XAMPP oficial: no se rehace (instala una versión de PHP nueva al lado)"; continue; }
         cur=$(stack_fields "$dir")
-        [ "$name" != "$(cut -d'|' -f1 <<< "$cur" | sed 's/\.[0-9]*$//')" ] && { echo "F|$name|parche concreto de PHP: se queda en el suyo"; continue; }
+        php=$(cut -d'|' -f1 <<< "$cur")
+        if [ "$name" != "${php%.*}" ] && [ "$name" != "$php" ]; then
+            echo "F|$name|parche concreto de PHP: se queda en el suyo"
+            continue
+        fi
         [ -z "$releases" ] && continue
         full=$(rebuild_version "$dir" "$releases")
         [ -z "$full" ] && { echo "E|la última versión de la rama de lampp-$name"; continue; }
+        # (con el numero entero de su PHP en el nombre, otro PHP no se rehace: se unifica, y la ventana lo pregunta)
+        if [ "$name" == "$php" ] && [ "$full" != "$php" ]; then
+            echo "F|$name|PHP $php → $full: se unifica en lampp-$full (Versiones de PHP lo pregunta)"
+            continue
+        fi
         new=$(stack_versions "$full")
         IFS='|' read -r -a a <<< "$cur"
         IFS='|' read -r -a b <<< "$new"
@@ -378,6 +387,7 @@ function upgrade_to() {
     [ ${#failed[@]} -eq 0 ]
 }
 
+#@incluir comun/componentes/unify_version.sh
 #@incluir comun/componentes/copies_migrate.sh
 #@incluir comun/componentes/clean_size_text.sh
 

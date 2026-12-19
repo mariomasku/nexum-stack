@@ -73,9 +73,12 @@ function cli_rebuild() {
         return 1
     fi
 
-    # Una version con un parche concreto (lampp-8.3.10) se queda en ese parche
-    local php=$(stack_fields "$dir" | cut -d'|' -f1)
-    if [ "$version" != "${php%.*}" ]; then
+    # Con el numero entero de su PHP en el nombre (lampp-8.5.14): si es el ultimo de su rama, se rehace en su carpeta
+    # con lo ultimo de lo demas (componentes:); si hay otro PHP, se unifica en la carpeta del nuevo (unificar)
+    local php=$(stack_fields "$dir" | cut -d'|' -f1) item=rehacer
+    if [ "$version" == "$php" ]; then
+        item=componentes
+    elif [ "$version" != "${php%.*}" ]; then
         echo "lampp-$version tiene un parche concreto de PHP y no se actualiza. Si necesitas otro, instalalo aparte."
 
         return 1
@@ -84,6 +87,11 @@ function cli_rebuild() {
     local full=$(rebuild_version "$dir" "$(php_releases)")
     if [ -z "$full" ]; then
         echo "No se encuentra en php.net la ultima version de la rama de lampp-$version"
+
+        return 1
+    fi
+    if [ $item == componentes ] && [ "$full" != "$php" ]; then
+        echo "lampp-$version: ya hay PHP $full. Pasa a el con: nexum unificar $version $full (Versiones de PHP lo pregunta)"
 
         return 1
     fi
@@ -103,6 +111,6 @@ function cli_rebuild() {
     fi
 
     UI=text
-    install_plan "rehacer:$full"
+    install_plan "$item:$full"
 }
 

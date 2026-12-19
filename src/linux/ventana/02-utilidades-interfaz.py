@@ -1813,7 +1813,6 @@ SECTION_ICONS = [
     ("Hay procesos de otras versiones", ("icono", "dialog-warning-symbolic", "aviso-suave")),
     ("BBDD por versión", ("logo", "mariadb")),
     ("Buscar una BBDD", ("icono", "system-search-symbolic", "")),
-    ("Subir o actualizar una BBDD", ("icono", "document-send-symbolic", "")),
     ("Se puede entrar desde otros equipos", ("icono", "network-wired-symbolic", "aviso-suave")),
     ("phpMyAdmin antiguo", ("logo", "phpmyadmin")),
     ("Certificados en los que confía", ("icono", "channel-insecure-symbolic", "aviso-suave")),
@@ -2403,16 +2402,7 @@ def regain_modal(gone, main=None):
 
     def check():
         if lost():
-            if getattr(below, "nv_running", False):
-                # (un diálogo esperando respuesta, como Actualizar proyecto: esconderlo lo cerraría, porque run()
-                # acaba al esconderse. Se vuelve a colgar de la suya, que lo pone encima, y se trae al frente)
-                parent = below.get_transient_for()
-                below.set_transient_for(None)
-                below.set_transient_for(parent)
-                below.present_with_time(Gtk.get_current_event_time())
-            else:
-                below.hide()
-                below.show()
+            raise_window(below)
             # (con lo que cuelgue de ella a la vista, encima, en su orden)
             restack_children(below)
             return False
@@ -2420,6 +2410,67 @@ def regain_modal(gone, main=None):
             GLib.timeout_add(tries.pop(0), check)
         return False
     GLib.timeout_add(tries.pop(0), check)
+
+
+def raise_window(win):
+    """Trae una ventana nuestra al frente y con el foco. Con present() en Wayland no siempre vuelve (no deja quitarle
+    el foco a otra ventana): se esconde y se vuelve a enseñar. Un diálogo esperando respuesta (run()) no se puede
+    esconder, porque run() acaba al esconderse: se vuelve a colgar de la suya, que lo pone encima, y se trae al frente.
+    Mientras, su «unmap» no cuenta como cerrarse (nv_restacking: ni adopt_orphans ni regain_modal)."""
+    if getattr(win, "nv_running", False):
+        parent = win.get_transient_for()
+        win.set_transient_for(None)
+        win.set_transient_for(parent)
+        win.present_with_time(Gtk.get_current_event_time())
+        return
+    win.nv_restacking = True
+    try:
+        win.hide()
+        win.show()
+    finally:
+        win.nv_restacking = False
+    win.present_with_time(Gtk.get_current_event_time())
+
+
+def guard_modal(win, main):
+    """La guardia de las modales: cuando una ventana nuestra (la principal, Nuevo proyecto...) recibe el foco mientras
+    hay a la vista una modal que no es ella ni cuelga de ella, la modal vuelve encima con el foco. Si no, al pulsar la
+    principal (o Nuevo proyecto), el gestor de ventanas de Wayland la subía por encima de la modal (como «Montando el
+    proyecto»): la modal se quedaba detrás, sin verse, y la principal no respondía. Solo cuando el foco lo tiene una
+    nuestra: con otro programa delante no se trae nada."""
+    if getattr(win, "nv_guarded", False):
+        return
+    win.nv_guarded = True
+
+    def check(tries, first):
+        if not win.get_visible() or not win.is_active():
+            return False
+        top = top_modal()
+        if top is None or top is win or top.is_active() or top is main:
+            return False
+        # (si la que tiene el foco cuelga de la modal, como un aviso abierto desde ella, se deja)
+        p = win.get_transient_for()
+        while p is not None:
+            if p is top:
+                return False
+            p = p.get_transient_for()
+        # (como mucho una vez por segundo: si el gestor de ventanas le devolviera el foco a la principal cada vez, no
+        # se queda dando vueltas)
+        now = time.monotonic()
+        if first and now - getattr(top, "nv_raised_at", 0) < 1:
+            return False
+        top.nv_raised_at = now
+        raise_window(top)
+        restack_children(top)
+        # (y otra vez, por si el foco ha tardado en moverse)
+        if tries:
+            GLib.timeout_add(tries.pop(0), check, tries, False)
+        return False
+
+    def on_active(w, _p):
+        if w.is_active():
+            GLib.timeout_add(120, check, [500], True)
+    win.connect("notify::is-active", on_active)
 
 
 def restack_children(win):

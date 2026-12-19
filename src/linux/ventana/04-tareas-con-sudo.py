@@ -199,15 +199,47 @@ def task_logs():
     return out
 
 
+class TaskHost(Gtk.Box):
+    """El sitio de una tarea dentro de otra ventana (embed: el asistente de Nuevo proyecto, que lleva todos sus pasos en
+    una sola), en lugar de su ventana propia. Responde como ella a lo que la tarea y la cola le piden: destruirla es
+    cerrarla (la cola sigue con la siguiente); traerla al frente o hacerla modal no hace nada (va en la que la lleva)."""
+
+    def __init__(self, title):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.title = title
+
+    def get_title(self):
+        return self.title
+
+    def get_content_area(self):
+        return self
+
+    def present(self):
+        pass
+
+    def set_modal(self, _modal):
+        pass
+
+    def get_modal(self):
+        return False
+
+    def get_window_type(self):
+        # (keep_on_top y los demás, solo con ventanas: esta no lo es)
+        return Gtk.WindowType.POPUP
+
+
 class Task:
     """Ejecuta un comando del script en una pseudoterminal y muestra su avance en una ventana.
 
     progress=True: instalaciones (barra y lista de pasos a partir de LVM_PROGRESO).
-    El resto: barra en movimiento y la salida en el registro."""
+    El resto: barra en movimiento y la salida en el registro.
+    embed: una caja (Gtk.Box) donde va, en lugar de su ventana (TaskHost); sin «Seguir en segundo plano» ni «Cerrar»
+    al acabar (lo siguiente lo pone la ventana que la lleva)."""
 
     def __init__(self, app, title, args, progress=False, done_text=None, on_done=None,
-                 auto_close=False, env=None, cancel_text=None, free=False):
+                 auto_close=False, env=None, cancel_text=None, free=False, embed=None):
         self.app, self.args, self.progress = app, args, progress
+        self.embed = embed
         # free: va al lado de la que sigue, sin cola (run_task): no se esconde en segundo plano
         self.free = free
         self.ok = self.closed = False
@@ -227,16 +259,24 @@ class Task:
         self.start()
 
     # ventana
+    def window(self):
+        """La ventana de la tarea (o, dentro de otra, la que la lleva): de ella cuelgan la contraseña y las preguntas."""
+        return self.dlg if isinstance(self.dlg, Gtk.Window) else self.dlg.get_toplevel()
+
     def build(self, title):
-        dlg = Gtk.Dialog(title=title, transient_for=self.app.win, modal=True,
-                         use_header_bar=True)
-        # (ancha: el registro de la tarea, con recuadros como el de Actualizar proyecto, se lee entero)
-        dlg.set_default_size(820, -1)
-        dlg.get_header_bar().set_show_close_button(False)
-        # (Esc o cerrarla con la tarea en marcha: sigue en segundo plano, si la ventana tiene su aviso)
-        dlg.connect("delete-event", self.on_delete)
+        if self.embed is not None:
+            dlg = TaskHost(title)
+            self.embed.pack_start(dlg, True, True, 0)
+        else:
+            dlg = Gtk.Dialog(title=title, transient_for=self.app.win, modal=True,
+                             use_header_bar=True)
+            # (ancha: el registro de la tarea, con recuadros como el de Actualizar proyecto, se lee entero)
+            dlg.set_default_size(820, -1)
+            dlg.get_header_bar().set_show_close_button(False)
+            # (Esc o cerrarla con la tarea en marcha: sigue en segundo plano, si la ventana tiene su aviso)
+            dlg.connect("delete-event", self.on_delete)
         dlg.connect("destroy", lambda *_: setattr(self, "closed", True))
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=0 if self.embed is not None else 24)
         # Al terminar bien, un check verde grande: «Terminado» en gris no se ve de un vistazo
         ok_icon = "emblem-ok-symbolic" if Gtk.IconTheme.get_default().has_icon(
             "emblem-ok-symbolic") else "object-select-symbolic"
@@ -301,7 +341,7 @@ class Task:
         self.bg_btn = css(Gtk.Button(label="Seguir en segundo plano",
                                      tooltip_text="Esconder esta ventana y seguir usando el programa"), "pildora")
         self.bg_btn.connect("clicked", self.to_background)
-        self.bg_btn.set_no_show_all(self.free or not hasattr(self.app, "nv_task_badge"))
+        self.bg_btn.set_no_show_all(self.free or self.embed is not None or not hasattr(self.app, "nv_task_badge"))
         buttons.pack_start(self.bg_btn, False, False, 0)
         self.close_btn = css(Gtk.Button(label="Cancelar"), "pildora")
         self.close_btn.connect("clicked", self.on_close)
@@ -489,7 +529,7 @@ class Task:
             sudo_forget(self.app)
         password = sudo_kept(self.app)
         if password is None:
-            resp, password = password_dialog(self.dlg, os.environ.get("USER", ""), retry, sudo_keep_note())
+            resp, password = password_dialog(self.window(), os.environ.get("USER", ""), retry, sudo_keep_note())
             if resp != Gtk.ResponseType.OK:
                 self.cancel()
                 return
@@ -646,6 +686,9 @@ class Task:
     def finish(self, rc):
         self.finished = True
         self.bg_btn.hide()
+        # (dentro de otra ventana, lo siguiente lo pone ella: sin «Cerrar»)
+        if self.embed is not None:
+            self.close_btn.hide()
         hidden = self.background
         if hidden:
             self.background = False
@@ -730,7 +773,7 @@ class Task:
         text = ("\n\n" + "=" * 70 + "\n\n").join(parts) if parts else log.strip()
         folder = os.path.dirname(paths[-1]) if parts else LOG_DIR
 
-        dlg = Gtk.Dialog(title="Log del error", transient_for=self.dlg, modal=True,
+        dlg = Gtk.Dialog(title="Log del error", transient_for=self.window(), modal=True,
                          use_header_bar=True)
         dlg.set_default_size(820, 560)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=16)
@@ -826,6 +869,6 @@ class Task:
                 "¿Cancelar la instalación?",
                 "Se pierde lo descargado y compilado. Las versiones instaladas no se tocan.",
                 "Cancelar la instalación")
-            if not confirm(self.dlg, title, text, ok, destructive=True, task=False):
+            if not confirm(self.window(), title, text, ok, destructive=True, task=False):
                 return
         self.cancel()

@@ -66,10 +66,6 @@ headerbar.nv-cabecera { min-height: 60px; padding-top: 8px; padding-bottom: 8px;
 .nv-pastilla button.nv-encender.nv-stop { color: #e5534b; }
 .nv-pastilla button.nv-encender:hover { background-color: alpha(@theme_fg_color, 0.10); }
 .nv-pastilla button.nv-encender:disabled { opacity: 0.45; }
-/* Subir o actualizar una BBDD: un visor un poco hundido, como el de arriba */
-.nv-hundido { background-color: alpha(@theme_fg_color, 0.05); border: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 12px;
-              box-shadow: inset 0 1px 3px alpha(black, 0.16); padding: 14px 16px; }
-.nv-hundido-titulo { font-weight: bold; }
 /* La terminal de abajo: sin recuadro ni margen, sobre el fondo de la página (como en el Mac); a lo ancho, con su texto a 5 px
    del borde */
 .nv-terminal { background: none; border: none; border-radius: 0; box-shadow: none; margin: 0; padding: 0; }
@@ -352,7 +348,7 @@ expander title > arrow { min-width: 14px; }
 .nv-cristal .nv-lateral { background-color: alpha(@theme_bg_color, 0.42); border-right: 1px solid alpha(white, 0.10); }
 .nv-cristal .nv-subnav-lateral { background-color: alpha(@theme_bg_color, 0.30); border-right: 1px solid alpha(white, 0.08); }
 .nv-cristal list.caja, .nv-cristal .nv-grupo, .nv-cristal .nv-tarjeta, .nv-cristal .nv-mosaico, .nv-cristal .nv-stat,
-.nv-cristal .nv-subnav-caja, .nv-cristal .nv-hundido, .nv-cristal .nv-pastilla, .nv-cristal .nv-selectores {
+.nv-cristal .nv-subnav-caja, .nv-cristal .nv-pastilla, .nv-cristal .nv-selectores {
     background-color: alpha(@theme_base_color, 0.42); border: 1px solid alpha(white, 0.13);
     box-shadow: inset 0 1px alpha(white, 0.10), 0 2px 8px alpha(black, 0.14); }
 .nv-cristal.nv-claro list.caja, .nv-cristal.nv-claro .nv-grupo, .nv-cristal.nv-claro .nv-tarjeta,

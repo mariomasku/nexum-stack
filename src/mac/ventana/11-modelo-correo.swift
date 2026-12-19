@@ -221,6 +221,8 @@ extension AppModel {
                 if !c.ok { return }
                 self.runTask("Actualizando XAMPP-\(folder)", ["actualizar", folder] + (c.copy ? ["--copia"] : []), progress: true,
                              doneText: "XAMPP-\(folder) actualizada", reloadBranches: true) { _, _, _ in self.loadBroken() }
+            case "unificar":
+                if let inst = self.data?.installs.first(where: { $0.folder == folder }) { self.unify(inst, field(res, 1)) }
             default:
                 message("No se ha podido comprobar", "No se ha podido consultar php.net. Comprueba la conexión a internet.", error: true)
             }

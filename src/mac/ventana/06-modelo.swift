@@ -48,16 +48,9 @@ final class AppModel: ObservableObject {
     /// El modelo de la aplicación, para el delegado (que no lo ve de otro modo)
     static weak var current: AppModel?
     @Published var toastText: String? = nil
-    // Formulario «Subir o actualizar una base de datos»
-    @Published var impFile: String? = nil
-    @Published var impDb: String? = nil {
-        didSet { if impDb != oldValue { refreshImpProjects() } }
-    }
-    // Proyecto de la base que se sube: queda como su base y, si es un WordPress, su wp-config.php la usa
-    @Published var impProject: String? = nil
-    @Published var impProjects: [String] = []
-    // Tipo de cada carpeta: ps (tienda PrestaShop) o wp (WordPress)
-    var impKind: [String: String] = [:]
+    /// El asistente de llevar un proyecto a otra versión de PHP (nil: no hay ninguno) y si se ve
+    @Published var rv: VersionCopy? = nil
+    @Published var rvOpen = false
     // Buscador de bases de datos y hoja «Cargar proyecto»
     @Published var dbQuery = ""
     @Published var projectReq: ProjectRequest? = nil
@@ -117,7 +110,24 @@ final class AppModel: ObservableObject {
     /// Asistente, paso 1 (plegado): el código de producción, fusionado sobre el clon (montar-proyecto --codigo), y lo
     /// que no vale de lo arrastrado (el volcado es npFile, el del paso 3)
     @Published var npCode = ""
-    @Published var npExtraOpen = false
+    /// Asistente, pasos 4 a 7 (montado o montándose): sigue donde estaba al volver a abrirlo. Lo que se ha hecho, para
+    /// el resumen del final
+    @Published var npFlow = false
+    @Published var npFailed = false
+    @Published var npFolderDone = ""
+    @Published var npDomainDone = ""
+    @Published var npBranchDone = ""
+    @Published var npExtraDb = ""
+    @Published var npExtraCode = ""
+    /// Paso 5, la rama: lo que da gui-ramas-proyecto y lo elegido
+    @Published var npBranchG: [String: [String]] = [:]
+    @Published var npBranches: [[String]] = []
+    @Published var npBranchNew = false
+    @Published var npBranchPick = ""
+    @Published var npBranchName = ""
+    @Published var npOpenCode = true
+    @Published var npBranchErr = ""
+    @Published var npBranchBusy = false
     @Published var npSqlError = ""
     @Published var npCodeError = ""
     /// Asistente: el nombre de la BBDD es el propuesto por la carpeta (cambia con ella) mientras no se escriba otro
@@ -355,7 +365,6 @@ final class AppModel: ObservableObject {
     @Published var scrollTop = 0
     private var fastTimer: Timer? = nil
     private var mailPolling = false
-    var impFolder: String? = nil
     var dbPwd: [String: String] = [:]
     private var toastWork: DispatchWorkItem? = nil
     private var sized = false

@@ -60,7 +60,6 @@ extension AppModel {
         }
         runQuick(["crear-bd", name], env: dbEnv()) { rc, out in
             if rc == 0 {
-                self.impDb = name
                 self.toast("BBDD «\(name)» creada")
                 self.reload()
             } else {
@@ -168,147 +167,7 @@ extension AppModel {
         }
         runTask("Borrando la BBDD \(db)", ["borrar-bd", db] + (copy ? ["--copia"] : []),
                 doneText: "BBDD «\(db)» borrada" + (copy ? " (copia en ~/nexum-backups)" : ""),
-                autoClose: true, env: dbEnv()) { ok, _, _ in
-            if ok && self.impDb == db {
-                self.impDb = nil
-            }
-        }
-    }
-
-    func pickSql() {
-        let panel = NSOpenPanel()
-        panel.title = "Elegir el fichero SQL"
-        panel.prompt = "Elegir"
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = fileTypes(["sql", "gz", "zip"])
-        if let f = impFile {
-            panel.directoryURL = URL(fileURLWithPath: f).deletingLastPathComponent()
-        } else {
-            panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        }
-        if modalFront({ panel.runModal() }) != .OK { return }
-        guard let url = panel.url else { return }
-        impFile = url.path
-        // Si hay una base que se llama como el fichero (mi_web.sql -> mi_web), se propone
-        var stem = url.lastPathComponent
-        for ext in [".zip", ".ZIP", ".gz", ".GZ", ".sql", ".SQL"] where stem.hasSuffix(ext) { stem = String(stem.dropLast(ext.count)) }
-        if impDb == nil, let d = data, (d.dbs[d.active] ?? []).contains(stem) { impDb = stem }
-    }
-
-    /// Carpetas de htdocs para el formulario y, si se sabe, la del proyecto de la base elegida (la
-    /// recordada o la única cuya configuración la usa)
-    func refreshImpProjects() {
-        let db = impDb
-        runQuick(["gui-proyectos"]) { rc, out in
-            var names: [String] = []
-            var kind: [String: String] = [:]
-            var users: [String] = []
-            var saved: String? = nil
-            for f in parseLines(out) {
-                if f[0] == "P" && f.count >= 4 {
-                    names.append(f[1])
-                    if f.count >= 5 && !f[4].isEmpty { kind[f[1]] = f[4] }
-                    if let d = db, f[2] == d { users.append(f[1]) }
-                } else if f[0] == "R" && f.count >= 3, let d = db, f[1] == d {
-                    saved = f[2]
-                }
-            }
-            guard rc == 0 else { return }
-            self.impProjects = names
-            self.impKind = kind
-            if let s = saved, names.contains(s) {
-                self.impProject = s
-            } else if users.count == 1 {
-                self.impProject = users[0]
-            } else if let d = db, let m = self.nameMatchProject(d, names, kind) {
-                self.impProject = m
-            } else if let p = self.impProject, !names.contains(p) {
-                self.impProject = nil
-            }
-        }
-    }
-
-    /// Carpeta que se llama como la base: wp_mitienda → wordpress-mitienda (la base sin
-    /// wp_ ni ps_, al final del nombre). Si hay varias, la del mismo tipo (WordPress o tienda)
-    func nameMatchProject(_ db: String, _ folders: [String], _ kind: [String: String]) -> String? {
-        let low = db.lowercased()
-        let pre = String(low.prefix(3))
-        var tails: Set<String> = [low]
-        if (pre == "wp_" || pre == "ps_") && low.count > 3 { tails.insert(String(low.dropFirst(3))) }
-        var hits = folders.filter { f in
-            let n = f.lowercased()
-            return tails.contains { v in n == v || n.hasSuffix("-" + v) || n.hasSuffix("." + v) || n.hasSuffix("_" + v) }
-        }
-        if hits.count > 1 && (pre == "wp_" || pre == "ps_") {
-            let same = hits.filter { kind[$0] == String(pre.prefix(2)) }
-            if !same.isEmpty { hits = same }
-        }
-        return hits.count == 1 ? hits[0] : nil
-    }
-
-    /// Ancho del desplegable de Proyecto: el del nombre más largo, para verlo entero al elegirlo
-    func importProjectWidth() -> CGFloat {
-        let longest = impProjects.map { $0.count }.max() ?? 0
-        return max(230, min(440, CGFloat(longest) * 7.5 + 50))
-    }
-
-    func importProjectHint() -> String {
-        guard let p = impProject else { return "Opcional: si es la BBDD nueva de un proyecto, elige su carpeta." }
-        if let what = projectConfigText(p) { return what.prefix(1).uppercased() + String(what.dropFirst()) + "." }
-        return "La BBDD queda asociada a esta carpeta (Cargar proyecto la usa)."
-    }
-
-    /// Lo que se hace con la configuración del proyecto al subirle una base nueva
-    func projectConfigText(_ folder: String) -> String? {
-        switch impKind[folder] {
-        case "wp": return "su wp-config.php se rehace con la plantilla de este equipo para usar esta BBDD"
-        case "ps": return "su parameters.php (o settings.inc.php) pasa a usar esta BBDD y se vacía su caché"
-        default: return nil
-        }
-    }
-
-    func importHint() -> String? {
-        guard let d = data else { return nil }
-        if !d.running { return "La versión activa está parada: arráncala con el botón de arriba (Parados)." }
-        if impFile == nil { return "Elige el fichero SQL." }
-        if impDb == nil { return "Elige la BBDD de destino o crea una con +." }
-        return nil
-    }
-
-    func importDb() {
-        guard let d = data, let path = impFile, let db = impDb else { return }
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-              let size = attrs[.size] as? NSNumber else {
-            message("No se encuentra el fichero", path, error: true)
-            return
-        }
-        let name = (path as NSString).lastPathComponent
-        var text = "Se carga en XAMPP-\(d.active). Antes se BORRAN todas las tablas de «\(db)», para que no quede nada de lo anterior."
-        let project = impProject
-        if let p = project {
-            text += "\n\nDespués, «\(db)» pasa a ser la BBDD de \(p)" + (projectConfigText(p).map { ": \($0)" } ?? "") + "."
-        }
-        let c = confirmCopy("¿Cargar \(name) (\(fmtSize(size.int64Value))) en \(db)?", text,
-                            "Vaciar y cargar", destructive: true, rootCheck: true)
-        if !c.ok { return }
-        // (la orden, paso a paso: todo seguido en la llamada tardaba en comprobarse al compilar)
-        var args: [String] = ["importar-bd", path, db]
-        if let pr = project { args += ["--proyecto", pr] }
-        if c.copy { args.append("--copia") }
-        if c.root { args.append("--como-root") }
-        checkDbAccess {
-            self.runTask("Cargando \(name) en \(db)", args,
-                         progress: true, doneText: "BBDD «\(db)» cargada" + (project.map { " en \($0)" } ?? ""),
-                         env: self.dbEnv(),
-                         cancelText: ("¿Cancelar la carga?",
-                                      "«\(db)» se queda a medias, con lo cargado hasta ahora.",
-                                      "Cancelar la carga")) { ok, _, _ in
-                if ok {
-                    self.impFile = nil
-                }
-            }
-        }
+                autoClose: true, env: dbEnv())
     }
 
     // MARK: menu
@@ -495,6 +354,16 @@ extension AppModel {
 
     /// Abre (vacío) o cierra el asistente de Montar nuevo proyecto
     func newProject(_ show: Bool) {
+        // (con la copia de un proyecto a otra versión en marcha, esa: solo va una tarea a la vez)
+        if show, rv != nil, let t = task, t.embedded, !t.finished {
+            rvOpen = true
+            return
+        }
+        // (con un proyecto montándose o a medias, al volver a abrirlo sigue donde estaba)
+        if show && npFlow {
+            npOpen = true
+            return
+        }
         if show {
             npUrl = ""
             npFolder = ""
@@ -503,7 +372,12 @@ extension AppModel {
             npDb = ""
             npFile = nil
             npCode = ""
-            npExtraOpen = false
+            npFailed = false
+            npFolderDone = ""
+            npDomainDone = ""
+            npBranchDone = ""
+            npExtraDb = ""
+            npExtraCode = ""
             npSqlError = ""
             npCodeError = ""
             npDbAuto = true

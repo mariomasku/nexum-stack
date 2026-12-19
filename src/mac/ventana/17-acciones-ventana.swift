@@ -148,15 +148,6 @@ extension AppModel {
         loadProject(req, folder: x.name, version: folder, manual: false, confirmSwitch: true)
     }
 
-    /// Importar SQL del proyecto de arriba: el formulario de Bases de datos con su BBDD y su carpeta
-    func importFor(_ x: Project) {
-        if let db = projectPairs(x).first(where: { $0.0.folder == data?.active })?.1 { impDb = db }
-        impProject = x.name
-        if !impProjects.contains(x.name) { refreshImpProjects() }
-        openTab("bbdd")
-        toast("Elige el fichero en «Subir o actualizar una BBDD»: proyecto \(x.name)")
-    }
-
     /// Lo que ocupan las copias de seguridad (~/nexum-backups) y cuántos ficheros hay
     func refreshBackups() {
         DispatchQueue.global(qos: .utility).async {

@@ -6,10 +6,11 @@ extension AppModel {
     @discardableResult
     func runTask(_ title: String, _ args: [String], progress: Bool = false, doneText: String = "Terminado",
                  autoClose: Bool = false, env: [String: String] = [:],
-                 cancelText: (String, String, String)? = nil, reloadBranches: Bool = false,
+                 cancelText: (String, String, String)? = nil, reloadBranches: Bool = false, embedded: Bool = false,
                  onDone: ((Bool, TaskRunner, InstallProgress?) -> Void)? = nil) -> TaskRunner? {
         let q = QueuedTask(title: title, args: args, progress: progress, doneText: doneText, autoClose: autoClose,
-                           env: env, cancelText: cancelText, reloadBranches: reloadBranches, onDone: onDone)
+                           env: env, cancelText: cancelText, reloadBranches: reloadBranches, onDone: onDone,
+                           embedded: embedded)
         if task != nil {
             taskQueue.append(q)
             toast("En la cola: «\(title)». Empieza cuando acabe «\(task?.title ?? "la anterior")»")
@@ -35,12 +36,13 @@ extension AppModel {
 
     @discardableResult
     func launchTask(_ q: QueuedTask) -> TaskRunner {
-        // (la ventana que hubiera encima de la página se cierra: la tarea va en su hoja)
-        panel = nil
+        // (la ventana que hubiera encima de la página se cierra: la tarea va en su hoja; la del asistente, dentro)
+        if !q.embedded { panel = nil }
         taskHidden = false
         let t = TaskRunner(title: q.title, args: q.args, withProgress: q.progress, doneText: q.doneText,
                            autoClose: q.autoClose, env: q.env, cancelText: q.cancelText)
         t.model = self
+        t.embedded = q.embedded
         t.onDone = { [weak self] ok, task, p in
             q.onDone?(ok, task, p)
             guard let self = self else { return }
@@ -159,6 +161,128 @@ extension AppModel {
                 self.moveToVersion(inst.folder, newPhp)
             }
         }
+    }
+
+    // MARK: Unificar: cada versión, en la carpeta con el número entero de su PHP y lo último de su rama
+
+    /// El PHP en cuya carpeta se unifica una versión (XAMPP-8.5 con la 8.5.14 → 8.5.14; XAMPP-8.3.37 con la 8.3.38 en
+    /// php.net → 8.3.38), o nil: ya está en la suya o no se sabe el último de su rama (sin datos de php.net)
+    func unifyTarget(_ inst: Install) -> String? {
+        let full = "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        guard let b = branch(inst.php), b.latest.range(of: full, options: .regularExpression) != nil,
+              inst.php.range(of: full, options: .regularExpression) != nil else { return nil }
+        let target = verParts(inst.php).lexicographicallyPrecedes(verParts(b.latest)) ? b.latest : inst.php
+        return target == inst.folder ? nil : target
+    }
+
+    /// Pregunta, de una en una, por cada versión que se puede unificar y no se ha preguntado con ese PHP (si se dice
+    /// «Ahora no», vuelve a preguntar con el siguiente parche). Sin tareas ni otra pregunta abierta. Primero las que
+    /// llevan el nombre de la rama, luego las demás, de la más nueva a la más antigua
+    func unifyOffer() {
+        guard let d = data, !busy, task == nil, NSApp.modalWindow == nil else { return }
+        let asked = Set(((try? String(contentsOfFile: UNIFY_ASKED_FILE, encoding: .utf8)) ?? "")
+            .components(separatedBy: "\n").filter { !$0.isEmpty })
+        let todo = d.installs.compactMap { i -> (Install, String)? in
+            guard let t = unifyTarget(i), !asked.contains(i.folder + "|" + t) else { return nil }
+            return (i, t)
+        }.sorted { a, b in
+            let ab = a.0.folder.split(separator: ".").count == 2, bb = b.0.folder.split(separator: ".").count == 2
+            if ab != bb { return ab }
+            return verParts(b.0.php).lexicographicallyPrecedes(verParts(a.0.php))
+        }
+        guard let first = todo.first else { return }
+        unify(first.0, first.1, offer: true)
+    }
+
+    /// ¿Unificar XAMPP-<la de antes> en XAMPP-<target>? Lo que se hace, paso a paso; si cambia la MariaDB, se avisa
+    /// (las BBDD se copian a la nueva); si la de destino ya tiene BBDD con el mismo nombre, se elige una a una cuál se
+    /// queda (con su tamaño y cuándo cambió). offer: preguntado solo (con «Ahora no»), y se apunta para no volver a
+    /// preguntar con ese PHP
+    func unify(_ inst: Install, _ target: String, offer: Bool = false) {
+        guard let d = data else { return }
+        let from = inst.folder
+        let have = d.installs.first(where: { $0.folder == target })
+        let dbs = d.dbs[from] ?? []
+        var steps: [String] = [have != nil ? "XAMPP-\(target) ya está instalada"
+                               : "Se instala PHP \(target) en XAMPP-\(target) (20-40 min; XAMPP-\(from) sigue funcionando)",
+                               dbs.isEmpty ? "No tiene BBDD que pasar" : "Se le pasan sus \(plural(dbs.count, "BBDD", "BBDD")) con sus proyectos"]
+        if d.active == from { steps.append("Como es la activa, se activa XAMPP-\(target)") }
+        steps.append("Se desinstala XAMPP-\(from), con una copia de sus BBDD en ~/nexum-backups")
+        let text = target == inst.php ? "XAMPP-\(from) lleva PHP \(target): pasa a XAMPP-\(target), con el número entero en el nombre."
+            : "PHP \(target) es el último parche de la rama \(shortPhp(target))."
+        let alert = NSAlert()
+        alert.messageText = "¿Unificar XAMPP-\(from) en XAMPP-\(target)?"
+        alert.informativeText = steps.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n") + "\n\n" + text
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        // (MariaDB: la de la nueva, si ya está, o la de la pila de su rama; se compara la serie, 11.4 con 11.8)
+        let series = { (v: String) -> String in v.split(separator: ".").prefix(2).joined(separator: ".") }
+        let newMaria = have?.mariadb ?? branch(target)?.mariadb ?? ""
+        if !dbs.isEmpty, !inst.mariadb.isEmpty, !newMaria.isEmpty, series(inst.mariadb) != series(newMaria) {
+            let w = NSTextField(wrappingLabelWithString: "Cambia la MariaDB: XAMPP-\(from) lleva la \(series(inst.mariadb)) y XAMPP-\(target), la \(series(newMaria)). Sus BBDD se copian a la nueva y se siguen cargando igual; las de antes quedan en la copia.")
+            w.textColor = WARN_NS
+            w.font = .boldSystemFont(ofSize: 12)
+            w.preferredMaxLayoutWidth = 440
+            stack.addArrangedSubview(w)
+        }
+        // Las repetidas: cuál se queda (por defecto, la de la nueva)
+        let same = have == nil ? [] : dbs.filter { (d.dbs[target] ?? []).contains($0) }.sorted()
+        var pops: [(String, NSPopUpButton)] = []
+        if !same.isEmpty {
+            let t = NSTextField(labelWithString: "Están en las dos: elige cuál se queda")
+            t.font = .boldSystemFont(ofSize: 12)
+            stack.addArrangedSubview(t)
+            let info = { (v: String, db: String) -> String in
+                var parts: [String] = []
+                if let z = self.dbSizes[v + "|" + db]?.first { parts.append(fmtSize(z)) }
+                if let w = d.dbDates[v + "|" + db], w.when > 0 {
+                    let f = DateFormatter()
+                    f.dateFormat = "dd/MM/yyyy"
+                    parts.append("cambiada el " + f.string(from: Date(timeIntervalSince1970: TimeInterval(w.when))))
+                }
+                return parts.isEmpty ? "" : " (" + parts.joined(separator: ", ") + ")"
+            }
+            for db in same {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = 10
+                let name = NSTextField(labelWithString: db)
+                name.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+                let pop = DropDownButton()
+                pop.addItems(withTitles: ["la de XAMPP-\(target)" + info(target, db), "la de XAMPP-\(from)" + info(from, db)])
+                row.addArrangedSubview(name)
+                row.addArrangedSubview(pop)
+                stack.addArrangedSubview(row)
+                pops.append((db, pop))
+            }
+        }
+        if !stack.arrangedSubviews.isEmpty {
+            stack.setFrameSize(stack.fittingSize)
+            alert.accessoryView = stack
+        }
+        alert.addButton(withTitle: "Unificar")
+        alert.addButton(withTitle: offer ? "Ahora no" : "Cancelar")
+        let ok = alert.runStyled() == .alertFirstButtonReturn
+        // (preguntado con este PHP: no se vuelve a preguntar hasta que haya otro)
+        if !FileManager.default.fileExists(atPath: UNIFY_ASKED_FILE) {
+            FileManager.default.createFile(atPath: UNIFY_ASKED_FILE, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        if let h = FileHandle(forWritingAtPath: UNIFY_ASKED_FILE) {
+            h.seekToEndOfFile()
+            h.write((from + "|" + target + "\n").data(using: .utf8)!)
+            h.closeFile()
+        }
+        if !ok {
+            // (las demás que queden, después)
+            if offer { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.unifyOffer() } }
+            return
+        }
+        let replace = pops.filter { $0.1.indexOfSelectedItem == 1 }.map { $0.0 }
+        runTask("Unificando XAMPP-\(from) en XAMPP-\(target)",
+                ["unificar", from, target] + (replace.isEmpty ? [] : ["--sustituir", replace.joined(separator: ",")]),
+                progress: true, doneText: "XAMPP-\(from) es ahora XAMPP-\(target)", env: dbEnv(), reloadBranches: true)
     }
 
     /// Las BBDD de una versión, con sus vínculos, a otra (pasar-version); la activa si era la activa

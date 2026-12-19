@@ -187,6 +187,12 @@ for name in ("WP_SITEURL", "WP_HOME"):
 EOF
 }
 
+# ¿El wp-config.php no deja actualizar WordPress, sus plugins ni sus temas (DISALLOW_FILE_MODS a true, como en
+# produccion)? Al rehacerlo, wp_config la comenta
+function wp_config_no_updates() {
+    grep -qiE "^[[:space:]]*define\([[:space:]]*['\"]DISALLOW_FILE_MODS['\"][[:space:]]*,[[:space:]]*(true|1|'1'|\"1\")[[:space:]]*\)" "$1" 2> /dev/null
+}
+
 # wp-config <carpeta> [base]: comprueba el wp-config.php de un WordPress y, si no usa la base
 # asociada (la indicada, la recordada para la carpeta o la suya si esta en local) o no entra en el
 # MariaDB local, lo rehace con la plantilla
@@ -239,7 +245,7 @@ function wp_config() {
     url=$(wp_local_url "$folder")
     [ "$DRY" -eq 1 ] || wp_urls_sync "$folder" --callado
     if [ "$name" == "$db" ] && grep -qxF -- "$prefix" <<< "$prefixes" && db_login_ok "$user" "$pass" "$host" "$db" "${prefix}options" \
-        && wp_config_has_url "$file" "$url"; then
+        && wp_config_has_url "$file" "$url" && ! wp_config_no_updates "$file"; then
         if [ "$DRY" -eq 0 ] && ! cmp -s "$file" "$saved"; then
             mkdir -p "$WP_CONFIG_DIR" && cp "$file" "$saved"
         fi
@@ -287,6 +293,8 @@ function wp_config() {
 
     if [ "$name" != "$db" ]; then
         echo "WordPress: el wp-config.php de $folder usa la base ${name:-(ninguna)}${host:+ en $host}; la de la carpeta es $db"
+    elif db_login_ok "$user" "$pass" "$host" "$db" "${prefix}options" && wp_config_has_url "$file" "$url"; then
+        echo "WordPress: el wp-config.php de $folder no deja actualizar WordPress, sus plugins ni sus temas (DISALLOW_FILE_MODS)"
     elif db_login_ok "$user" "$pass" "$host" "$db" "${prefix}options"; then
         echo "WordPress: el wp-config.php de $folder no lleva WP_SITEURL y WP_HOME en $url"
     else
@@ -297,6 +305,7 @@ function wp_config() {
         "$sample") echo "Se crea a partir de wp-config-sample.php, con la base $db y claves nuevas" ;;
         *) [ "$name" == "$db" ] && echo "Se le ponen WP_SITEURL y WP_HOME" || echo "Se cambia a la base $db" ;;
     esac
+    wp_config_no_updates "$src" && echo "  DISALLOW_FILE_MODS, comentada: en local se puede actualizar WordPress, sus plugins y sus temas"
     [ $local_db -eq 1 ] && echo "  Usuario root y servidor localhost (los de MariaDB local)"
     [ "$new_prefix" != "$s_prefix" ] && echo "  Prefijo de las tablas: $new_prefix (era ${s_prefix:-ninguno})"
     echo "  WP_SITEURL y WP_HOME: $url"
@@ -359,6 +368,9 @@ if not re.search(r"""(?m)^[ \t]*define\(\s*['"]DISALLOW_FILE_EDIT['"]""", text):
         m = re.search(r"<\?php[^\n]*\n", text)
         at = m.end() if m else 0
         text = text[:at] + line + text[at:]
+# Que se pueda actualizar en local (WordPress, sus plugins y sus temas): DISALLOW_FILE_MODS de produccion, comentada
+text = re.sub(r"""(?mi)^([ \t]*)(define\(\s*['"]DISALLOW_FILE_MODS['"]\s*,\s*(?:true|1|'1'|"1")\s*\)\s*;)""",
+              lambda m: m.group(1) + "// nexum: en local se puede actualizar // " + m.group(2), text)
 # wp-config-sample.php: claves nuevas
 chars = string.ascii_letters + string.digits + "!#$%&()*+,-./:;<=>?@[]^_{|}~"
 for key in ("AUTH_KEY", "SECURE_AUTH_KEY", "LOGGED_IN_KEY", "NONCE_KEY",

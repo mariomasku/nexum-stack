@@ -33,6 +33,15 @@ function components_check() {
         [ -z "$releases" ] && continue
         full=$(rebuild_version "$dir" "$releases")
         [ -z "$full" ] && { echo "E|la última versión de la rama de XAMPP-$name"; continue; }
+        # (con el numero entero de su PHP en el nombre: si es el ultimo de su rama, lo demas se pone al dia en su
+        # carpeta, como las X.Y; si hay otro PHP, se unifica, y la ventana lo pregunta)
+        if [ $pinned -eq 1 ] && [ "$name" == "$(php_version "$dir")" ]; then
+            if [ "$full" != "$name" ]; then
+                echo "F|$name|PHP $name → $full: se unifica en XAMPP-$full (Versiones de PHP lo pregunta)"
+                continue
+            fi
+            pinned=0
+        fi
         new=$(stack_versions "$full")
         IFS='|' read -r -a a <<< "$cur"
         IFS='|' read -r -a b <<< "$new"
@@ -259,6 +268,7 @@ function components_update() {
     return $fail
 }
 
+#@incluir comun/componentes/unify_version.sh
 #@incluir comun/componentes/copies_migrate.sh
 #@incluir comun/componentes/clean_size_text.sh
 

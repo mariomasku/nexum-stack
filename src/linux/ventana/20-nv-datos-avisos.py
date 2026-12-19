@@ -219,6 +219,8 @@ class NvDatosAvisos:
         res = super().on_branches(rc, out)
         if self.data:
             self.nv_build_versions()
+            # (con las ramas de php.net: las versiones que se pueden unificar, preguntadas de una en una)
+            GLib.timeout_add(1500, self.nv_unify_offer)
         return res
 
     def nv_broken_load(self):
@@ -398,11 +400,15 @@ class NvDatosAvisos:
         bad = getattr(self, "broken", {}).get(folder)
         if bad:
             items.append(("Reparar (%s dañado)" % ", ".join(bad), lambda: self.nv_repair(inst, bad)))
-        # Actualizar solo si hay un parche mas nuevo y la version se pone al dia en su carpeta (las
-        # lampp-X.Y de antes); sin datos de php.net, se comprueba al pulsar
-        updatable = inst["kind"] != "XAMPP" and inst["php"].rsplit(".", 1)[0] == folder
-        if updatable and (newer or self.nv_branch(inst["php"]) is None
-                          or self.data.get("php2shell", {}).get(folder, ("",))[0] == "vulnerable"):
+        # Unificar: a la carpeta con el número entero de su PHP y lo último de su rama (lampp-8.5 → lampp-8.5.14,
+        # lampp-8.3.37 → lampp-8.3.38). Si no, lo de antes: ponerla al día en su carpeta (las de pila propia; con el
+        # último PHP de su rama, lo demás) o, sin datos de php.net, comprobarlo al pulsar
+        unify = self.nv_unify_target(inst)
+        updatable = inst["kind"] != "XAMPP" and folder in (inst["php"].rsplit(".", 1)[0], inst["php"])
+        if unify:
+            items.append(("Unificar en lampp-%s…" % unify, lambda: self.nv_unify(inst, unify)))
+        elif updatable and (newer or self.nv_branch(inst["php"]) is None or folder == inst["php"]
+                            or self.data.get("php2shell", {}).get(folder, ("",))[0] == "vulnerable"):
             items.append(("Actualizar a PHP %s" % newer if newer else "Buscar parches nuevos",
                           lambda: self.nv_update(folder)))
         elif not updatable:
@@ -493,6 +499,10 @@ class NvDatosAvisos:
                                   ["actualizar", folder] + (["--copia"] if extra.wanted else []),
                                   progress=True, reload_branches=True,
                                   done_text="lampp-%s actualizada a PHP %s" % (folder, res[1]))
+            elif res[0] == "unificar" and len(res) > 1:
+                inst = next((i for i in self.installs() if i["folder"] == folder), None)
+                if inst is not None:
+                    self.nv_unify(inst, res[1])
             elif res[0] == "parche":
                 message(self.win, "lampp-%s no se actualiza en su carpeta" % folder,
                         "Es un parche concreto: instala el nuevo aparte con «Instalar versión…».",
@@ -503,6 +513,129 @@ class NvDatosAvisos:
                         Gtk.MessageType.WARNING)
             return False
         run_quick(["gui-al-dia", folder], checked)
+
+    # --- Unificar: cada versión, en la carpeta con el número entero de su PHP y lo último de su rama ---
+
+    def nv_unify_target(self, inst):
+        """El PHP en cuya carpeta se unifica una versión (lampp-8.5 con la 8.5.14 → 8.5.14; lampp-8.3.37 con la 8.3.38
+        en php.net → 8.3.38; un XAMPP lampp-8.2.4 → el último 8.2), o None: ya está en la suya o no se sabe el último
+        de su rama (sin datos de php.net)."""
+        f = self.nv_branch(inst["php"])
+        latest = rec(f, "gui-ramas", "latest") if f is not None else ""
+        if not re.fullmatch(r"\d+\.\d+\.\d+", latest or "") or not re.fullmatch(r"\d+\.\d+\.\d+", inst["php"] or ""):
+            return None
+        target = latest if ver_tuple(latest) > ver_tuple(inst["php"]) else inst["php"]
+        return None if target == inst["folder"] else target
+
+    def nv_unify_offer(self):
+        """Pregunta, de una en una, por cada versión que se puede unificar y no se ha preguntado con ese PHP (si se
+        dice «Ahora no», vuelve a preguntar con el siguiente parche). Solo con la ventana a la vista, sin tareas ni
+        otra pregunta abierta. Primero las de pila propia con el nombre de la rama, luego las demás y los XAMPP."""
+        if not self.data or self.busy or not self.win.get_visible() or top_modal() is not None:
+            return False
+        try:
+            with open(UNIFY_ASKED_FILE, errors="replace") as fh:
+                asked = {ln.strip() for ln in fh if ln.strip()}
+        except OSError:
+            asked = set()
+        todo = []
+        for inst in self.installs():
+            t = self.nv_unify_target(inst)
+            if t and "%s|%s" % (inst["folder"], t) not in asked:
+                todo.append((inst["kind"] == "XAMPP", inst["folder"] != inst["php"].rsplit(".", 1)[0],
+                             [-x for x in ver_tuple(inst["php"])], inst, t))
+        if not todo:
+            return False
+        *_k, inst, target = min(todo, key=lambda x: x[:3])
+        self.nv_unify(inst, target, offer=True)
+        return False
+
+    def nv_unify(self, inst, target, offer=False):
+        """¿Unificar lampp-<la de antes> en lampp-<target>? Lo que se hace, paso a paso; si cambia la MariaDB, se
+        avisa (las BBDD se copian a la nueva); si la de destino ya tiene BBDD con el mismo nombre, se elige una a una
+        cuál se queda (con su tamaño y cuándo cambió). offer: preguntado solo (con «Ahora no»), y se apunta para no
+        volver a preguntar con ese PHP."""
+        folder = inst["folder"]
+        have = next((i for i in self.installs() if i["folder"] == target), None)
+        own = inst["owner"] == folder
+        dbs = self.data["dbs"].get(folder, []) if own else []
+        active = folder == self.data["active"]
+        branch = target.rsplit(".", 1)[0]
+        if target == inst["php"]:
+            text = "lampp-%s lleva PHP %s: pasa a lampp-%s, con el número entero en el nombre." % (folder, target, target)
+        else:
+            text = "PHP %s es el último parche de la rama %s." % (target, branch)
+        steps = ["lampp-%s ya está instalada" % target if have else
+                 "Se instala PHP %s en lampp-%s (unos minutos; lampp-%s sigue funcionando)" % (target, target, folder),
+                 ("Se le pasan sus %s con sus proyectos" % plural(len(dbs), "BBDD", "BBDD")) if dbs else
+                 ("Usa las BBDD de lampp-%s: no tiene propias que pasar" % inst["owner"]) if not own else
+                 "No tiene BBDD que pasar"]
+        if active:
+            steps.append("Como es la activa, se activa lampp-%s" % target)
+        steps.append("Se desinstala lampp-%s, con una copia de sus BBDD en ~/nexum-backups" % folder)
+        extra = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        # (MariaDB: la de la nueva, si ya está, o la de la pila de su rama; se compara la serie, 11.4 con 11.8)
+        f = self.nv_branch(target)
+        new_maria = have["mariadb"] if have else (rec(f, "gui-ramas", "mariadb") if f is not None else "")
+        old_s, new_s = ".".join((inst["mariadb"] or "").split(".")[:2]), ".".join((new_maria or "").split(".")[:2])
+        if dbs and old_s and new_s and old_s != new_s:
+            extra.pack_start(label("Cambia la MariaDB: lampp-%s lleva la %s y lampp-%s, la %s. Sus BBDD se copian a la "
+                                   "nueva y se siguen cargando igual; las de antes quedan en la copia." % (
+                                       folder, old_s, target, new_s), "aviso-rojo", wrap=True, max_width_chars=60,
+                                   xalign=0), False, False, 0)
+        # Las repetidas: cuál se queda (por defecto, la de la nueva)
+        same = sorted(set(dbs) & set(self.data["dbs"].get(target, []))) if have else []
+        combos = []
+        if same:
+            extra.pack_start(label("Están en las dos: elige cuál se queda", "grupo-titulo", halign=Gtk.Align.START),
+                             False, False, 0)
+
+            def info(v, db):
+                size = self.db_sizes.get((v, db))
+                when = self.data.get("dbdate", {}).get((v, db))
+                parts = [fmt_size(size[0])] if size else []
+                if when:
+                    parts.append("cambiada el %s" % time.strftime("%d/%m/%Y", time.localtime(when[0])))
+                return " (%s)" % ", ".join(parts) if parts else ""
+            grid = Gtk.Grid(column_spacing=12, row_spacing=6)
+            for n, db in enumerate(same):
+                grid.attach(label(db, "nv-mono", halign=Gtk.Align.START), 0, n, 1, 1)
+                c = Gtk.ComboBoxText()
+                c.append("nueva", "la de lampp-%s%s" % (target, info(target, db)))
+                c.append("vieja", "la de lampp-%s%s" % (folder, info(folder, db)))
+                c.set_active_id("nueva")
+                grid.attach(c, 1, n, 1, 1)
+                combos.append((db, c))
+            extra.pack_start(scroll_list(grid, self.win, 260) if len(same) > 6 else grid, False, False, 0)
+        dlg = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.NONE, text="¿Unificar lampp-%s en lampp-%s?" % (folder, target))
+        dlg.get_message_area().pack_start(steps_box(steps, text), False, False, 0)
+        widen(dlg)
+        if extra.get_children():
+            dlg.get_message_area().pack_start(extra, False, False, 0)
+        dlg.add_button("Ahora no" if offer else "Cancelar", Gtk.ResponseType.CANCEL)
+        css(dlg.add_button("Unificar", Gtk.ResponseType.ACCEPT), "verde")
+        dlg.set_default_response(Gtk.ResponseType.ACCEPT)
+        dlg.show_all()
+        resp = run_dialog(dlg)
+        replace = [db for db, c in combos if c.get_active_id() == "vieja"]
+        dlg.destroy()
+        # (preguntado con este PHP: no se vuelve a preguntar hasta que haya otro)
+        try:
+            os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
+            with open(UNIFY_ASKED_FILE, "a") as fh:
+                fh.write("%s|%s\n" % (folder, target))
+        except OSError:
+            pass
+        if resp != Gtk.ResponseType.ACCEPT:
+            # (las demás que queden, después)
+            if offer:
+                GLib.timeout_add(800, self.nv_unify_offer)
+            return
+        self.run_task("Unificando lampp-%s en lampp-%s" % (folder, target),
+                      ["unificar", folder, target] + (["--sustituir", ",".join(replace)] if replace else []),
+                      progress=True, reload_branches=True,
+                      done_text="lampp-%s es ahora lampp-%s" % (folder, target))
 
     def nv_components_dialog(self, only=None):
         """Componentes de cada version en una tabla, con el logotipo de cada uno en color."""

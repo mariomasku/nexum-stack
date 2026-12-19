@@ -108,6 +108,6 @@ out=$(python3 -I -c "$GROUP_FILES_PY$PROJECT_CODE_PY" "$W/proyecto" "$W/grande.t
 check "actualizar-proyecto: un .tar.gz mas grande que el espacio libre no se abre" '[ $rc -ne 0 ] && grep -q "No cabe" <<< "$out" && [ -z "$(ls -A "$W/proyecto")" ]' || echo "$out" | tail -3
 
 if grep -q "^def copy_check(warn=" "$SRC"; then
-    check "ventana: «Cargar como root» en subir una BBDD y en Actualizar proyecto con volcado; copiar una BBDD tuya, como root (1.60.1)" 'grep -qF "extra = copy_check(as_root=True)" "$SRC" && grep -qF "([\"--como-root\"] if as_root else [])" "$SRC" && grep -qF "extra = copy_check(as_root=bool(sql))" "$SRC" && grep -qF "chosen[\"folder\"], \"--como-root\"]" "$SRC" && grep -qF "([\"--desde-fichero\", sql] if sql else [\"--como-root\"])" "$SRC"'
+    check "ventana: «Cargar como root» en Actualizar proyecto con volcado y al llevarlo a otra versión; copiar una BBDD tuya, como root (1.60.1)" 'grep -qF "([\"--como-root\"] if as_root and sql else [])" "$SRC" && grep -qF "extra = copy_check(as_root=bool(sql))" "$SRC" && grep -qF "chosen[\"folder\"], \"--como-root\"]" "$SRC" && grep -qF "        if not sql or w[\"root\"].get_active():" "$SRC"'
 fi
 exit $fail

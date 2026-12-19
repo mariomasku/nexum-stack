@@ -7,6 +7,49 @@
 # por «[linux] » o «[mac] » solo sale en ese sistema (la primera entrada, siempre para los dos). Las
 # líneas que empiezan por # son comentarios de este fichero. El texto va tal cual (sin escapar nada)
 
+1.67.9 (19 dic 2026)
+- «Nueva versión», En otra versión de PHP: en una sola ventana con sus
+  pasos, como Nuevo proyecto. Primero, a qué versión y con qué nombre de
+  BBDD; después, si quieres, una BBDD de producción más nueva y el
+  código de producción (con su git pull y su copia, en casillas). La
+  copia se ve dentro, sin más preguntas.
+- Bases de datos: fuera el recuadro de subir o actualizar una BBDD (y
+  «Importar SQL…» en los proyectos): se hace con Actualizar, en el visor
+  del proyecto. «Nueva BBDD…» sigue arriba.
+- El menú ⋮ de los visores ya no repite lo que tienes a la vista en el de
+  arriba o en el de Proyectos. Si ocultas un botón en «Personalizar los
+  botones», su opción vuelve al menú.
+
+1.67.8 (18 dic 2026)
+- Nuevo proyecto, en una sola ventana, como un instalador: los pasos a
+  la izquierda (repositorio, versión de PHP, dominio, montar, rama, BBDD
+  y código, listo) y cada uno a la derecha. El montaje se ve dentro, sin
+  ventanas aparte. Después de elegir la rama, pregunta por la BBDD y el
+  código de producción (arrástralos o «Saltar»): la BBDD se crea con el
+  nombre que elijas y el código se fusiona sobre el clon.
+[linux] - Nexum ya no se queda bloqueado con una ventana escondida: si
+[linux]   pulsas la ventana principal (o Nuevo proyecto) mientras hay otra
+[linux]   abierta que no deja usarla, como «Montando el proyecto», esa
+[linux]   vuelve encima al momento, en lugar de quedarse detrás sin verse.
+- Borrar un proyecto pregunta por cada BBDD suya, en cada versión de
+  PHP (ninguna marcada). La de la versión activa se borra ya (con copia
+  si la pides); las de otras versiones se marcan y se borran la próxima
+  vez que cargues esa versión.
+- Unificar versiones de PHP: cada versión lleva el número entero de su
+  PHP en el nombre (lampp-8.5.14, nunca lampp-8.5). Al salir un parche
+  de una rama, o si tienes dos de la misma rama, Nexum pregunta si se
+  unifican en la del último PHP: se instala, se le pasan las BBDD con
+  sus proyectos (si cambia la MariaDB, avisa y se copian a la nueva; las
+  que estén en las dos, eliges cuál se queda), se activa si era la
+  activa y la de antes se desinstala con una copia de sus BBDD. Si dices
+  «Ahora no», vuelve a preguntar con el siguiente parche. También en el
+  menú ⋮ de la versión. En la terminal: unificar <versión> <php>.
+- Las versiones con el número entero se ponen al día en su carpeta
+  (Apache, MariaDB y demás) como las de antes.
+- Al montar o cargar un WordPress, DISALLOW_FILE_MODS de producción se
+  comenta en su wp-config.php: en local se puede actualizar WordPress,
+  sus plugins y sus temas.
+
 1.67.7 (18 dic 2026)
 - Nuevo proyecto: en el primer paso, el botón azul «Añadir BBDD y
   Código (opcional)» despliega dos zonas donde arrastrar (o elegir)

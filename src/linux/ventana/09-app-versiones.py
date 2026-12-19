@@ -167,17 +167,80 @@ class AppVersiones:
         outer.show_all()
         return outer
 
-    # --- Montar nuevo proyecto: asistente de tres pasos (clon, versión de PHP y BBDD) ---
+    # --- Montar nuevo proyecto: el asistente, en una sola ventana con sus pasos a la izquierda (como un instalador):
+    # el repositorio, la versión de PHP y el dominio; montarlo (clon y carga, con su avance dentro); en qué rama se
+    # empieza a trabajar; la BBDD y el código de producción (opcionales: actualizar-proyecto) y, al final, cómo ha quedado
+
+    NP_STEPS = ["Repositorio", "Versión de PHP", "Dominio", "Montar", "Rama", "BBDD y código", "Listo"]
+
+    # (lo común de los asistentes en una sola ventana: este y el de llevar un proyecto a otra versión de PHP)
+
+    def wizard_side(self, names):
+        """Los pasos de un asistente, a la izquierda. Devuelve (la caja, [(número, nombre)]) para wizard_mark."""
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_end=20, margin_top=4)
+        rows = []
+        for n, name in enumerate(names, 1):
+            row = Gtk.Box(spacing=8)
+            mark = label(str(n), "np-paso-num")
+            mark.set_size_request(22, -1)
+            text = label(name, halign=Gtk.Align.START)
+            row.pack_start(mark, False, False, 0)
+            row.pack_start(text, False, False, 0)
+            side.pack_start(row, False, False, 0)
+            rows.append((mark, text))
+        return side, rows
+
+    def wizard_mark(self, rows, page):
+        """El paso de ahora, resaltado, y los hechos con ✓ (el último, hecho en cuanto se llega)."""
+        for n, (mark, text) in enumerate(rows, 1):
+            done = n < page or n == page == len(rows)
+            mark.set_label("✓" if done else str(n))
+            for wdg in (mark, text):
+                for c in ("nv-verde", "nv-tenue", "grupo-titulo"):
+                    wdg.get_style_context().remove_class(c)
+                css(wdg, "nv-verde" if done else "grupo-titulo" if n == page else "nv-tenue")
+
+    def wizard_fit(self, stack, win):
+        """La ventana, al alto del paso cuando acaba el cambio: Gtk.Window no encoge sola."""
+        if isinstance(win, Gtk.Window) and win is not self.win:
+            GLib.timeout_add(stack.get_transition_duration() + 60, lambda: (win.resize(win.get_size()[0], 1), False)[1])
+
+    def wizard_free(self, *boxes):
+        """Las tareas que van en esas cajas, cerradas (destruidas, no solo quitadas: así la cola lo sabe y sigue)."""
+        for box in boxes:
+            for child in box.get_children():
+                child.destroy()
+
+    def wizard_task(self, w, box, title, args, done, **kw):
+        """Una tarea con su avance dentro de un asistente (en box, sin ventana propia). done(bien) al acabar. (Las de
+        antes del asistente tienen que estar ya cerradas: hasta entonces, la cola no lanza la siguiente; por eso se
+        lanza después, cuando la cola ya lo sabe.)"""
+        w["running"] = True
+
+        def finished(ok, *_):
+            w["running"] = False
+            GLib.idle_add(lambda: (done(ok), False)[1])
+
+        def launch():
+            self.run_task(title, args, embed=box, on_done=finished, **kw)
+            box.show_all()
+            return False
+        GLib.idle_add(launch)
 
     def build_new_project(self):
         w = {}
         self.np = w
-        outer = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14), "asistente")
-        w["step"] = label("", "asistente-paso")
-        outer.pack_start(w["step"], False, False, 0)
+        outer = css(Gtk.Box(spacing=0), "asistente")
+        side, w["side"] = self.wizard_side(self.NP_STEPS)
+        outer.pack_start(side, False, False, 0)
+        outer.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_start=20)
+        outer.pack_start(main, True, True, 0)
+        w["step"] = label("", "asistente-paso", halign=Gtk.Align.START)
+        main.pack_start(w["step"], False, False, 0)
         w["stack"] = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
                                vhomogeneous=False, interpolate_size=True)
-        outer.pack_start(w["stack"], False, False, 0)
+        main.pack_start(w["stack"], True, True, 0)
 
         # 1. Repositorio y carpeta: de los de GitHub (pestaña Repositorios) o la dirección de otro
         p1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -204,7 +267,6 @@ class AppVersiones:
         p1.pack_start(label("Se clona con tu usuario (sin sudo). Los de la lista, por SSH con tu clave; "
                             "una dirección https de un privado de GitHub, GitLab o Bitbucket se prueba sola "
                             "por SSH.", "dim-label", wrap=True), False, False, 0)
-        p1.pack_start(self.new_project_extra(), False, False, 0)
         w["err1"] = label("", "aviso-rojo", wrap=True)
         p1.pack_start(w["err1"], False, False, 0)
         w["stack"].add_named(p1, "1")
@@ -233,11 +295,6 @@ class AppVersiones:
         p2.pack_start(label("¿En qué versión de PHP quieres crear el proyecto?"), False, False, 0)
         w["versions"] = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         p2.pack_start(w["versions"], False, False, 0)
-        # (sin volcado, se monta sin BBDD: lo que pasa con la web; con él, si su nombre ya está en esa versión)
-        w["nodb_note"] = label("", "aviso", wrap=True)
-        p2.pack_start(w["nodb_note"], False, False, 0)
-        w["err2"] = label("", "aviso-rojo", wrap=True)
-        p2.pack_start(w["err2"], False, False, 0)
         w["stack"].add_named(p2, "2")
 
         # 3. El dominio de producción: falsearlo en este equipo (como en Dominios y hosts) o no
@@ -260,43 +317,42 @@ class AppVersiones:
         p4.pack_start(w["err4"], False, False, 0)
         w["stack"].add_named(p4, "3")
 
-        # Botones: Cancelar a la izquierda; Atrás y Siguiente (o Montar proyecto) a la derecha
+        # 4. Montarlo: su avance, aquí dentro (la tarea, sin ventana propia)
+        w["task_box"] = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        w["stack"].add_named(w["task_box"], "4")
+        # 5. En qué rama se empieza a trabajar (nv_branch_form)
+        w["branch_box"] = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        w["stack"].add_named(w["branch_box"], "5")
+        # 6. La BBDD y el código de producción (opcionales) y, al pulsar, su avance
+        w["stack"].add_named(self.new_project_extra(), "6")
+        # 7. Cómo ha quedado
+        w["done_box"] = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        w["stack"].add_named(w["done_box"], "7")
+
+        # Botones: a la izquierda Cancelar (o Más tarde, Saltar); a la derecha Atrás y Siguiente (o lo de ese paso)
         nav = Gtk.Box(spacing=8)
-        cancel = Gtk.Button(label="Cancelar")
-        cancel.connect("clicked", lambda *_: self.toggle_new_project(False))
-        nav.pack_start(cancel, False, False, 0)
+        w["cancel"] = Gtk.Button(label="Cancelar")
+        w["cancel"].connect("clicked", lambda *_: self.new_project_skip())
+        nav.pack_start(w["cancel"], False, False, 0)
         w["next"] = css(Gtk.Button(label="Siguiente"), "verde")
         w["next"].connect("clicked", lambda *_: self.new_project_go(1))
         nav.pack_end(w["next"], False, False, 0)
         w["back"] = Gtk.Button(label="Atrás")
         w["back"].connect("clicked", lambda *_: self.new_project_go(-1))
         nav.pack_end(w["back"], False, False, 0)
-        outer.pack_start(nav, False, False, 0)
+        main.pack_start(nav, False, False, 0)
         return outer
 
     def new_project_extra(self):
-        """Paso 1: la BBDD y el código de producción (opcionales), plegados tras un botón para no llenar la primera
-        pantalla. Con el volcado se pregunta el nombre de la BBDD nueva (sin él, el proyecto se monta sin BBDD) y el
-        código se fusiona sobre el clon antes de cargarlo (montar-proyecto --codigo)."""
+        """Paso 6: la BBDD y el código de producción, arrastrados o elegidos (los dos opcionales). Con el volcado, el
+        nombre de su BBDD nueva (propuesto por la carpeta); el código se fusiona sobre el clon, en la rama elegida.
+        Debajo, al pulsar «Actualizar el proyecto», su avance (actualizar-proyecto)."""
         w = self.np
         w["dump"] = w["code"] = ""
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=6)
-        head = Gtk.Box(spacing=6)
-        # (en azul, resaltado: se ve aunque esté plegado)
-        btn = css(Gtk.Button(can_focus=True, valign=Gtk.Align.CENTER), "nv-azul")
-        inner = Gtk.Box(spacing=6)
-        arrow = icon("pan-end-symbolic")
-        inner.pack_start(icon("list-add-symbolic"), False, False, 0)
-        inner.pack_start(Gtk.Label(label="Añadir BBDD y Código (opcional)"), False, False, 0)
-        inner.pack_start(arrow, False, False, 0)
-        btn.add(inner)
-        btn.set_tooltip_text("Desplegar")
-        head.pack_start(btn, False, False, 0)
-        # (plegado, lo elegido al lado del botón)
-        w["extra_note"] = label("", "dim-label", "subtitulo", ellipsize=3)
-        head.pack_start(w["extra_note"], True, True, 0)
-        box.pack_start(head, False, False, 0)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         inside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        inside.pack_start(label("¿Le pasas la BBDD y el código de producción? Arrástralos o elígelos (los dos son "
+                                "opcionales); si no, «Saltar».", "dim-label", wrap=True, xalign=0), False, False, 0)
 
         def set_sql(path):
             why = ""
@@ -312,7 +368,7 @@ class AppVersiones:
             if path and not ok:
                 why, path = "Tiene que ser un .zip, un .tar.gz o una carpeta", ""
             w["code"] = path
-            self.new_project_extra_note()
+            self.new_project_check()
             return why
         zone, w["put_sql"] = self.nv_drop_zone("Base de datos de producción", ".sql, .gz o .zip",
                                                "drive-multidisk-symbolic", [("Elegir fichero…", False)], set_sql)
@@ -334,37 +390,14 @@ class AppVersiones:
         inside.pack_start(zone, False, False, 0)
         inside.pack_start(label("La BBDD se crea con ese nombre y se carga como root, sin DEFINER. El código se fusiona "
                                 "sobre el clon: lo que traiga sustituye a lo del repositorio y queda como cambios sin "
-                                "commit.",
-                                "dim-label", wrap=True, halign=Gtk.Align.START), False, False, 0)
-        rev = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, transition_duration=REVEAL_MS)
-        rev.add(inside)
-        box.pack_start(rev, False, False, 0)
-        w["extra_rev"] = rev
-
-        def shrink(r, _p):
-            # (plegado, la ventana vuelve a su alto: Gtk.Window no encoge sola)
-            win = r.get_toplevel()
-            if not r.get_child_revealed() and isinstance(win, Gtk.Window) and win is not self.win:
-                win.resize(win.get_size()[0], 1)
-        rev.connect("notify::child-revealed", shrink)
-
-        def toggle(*_):
-            self.new_project_extra_open(not rev.get_reveal_child())
-        btn.connect("clicked", toggle)
-        w["extra_arrow"], w["extra_btn"] = arrow, btn
-        return box
-
-    def new_project_extra_open(self, on):
-        w = self.np
-        w["extra_rev"].set_reveal_child(on)
-        set_icon(w["extra_arrow"], "pan-down-symbolic" if on else "pan-end-symbolic")
-        w["extra_btn"].set_tooltip_text("Plegar" if on else "Desplegar")
-        self.new_project_extra_note()
-
-    def new_project_extra_note(self):
-        w = self.np
-        names = [os.path.basename(p.rstrip("/")) for p in (w["dump"], w["code"]) if p]
-        w["extra_note"].set_label("· " + ", ".join(names) if names and not w["extra_rev"].get_reveal_child() else "")
+                                "commit.", "dim-label", wrap=True, xalign=0), False, False, 0)
+        w["err6"] = label("", "aviso-rojo", wrap=True, xalign=0)
+        inside.pack_start(w["err6"], False, False, 0)
+        page.pack_start(inside, False, False, 0)
+        w["extra_inside"] = inside
+        w["extra_task"] = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(w["extra_task"], True, True, 0)
+        return page
 
     def new_project_dump(self, path):
         """El volcado de la BBDD nueva: con él, su nombre (propuesto por la carpeta mientras no se escriba otro)."""
@@ -373,7 +406,6 @@ class AppVersiones:
         w["db_row"].set_visible(bool(path))
         if path and w.get("db_auto", True):
             self.new_project_db_guess()
-        self.new_project_extra_note()
         self.new_project_check()
 
     def new_project_db_guess(self):
@@ -386,10 +418,13 @@ class AppVersiones:
 
     def toggle_new_project(self, show):
         w = self.np
+        # (con un proyecto montándose o a medias, al volver a abrirlo sigue donde estaba)
+        if show and w.get("flow"):
+            self.new_proj_rev.set_reveal_child(True)
+            return
         if show:
             w["put_sql"]("")
             w["put_code"]("")
-            self.new_project_extra_open(False)
             w["repo"].set_text("")
             w["repo_note"].set_label("")
             w["fake"].set_active(False)
@@ -404,6 +439,10 @@ class AppVersiones:
             w["db_auto"] = True
             w["kind"] = ""
             w["version"] = None
+            w["failed"] = False
+            for box in (w["task_box"], w["branch_box"], w["done_box"], w["extra_task"]):
+                clear(box)
+            w["extra_inside"].show()
             w["stack"].set_visible_child_name("1")
             # (show_all no le llega: tiene no_show_all)
             self.new_proj_rev.get_child().show_all()
@@ -419,15 +458,25 @@ class AppVersiones:
         return int(self.np["stack"].get_visible_child_name() or "1")
 
     def new_project_check(self):
-        """Comprueba el paso en el que está el asistente: activa Siguiente y explica lo que falta."""
+        """El paso en el que está el asistente: sus pasos a la izquierda, sus botones y, si falta algo, qué."""
         w = self.np
         page = self.new_project_page()
-        nodb = not w.get("dump")
-        titles = {1: "Paso 1 de 3: el repositorio", 2: "Paso 2 de 3: versión de PHP",
-                  3: "Paso 3 de 3: dominio de producción"}
-        w["step"].set_label(titles[page])
-        w["back"].set_visible(page > 1)
-        w["next"].set_label("Montar proyecto" if page == 3 else "Siguiente")
+        titles = {1: "¿De qué repositorio?", 2: "¿En qué versión de PHP?", 3: "¿Falsear su dominio de producción?",
+                  4: "Montando el proyecto", 5: "¿En qué rama empiezas a trabajar?", 6: "La BBDD y el código de producción",
+                  7: "Listo"}
+        w["step"].set_label("Paso %d de %d: %s" % (page, len(self.NP_STEPS), titles[page]))
+        self.wizard_mark(w["side"], page)
+        busy_step = page == 4 and not w.get("failed")
+        running = bool(w.get("running"))
+        # Los botones de cada paso
+        w["back"].set_visible(page in (2, 3))
+        w["cancel"].set_visible(page in (1, 2, 3, 5, 6) and not running or (page == 4 and w.get("failed")))
+        w["cancel"].set_label({5: "Más tarde", 6: "Saltar"}.get(page, "Cerrar" if page == 4 else "Cancelar"))
+        w["next"].set_visible(page in (1, 2, 3, 5, 6, 7) and not running)
+        w["next"].set_label({3: "Montar proyecto", 5: "Empezar a trabajar", 6: "Actualizar el proyecto",
+                             7: "Cerrar"}.get(page, "Siguiente"))
+        if busy_step:
+            w["next"].hide()
         ok, err = True, ""
         if page == 1:
             url, folder = w["url"].get_text().strip(), w["folder"].get_text().strip()
@@ -444,28 +493,13 @@ class AppVersiones:
                                   if folder else "")
             elif os.path.lexists(os.path.join(HTDOCS, folder)):
                 ok, err = False, "Ya existe /opt/htdocs/%s: elige otro nombre" % folder
-            elif not nodb and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}", w["db"].get_text().strip()):
-                ok, err = False, ("El nombre de la BBDD solo puede llevar letras sin acentos, números, _ y -"
-                                  if w["db"].get_text().strip() else "Pon el nombre de la BBDD nueva")
             w["err1"].set_label(err)
             w["err1"].set_visible(bool(err))
         elif page == 2:
             ok = bool(w.get("version"))
-            db = w["db"].get_text().strip()
-            have = self.data["dbs"].get(w.get("version") or "", []) if self.data else []
-            # Sin volcado, sin BBDD: un WordPress o una tienda se montan igual, pero no abren hasta tener la suya (se
-            # dice, sin impedirlo). Con él, su nombre no puede estar ya en esa versión
-            w["nodb_note"].set_label(self.new_project_nodb_note() if nodb else "")
-            w["nodb_note"].set_visible(nodb)
-            if not nodb and db.lower() in (d.lower() for d in have):
-                ok, err = False, ("lampp-%s ya tiene una BBDD %s: elige otra versión o vuelve atrás y cambia el "
-                                  "nombre" % (w["version"], db))
-            w["err2"].set_label(err)
-            w["err2"].set_visible(bool(err))
-        if page == 3:
+        elif page == 3:
             dom = w["domain"].get_text().strip().lower()
             w["domain"].set_sensitive(w["fake"].get_active())
-            ok, err = True, ""
             # (un vhost de ese dominio que lleva a otra carpeta: nuevo-dominio no lo toca y pararía a mitad;
             # uno que ya lleva a esta, se usa)
             folder = w["folder"].get_text().strip()
@@ -480,7 +514,21 @@ class AppVersiones:
                                      else "una carpeta de fuera de /opt/htdocs"))
             w["err4"].set_label(err)
             w["err4"].set_visible(bool(err))
-        busy_guard(w["next"], self.busy).set_sensitive(ok)
+        elif page == 5:
+            ok = w.get("branch_ok", True)
+        elif page == 6:
+            db = w["db"].get_text().strip()
+            have = self.data["dbs"].get(w.get("version") or "", []) if self.data else []
+            if not (w["dump"] or w["code"]):
+                ok = False
+            elif w["dump"] and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}", db):
+                ok, err = False, ("El nombre de la BBDD solo puede llevar letras sin acentos, números, _ y -"
+                                  if db else "Pon el nombre de la BBDD nueva")
+            elif w["dump"] and db.lower() in (d.lower() for d in have):
+                ok, err = False, "lampp-%s ya tiene una BBDD %s: elige otro nombre" % (w["version"], db)
+            w["err6"].set_label(err)
+            w["err6"].set_visible(bool(err))
+        busy_guard(w["next"], self.busy and page <= 3).set_sensitive(ok)
 
     def new_project_nodb_note(self):
         """Sin BBDD: lo que pasa con la web (si es de la lista de GitHub, se sabe si es un WordPress o una tienda;
@@ -488,22 +536,62 @@ class AppVersiones:
         w = self.np
         name = (w["url"].get_text().strip().lower() + " " + w["folder"].get_text().strip().lower())
         kind = w.get("kind") or ("ps" if "prestashop" in name else "wp" if re.search(r"wordpress|\bwp[-_]", name) else "")
-        then = ("Añádela arriba (paso 1) o súbela después en Bases de datos («Subir o actualizar una BBDD»), eligiendo este proyecto, y "
-                "se vincula sola.")
+        then = "Pásasela cuando quieras con «Actualizar», en el visor del proyecto."
         if kind == "wp":
-            return "Es un WordPress: se monta igual, pero la web no funcionará hasta que tenga su BBDD. " + then
+            return "Es un WordPress: la web no funcionará hasta que tenga su BBDD. " + then
         if kind == "ps":
-            return "Es una tienda PrestaShop: se monta igual, pero la web no funcionará hasta que tenga su BBDD. " + then
-        return ("Se clona y se carga sin ninguna BBDD vinculada. Si es un WordPress o una tienda PrestaShop, la web "
-                "no funcionará hasta que tenga su BBDD. " + then)
+            return "Es una tienda PrestaShop: la web no funcionará hasta que tenga su BBDD. " + then
+        return "Sin BBDD vinculada. Si es un WordPress o una tienda PrestaShop, la web no funcionará hasta que tenga la suya. " + then
+
+    def new_project_show(self, page):
+        """A ese paso (la ventana, a su alto cuando acaba el cambio: Gtk.Window no encoge sola)."""
+        w = self.np
+        w["stack"].set_visible_child_name(str(page))
+        self.new_project_check()
+        self.wizard_fit(w["stack"], self.new_proj_rev.get_toplevel())
+
+    def new_project_skip(self):
+        """El botón de la izquierda: Cancelar (pasos 1 a 3), Más tarde (la rama), Saltar (la BBDD y el código) o
+        Cerrar (si el montaje ha fallado)."""
+        page = self.new_project_page()
+        if page == 5:
+            self.new_project_extra_show()
+        elif page == 6:
+            self.new_project_done()
+        else:
+            self.new_project_close()
+
+    def new_project_delete(self):
+        """La ventana del asistente, cerrada: con una tarea suya en marcha sigue (al volver a abrirla, donde estaba);
+        si no, se acaba."""
+        if self.np.get("running"):
+            self.toggle_new_project(False)
+        else:
+            self.new_project_close()
+
+    def new_project_close(self):
+        w = self.np
+        w["flow"] = False
+        # (las tareas que iban dentro, cerradas: la cola sigue con la siguiente)
+        self.new_project_free()
+        self.toggle_new_project(False)
 
     def new_project_go(self, step):
         w = self.np
-        page = self.new_project_page() + step
-        if page == 4:
+        page = self.new_project_page()
+        if page == 3 and step > 0:
             self.new_project_run()
             return
-        page = max(1, page)
+        if page == 5:
+            self.new_project_branch_go()
+            return
+        if page == 6:
+            self.new_project_extra_run()
+            return
+        if page == 7:
+            self.new_project_close()
+            return
+        page = max(1, page + step)
         if page == 2:
             clear(w["versions"])
             insts = sorted(self.installs(), key=lambda i: [int(x) for x in re.findall(r"\d+", i["php"])],
@@ -526,66 +614,174 @@ class AppVersiones:
                 w["version"] = insts[0]["folder"]
                 first.set_active(True)
             w["versions"].show_all()
-        w["stack"].set_visible_child_name(str(page))
+        self.new_project_show(page)
+
+    def new_project_task(self, box, title, args, done, **kw):
+        """Una tarea con su avance dentro del asistente (en box, sin ventana propia). done(bien) al acabar."""
+        self.new_project_free()
+        self.wizard_task(self.np, box, title, args, done, **kw)
         self.new_project_check()
-        # (la ventana, al alto del paso nuevo cuando acaba el cambio: Gtk.Window no encoge sola)
-        win = self.new_proj_rev.get_toplevel()
-        if isinstance(win, Gtk.Window) and win is not self.win:
-            GLib.timeout_add(w["stack"].get_transition_duration() + 60,
-                             lambda: (win.resize(win.get_size()[0], 1), False)[1])
+
+    def new_project_free(self):
+        """Las tareas del asistente que ya han acabado, cerradas (la cola sigue: si no, la siguiente esperaba)."""
+        w = self.np
+        self.wizard_free(w["task_box"], w["extra_task"])
 
     def new_project_run(self):
+        """Paso 4: se clona y se carga sin BBDD (la BBDD, si se quiere, en el paso 6) y, si se ha pedido, se falsea su
+        dominio; con el avance aquí dentro. Al acabar bien, la rama."""
         w = self.np
         url, folder = w["url"].get_text().strip(), w["folder"].get_text().strip()
-        version, db = w["version"], w["db"].get_text().strip()
-        dump, code = w["dump"], w["code"]
-        nodb = not dump
-        args = ["montar-proyecto", url, folder, version] + (["--sin-bd"] if nodb else [db] + ([dump] if dump else [])) \
-            + (["--codigo", code] if code else [])
-        with_db = "sin BBDD" if nodb else "con la BBDD %s" % db
+        version = w["version"]
         domain = w["domain"].get_text().strip().lower() if w["fake"].get_active() else ""
+        w["flow"], w["failed"], w["folder_done"], w["domain_done"] = True, False, folder, domain
+        self.new_project_show(4)
 
-        def faked(ok, *_):
-            if ok:
-                self.toast("%s, con %s falseado en este equipo" % (folder, domain))
+        def faked(ok):
+            if not ok:
+                w["domain_done"] = ""
+            self.nv_branch_ask(folder)
 
-        def done(ok, *_):
-            if ok:
-                self.toggle_new_project(False)
-                self.toast("Proyecto nuevo montado: %s en lampp-%s %s" % (folder, version, with_db))
-                # (después, si se ha pedido, su dominio de producción falseado; y la primera vez, en qué rama
-                # se empieza a trabajar)
-                if domain:
-                    GLib.idle_add(lambda: self.run_task("Falseando %s para %s" % (domain, folder),
-                                                        ["nuevo-dominio", domain, folder], auto_close=True,
-                                                        done_text="%s falseado: se abre en local" % domain,
-                                                        on_done=lambda *a: (faked(*a), self.nv_branch_ask(folder)))
-                                  and False)
-                else:
-                    GLib.idle_add(lambda: self.nv_branch_ask(folder) and False)
-        self.run_task("Montando el proyecto %s" % folder, args, progress=True,
-                      done_text="%s está clonado y cargado en lampp-%s %s" % (
-                          folder, version, "(sin BBDD)" if nodb else "y con su BBDD %s" % db),
-                      on_done=done)
+        def mounted(ok):
+            if not ok:
+                w["failed"] = True
+                self.new_project_check()
+                return
+            self.toast("Proyecto nuevo montado: %s en lampp-%s" % (folder, version))
+            if domain:
+                self.new_project_task(w["task_box"], "Falseando %s para %s" % (domain, folder),
+                                      ["nuevo-dominio", domain, folder], faked,
+                                      done_text="%s falseado: se abre en local" % domain)
+            else:
+                self.nv_branch_ask(folder)
+        self.new_project_task(w["task_box"], "Montando el proyecto %s" % folder,
+                              ["montar-proyecto", url, folder, version, "--sin-bd"], mounted, progress=True,
+                              done_text="%s está clonado y cargado en lampp-%s" % (folder, version))
 
     # --- La primera vez, al acabar de montarlo: en qué rama se empieza a trabajar (y abrirlo en VS Code) ---
 
     def nv_branch_ask(self, folder):
-        """Proyecto recién montado: sus ramas (gui-ramas-proyecto, solo lee) y el diálogo «¿En qué rama empiezas a
-        trabajar?»."""
+        """Proyecto recién montado: sus ramas (gui-ramas-proyecto, solo lee) y «¿En qué rama empiezas a trabajar?»: en
+        el asistente de Nuevo proyecto, su paso 5; si no, en su diálogo."""
         def got(_rc, out):
             lines = parse_lines(out)
             f = {ln[0]: ln for ln in lines}
             branches = [ln for ln in lines if ln[0] == "R" and len(ln) >= 4 and ln[1]]
-            self.nv_branch_dialog(folder, f, branches)
+            w = getattr(self, "np", None)
+            if w and w.get("flow") and w.get("folder_done") == folder:
+                self.new_project_branch(folder, f, branches)
+            else:
+                self.nv_branch_dialog(folder, f, branches)
             return False
         run_quick(["gui-ramas-proyecto", folder], got)
 
-    def nv_branch_dialog(self, folder, f, branches):
+    def new_project_branch(self, folder, f, branches):
+        """Paso 5 del asistente: la rama (nv_branch_form), aquí dentro."""
+        w = self.np
+        # (el montaje ya ha acabado: su avance, cerrado)
+        self.new_project_free()
+        box = w["branch_box"]
+        clear(box)
+
+        def set_ok(ok):
+            w["branch_ok"] = ok
+            if self.new_project_page() == 5:
+                self.new_project_check()
+        form, w["branch_choice"] = self.nv_branch_form(folder, f, branches, set_ok)
+        box.pack_start(form, False, False, 0)
+        w["branch_err"] = label("", "aviso-rojo", wrap=True, xalign=0)
+        w["branch_err"].set_no_show_all(True)
+        box.pack_start(w["branch_err"], False, False, 0)
+        box.show_all()
+        self.new_project_show(5)
+        form.nv_update()
+
+    def new_project_branch_go(self):
+        """«Empezar a trabajar»: la rama (rama-proyecto) y VS Code; después, la BBDD y el código."""
+        w = self.np
+        branch, is_new, fine, open_code = w["branch_choice"]()
+        if fine is not True:
+            return
+        w["branch_done"] = branch
+        w["next"].set_sensitive(False)
+
+        def done(ok, out):
+            if ok:
+                self.new_project_extra_show()
+            else:
+                w["branch_err"].set_label("No se ha podido cambiar de rama: %s" % (
+                    (out or "").strip().splitlines()[-1] if (out or "").strip() else "sin respuesta"))
+                w["branch_err"].show()
+                w["next"].set_sensitive(True)
+        self.nv_branch_switch(w["folder_done"], branch, is_new, open_code, done=done)
+
+    def new_project_extra_show(self):
+        """Paso 6: la BBDD y el código (con el nombre de la BBDD propuesto por la carpeta)."""
+        w = self.np
+        w["extra_inside"].show()
+        self.new_project_show(6)
+
+    def new_project_extra_run(self):
+        """«Actualizar el proyecto»: actualizar-proyecto con la BBDD nueva (creada con el volcado, como root) y el
+        código fusionado sobre el clon, con su avance aquí dentro. Después, cómo ha quedado."""
+        w = self.np
+        folder, db, dump, code = w["folder_done"], w["db"].get_text().strip(), w["dump"], w["code"]
+        args = ["actualizar-proyecto", folder]
+        if code:
+            args += ["--codigo", code, "--modo", "fusionar"]
+        if dump:
+            args += ["--bd", dump, "--base", db, "--crear-base", "--como-root"]
+        w["extra_db"], w["extra_code"] = (db if dump else ""), code
+        w["extra_inside"].hide()
+
+        def done(ok):
+            if ok:
+                self.new_project_done()
+            else:
+                w["extra_inside"].show()
+                self.new_project_check()
+
+        def go(_pwd=None):
+            self.new_project_task(w["extra_task"], "Actualizando %s" % folder, args, done, progress=True,
+                                  env=self.db_env() if dump else None, done_text="%s actualizado" % folder)
+        if dump:
+            self.check_db_access(go)
+        else:
+            go()
+
+    def new_project_done(self):
+        """Paso 7: cómo ha quedado el proyecto."""
+        w = self.np
+        self.new_project_free()
+        box = w["done_box"]
+        clear(box)
+        folder = w["folder_done"]
+        lines = ["Montado en %s/%s, con lampp-%s." % (HTDOCS, folder, w["version"])]
+        if w.get("branch_done"):
+            lines.append("Trabajas en la rama %s." % w["branch_done"])
+        if w.get("extra_db"):
+            lines.append("Su BBDD es %s, con el volcado de producción." % w["extra_db"])
+        if w.get("extra_code"):
+            lines.append("Con el código de producción fusionado (sale en git status).")
+        if w.get("domain_done"):
+            lines.append("%s, falseado: se abre en local." % w["domain_done"])
+        for text in lines:
+            row = Gtk.Box(spacing=8)
+            row.pack_start(label("✓", "nv-verde"), False, False, 0)
+            row.pack_start(label(text, wrap=True, xalign=0), False, False, 0)
+            box.pack_start(row, False, False, 0)
+        if not w.get("extra_db"):
+            box.pack_start(label(self.new_project_nodb_note(), "aviso", wrap=True, xalign=0), False, False, 0)
+        box.show_all()
+        w["flow"] = False
+        self.new_project_show(7)
+
+    def nv_branch_form(self, folder, f, branches, set_ok):
         """La rama en la que ha quedado el clon (la predeterminada) y las demás, locales y de origin: elegir una que
         ya existe o crear una nueva a partir de la actual, y la casilla de abrirlo en Visual Studio Code (marcada si
-        está instalado). «Empezar a trabajar»: rama-proyecto (con tu usuario) y, después, VS Code. «Más tarde»: se
-        queda en la predeterminada y no se hace nada más."""
+        está instalado). Va en el diálogo «¿En qué rama empiezas a trabajar?» y en el paso de la rama del asistente de
+        Nuevo proyecto. set_ok(bool): si se puede pulsar «Empezar a trabajar». Devuelve (la caja, choice), y choice()
+        da (rama o None si se queda en la actual, es nueva, True o el motivo si no vale, abrir en VS Code)."""
         path = os.path.join(HTDOCS, folder)
         g = f.get("G", ["G", "2", "sin respuesta del instalador"])
         is_git = len(g) >= 2 and g[1] == "1"
@@ -599,19 +795,16 @@ class AppVersiones:
             names.insert(0, current)
         # (la actual, la primera)
         branches.sort(key=lambda b: b[1] != current)
-        dlg = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.QUESTION,
-                                buttons=Gtk.ButtonsType.NONE, text="¿En qué rama empiezas a trabajar?")
+        extra = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         if is_git:
-            dlg.format_secondary_text(
-                "«%s» está montado%s. Sigue en ella, elige otra del repositorio o crea una rama nueva a partir de "
-                "ella para empezar a trabajar." % (folder, " en la rama %s (la predeterminada del repositorio)"
-                                                   % current if current else ", sin ninguna rama elegida"))
+            intro = ("«%s» está montado%s. Sigue en ella, elige otra del repositorio o crea una rama nueva a partir de "
+                     "ella para empezar a trabajar." % (folder, " en la rama %s (la predeterminada del repositorio)"
+                                                        % current if current else ", sin ninguna rama elegida"))
         else:
             why = g[2] if len(g) >= 3 and g[2] and g[1] == "2" else ""
-            dlg.format_secondary_text("«%s» está montado, pero no es un repositorio git%s: no tiene ramas. Puedes "
-                                      "abrirlo ya en Visual Studio Code." % (folder, " (%s)" % why if why else ""))
-        widen(dlg)
-        extra = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            intro = ("«%s» está montado, pero no es un repositorio git%s: no tiene ramas. Puedes abrirlo ya en Visual "
+                     "Studio Code." % (folder, " (%s)" % why if why else ""))
+        extra.pack_start(label(intro, "dim-label", wrap=True, max_width_chars=60, xalign=0), False, False, 0)
         exist = new = combo = entry = None
         err = label("", "aviso-rojo", wrap=True, max_width_chars=60)
         err.set_no_show_all(True)
@@ -649,32 +842,25 @@ class AppVersiones:
                                    margin_start=24), False, False, 0)
         holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=8)
         extra.pack_start(holder, False, False, 0)
-        dlg.get_message_area().pack_start(extra, False, False, 0)
-        dlg.add_button("Más tarde", Gtk.ResponseType.CANCEL)
-        ok = css(dlg.add_button("Empezar a trabajar", Gtk.ResponseType.ACCEPT), "verde")
-        dlg.set_default_response(Gtk.ResponseType.ACCEPT)
-        if entry is not None:
-            entry.set_activates_default(True)
 
         def choice():
-            """(rama, es nueva, se puede): la rama a la que se cambia (None si se queda en la actual)."""
             if not is_git or changes:
-                return None, False, True
+                return None, False, True, code.get_active()
             if new.get_active():
                 name = entry.get_text().strip()
                 if not name:
-                    return None, True, False
+                    return None, True, False, code.get_active()
                 if not branch_name_ok(name):
                     return name, True, "«%s» no vale como nombre de rama: sin espacios ni ~ ^ : ? * [ \\, sin .. y " \
-                        "sin - ni / al principio ni / o punto al final" % name
+                        "sin - ni / al principio ni / o punto al final" % name, code.get_active()
                 if name in names:
-                    return name, True, "Ya hay una rama %s: elígela de la lista de arriba" % name
-                return name, True, True
+                    return name, True, "Ya hay una rama %s: elígela de la lista de arriba" % name, code.get_active()
+                return name, True, True, code.get_active()
             chosen = combo.get_active_id()
-            return (None if not chosen or chosen == current else chosen), False, True
+            return (None if not chosen or chosen == current else chosen), False, True, code.get_active()
 
         def update(*_):
-            branch, is_new, fine = choice()
+            branch, is_new, fine, _code = choice()
             if combo is not None:
                 combo.set_sensitive(not changes and exist.get_active())
                 entry.set_sensitive(not changes and new.get_active())
@@ -697,33 +883,64 @@ class AppVersiones:
                 holder.remove(child)
             holder.pack_start(steps_box(steps), False, False, 0)
             holder.show_all()
-            ok.set_sensitive(fine is True and (bool(branch) or code.get_active()))
+            set_ok(fine is True and (bool(branch) or code.get_active()))
         for wdg in (exist, new, code):
             if wdg is not None:
                 wdg.connect("toggled", update)
         if combo is not None:
             combo.connect("changed", update)
             entry.connect("changed", update)
-        dlg.show_all()
-        update()
-        resp = run_dialog(dlg)
-        branch, is_new, fine = choice()
-        open_code = code.get_active()
-        dlg.destroy()
-        if resp != Gtk.ResponseType.ACCEPT or fine is not True:
-            return
+        extra.nv_update = update
+        extra.nv_entry = entry
+        return extra, choice
+
+    def nv_branch_switch(self, folder, branch, is_new, open_code, done=None):
+        """La rama elegida (rama-proyecto, con tu usuario) y, después, VS Code. done(bien, salida), si se da: lo
+        siguiente (el asistente); si no, en una tarea."""
+        path = os.path.join(HTDOCS, folder)
         if not branch:
             if open_code:
                 self.open_in_vscode(path)
+            if done:
+                done(True, "")
+            return
+        args = ["rama-proyecto", folder, branch] + (["--nueva"] if is_new else [])
+        if done is not None:
+            def got(rc, out):
+                if rc == 0 and open_code:
+                    self.open_in_vscode(path)
+                done(rc == 0, out)
+                return False
+            run_quick(args, got)
             return
 
-        def done(success, *_):
+        def finished(success, *_):
             if success and open_code:
                 self.open_in_vscode(path)
-        self.run_task("Rama de trabajo de %s: %s" % (folder, branch),
-                      ["rama-proyecto", folder, branch] + (["--nueva"] if is_new else []),
-                      auto_close=True, on_done=done,
+        self.run_task("Rama de trabajo de %s: %s" % (folder, branch), args, auto_close=True, on_done=finished,
                       done_text="%s, en la rama %s%s" % (folder, branch, " (nueva)" if is_new else ""))
+
+    def nv_branch_dialog(self, folder, f, branches):
+        """«¿En qué rama empiezas a trabajar?» en su diálogo (nv_branch_form). «Empezar a trabajar»: rama-proyecto
+        (con tu usuario) y, después, VS Code. «Más tarde»: se queda en la predeterminada y no se hace nada más."""
+        dlg = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.NONE, text="¿En qué rama empiezas a trabajar?")
+        widen(dlg)
+        dlg.add_button("Más tarde", Gtk.ResponseType.CANCEL)
+        ok = css(dlg.add_button("Empezar a trabajar", Gtk.ResponseType.ACCEPT), "verde")
+        dlg.set_default_response(Gtk.ResponseType.ACCEPT)
+        extra, choice = self.nv_branch_form(folder, f, branches, ok.set_sensitive)
+        dlg.get_message_area().pack_start(extra, False, False, 0)
+        if extra.nv_entry is not None:
+            extra.nv_entry.set_activates_default(True)
+        dlg.show_all()
+        extra.nv_update()
+        resp = run_dialog(dlg)
+        branch, is_new, fine, open_code = choice()
+        dlg.destroy()
+        if resp != Gtk.ResponseType.ACCEPT or fine is not True:
+            return
+        self.nv_branch_switch(folder, branch, is_new, open_code)
 
     def new_project_repo(self, full, web, kind):
         """Repositorio elegido de la lista de GitHub: su dirección SSH (con tu clave), su carpeta y, si su web

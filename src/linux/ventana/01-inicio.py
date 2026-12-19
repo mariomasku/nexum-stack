@@ -74,6 +74,8 @@ TUNNEL_TIMES = [(15, "15 minutos"), (30, "30 minutos"), (60, "1 hora"), (120, "2
                 (240, "4 horas"), (360, "6 horas"), (480, "8 horas"), (720, "12 horas")]
 # La ultima version que estuvo activa (al parar y desactivar): la primera que ofrece ▶ en el visor
 LAST_VERSION_FILE = os.path.join(LOG_DIR, "ultima-version")
+# Las versiones por las que ya se ha preguntado si se unifican, con qué PHP («carpeta|php»: nv_unify)
+UNIFY_ASKED_FILE = os.path.join(LOG_DIR, "unificar-preguntado")
 # Versión de Nexum con la que ya se ha preguntado si se aplica su seguridad a las versiones de PHP
 SECURED_FOR_FILE = os.path.join(LOG_DIR, "seguridad-aplicada")
 # El aviso de la casilla de copia al actualizar una versión en su carpeta (solo hace falta si MariaDB cambia de rama)
@@ -184,52 +186,6 @@ def _json_file(path):
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
-
-
-# Lo que se hace con la configuración del proyecto al subirle una base nueva
-PROJECT_CONFIG_TEXT = {
-    "wp": "su wp-config.php se rehace con la plantilla de este equipo para usar esta BBDD",
-    "ps": "su parameters.php (o settings.inc.php) pasa a usar esta BBDD y se vacía su caché",
-}
-
-
-def name_match_project(db, folders):
-    """Carpeta que se llama como la base: wp_mitienda → wordpress-mitienda (la base
-    sin wp_ ni ps_, al final del nombre). Si hay varias, la del mismo tipo (WordPress o tienda)."""
-    low = db.lower()
-    tails = {low}
-    if low[:3] in ("wp_", "ps_") and len(low) > 3:
-        tails.add(low[3:])
-    hits = [f for f in folders if any(f.lower() == v or f.lower()[-len(v) - 1:] in
-                                     ("-" + v, "." + v, "_" + v) for v in tails)]
-    if len(hits) > 1 and low[:3] in ("wp_", "ps_"):
-        hits = [f for f in hits if project_kind(f) == low[:2]] or hits
-    return hits[0] if len(hits) == 1 else None
-
-
-def guess_project(db, ver=None):
-    """Carpeta del proyecto de una base: la vinculada (~/.nexum/proyectos; la de la
-    versión, si se indica, manda sobre la de todas), la única cuya configuración la usa o la que se
-    llama como la base. None si no se sabe o si en esa versión está desvinculada."""
-    folders = project_folders()
-    saved = per = None
-    try:
-        with open(PROJECTS_FILE, encoding="utf-8") as f:
-            for line in f.read().splitlines():
-                if line.startswith(db + "="):
-                    saved = line.split("=", 1)[1]
-                elif ver and line.startswith("%s@%s=" % (db, ver)):
-                    per = line.split("=", 1)[1]
-    except OSError:
-        pass
-    if per is not None:
-        return per if per in folders else None
-    if saved in folders:
-        return saved
-    users = [f for f in folders if project_db(f) == db]
-    if len(users) == 1:
-        return users[0]
-    return name_match_project(db, folders)
 
 
 def docker_status_text(status):

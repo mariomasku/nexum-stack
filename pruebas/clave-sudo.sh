@@ -23,7 +23,7 @@ else
     check "Linux: si falla, se olvida y se pide; al mandarla, se renueva" 'grep -qF "        if retry:
             sudo_forget(self.app)" "$SRC" && grep -qF "        sudo_keep(self.app, password)" "$SRC"'
     check "Linux: se olvida al bloquear la pantalla" 'grep -qF "bus.signal_subscribe(None, iface, \"ActiveChanged\"" "$SRC" && grep -qF "\"org.gnome.ScreenSaver\", \"org.freedesktop.ScreenSaver\"" "$SRC"'
-    check "Linux: la nota en el diálogo y la fila de Ajustes con «Olvidarla»" 'grep -qF "password_dialog(self.dlg, os.environ.get(\"USER\", \"\"), retry, sudo_keep_note())" "$SRC" && grep -qF "        self.sudo_keep_row(lb)" "$SRC" && grep -qF "forget = Gtk.Button(label=\"Olvidarla\"" "$SRC"'
+    check "Linux: la nota en el diálogo y la fila de Ajustes con «Olvidarla»" 'grep -qF "password_dialog(self.window(), os.environ.get(\"USER\", \"\"), retry, sudo_keep_note())" "$SRC" && grep -qF "        self.sudo_keep_row(lb)" "$SRC" && grep -qF "forget = Gtk.Button(label=\"Olvidarla\"" "$SRC"'
     W=$(mktemp -d "$TMPBASE/clave.XXXXXX") || exit 1
     trap 'rm -rf "${W:?}"' EXIT
     awk '/cat <<.LVM_GUI_PY.$/{f=1;next} /^LVM_GUI_PY$/{f=0} f' "$SRC" > "$W/gui.py"

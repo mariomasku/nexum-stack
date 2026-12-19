@@ -35,7 +35,7 @@ struct ContentView: View {
         .overlay(panel())
         .overlay(toastView(), alignment: .bottom)
         // (escondida en segundo plano, la hoja no se ve; la tarea sigue y su aviso está al lado del visor)
-        .sheet(item: Binding(get: { model.taskHidden ? nil : model.task },
+        .sheet(item: Binding(get: { model.taskHidden || (model.task?.embedded ?? false) ? nil : model.task },
                              set: { t in if t == nil && !model.taskHidden { model.task = nil } })) { t in
             TaskView(task: t).environmentObject(model).buttonStyle(PointerButtonStyle())
         }
@@ -68,12 +68,17 @@ struct ContentView: View {
     /// de proyecto nuevo sigue abierto si su tarea falla, para corregirlo
     @ViewBuilder
     func panel() -> some View {
-        if model.task == nil {
-            if model.npOpen {
-                PanelBox(title: "Nuevo proyecto", width: 660, close: { model.newProject(false) }) {
-                    NewProjectWizard()
-                }
-            } else if let p = model.panel {
+        // (el asistente de Nuevo proyecto lleva sus tareas dentro: se ve también con la suya en marcha)
+        if model.npOpen && (model.task == nil || model.task?.embedded == true) {
+            PanelBox(title: "Nuevo proyecto", width: 860, close: { model.npClose() }) {
+                NewProjectWizard()
+            }
+        } else if model.rvOpen, let v = model.rv, model.task == nil || model.task?.embedded == true {
+            PanelBox(title: "\(v.project.name) en otra versión de PHP", width: 860, close: { model.rvClose() }) {
+                VersionWizard()
+            }
+        } else if model.task == nil {
+            if let p = model.panel {
                 PanelBox(title: p.title, width: p.width, close: { model.panel = nil }) {
                     switch p {
                     case .components(let only):

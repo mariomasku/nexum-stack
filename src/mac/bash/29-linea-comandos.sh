@@ -62,6 +62,9 @@ function cli_rebuild() {
 
         return 1
     fi
+    # Con el numero entero de su PHP en el nombre (XAMPP-8.5.14): si es el ultimo de su rama, se rehace en su carpeta
+    # con lo ultimo de lo demas (componentes:); si hay otro PHP, se unifica en la carpeta del nuevo (unificar)
+    local item=rehacer
     if ! [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]; then
         # (7.4.33, 8.0.30 y 8.1.34 sin el parche de seguridad: se rehacen en su carpeta con el)
         if [ "$(php2shell_state "$(php_version "$dir")" "$dir")" == parcheable ] && php2shell_backport "$version" > /dev/null; then
@@ -71,14 +74,22 @@ function cli_rebuild() {
             install_plan "parchear:$version"
             return
         fi
-        echo "XAMPP-$version lleva su version de PHP en el nombre: no se actualiza. Instala la nueva a su lado."
+        if [ "$version" != "$(php_version "$dir")" ]; then
+            echo "XAMPP-$version lleva su version de PHP en el nombre: no se actualiza. Instala la nueva a su lado."
 
-        return 1
+            return 1
+        fi
+        item=componentes
     fi
 
     local full=$(rebuild_version "$dir" "$(php_releases)")
     if [ -z "$full" ]; then
         echo "No se encuentra en php.net la ultima version de la rama de XAMPP-$version"
+
+        return 1
+    fi
+    if [ $item == componentes ] && [ "$full" != "$version" ]; then
+        echo "XAMPP-$version: ya hay PHP $full. Pasa a el con: nexum unificar $version $full (Versiones de PHP lo pregunta)"
 
         return 1
     fi
@@ -97,6 +108,6 @@ function cli_rebuild() {
     fi
 
     UI=text
-    install_plan "rehacer:$full"
+    install_plan "$item:$full"
 }
 

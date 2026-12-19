@@ -505,7 +505,6 @@ let SECTION_ICONS: [(String, String, Color)] = [
     ("No se han podido leer", "xmark.octagon.fill", .red),
     ("BBDD por versión", "logo:mariadb", brand("mariadb")),
     ("Buscar una BBDD", "magnifyingglass", .gray),
-    ("Subir o actualizar una BBDD", "square.and.arrow.up.fill", .blue),
     ("Se puede entrar desde otros equipos", "network", .red),
     ("phpMyAdmin antiguo", "logo:phpmyadmin", brand("phpmyadmin")),
     ("Servicios", "server.rack", GREEN),

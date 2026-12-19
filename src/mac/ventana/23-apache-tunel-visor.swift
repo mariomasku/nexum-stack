@@ -131,6 +131,10 @@ let VISOR_LATE_KEYS: Set<String> = ["unlink"]
 /// arriba (con el visor arriba de Apariencia), el de Proyectos y el de cada proyecto de Docker. El estilo y los
 /// tamaños son de todos
 let VISORS: [(String, String)] = [("arriba", "Arriba"), ("proyectos", "Proyectos"), ("docker", "Docker")]
+/// Las opciones del menú ⋮ que hacen lo mismo que un botón: con él a la vista, no salen en el menú (visibleOptions)
+let VISOR_MENU: [String: [String]] = [
+    "carpeta": ["Abrir la carpeta"], "exportar": ["Exportar proyecto…"], "limpiar": ["Limpiar caché…"],
+    "imagenes": ["Imágenes de producción…", "Descargar de producción las imágenes que faltan…"]]
 /// (los que solo tiene el proyecto cargado: el visor de Docker no los lleva)
 let LOADED_ONLY: Set<String> = ["docker", "actualizar", "unlink", "exportar"]
 let VISOR_STYLES: [(String, String)] = [("nombre", "Icono y nombre en horizontal (solo en el visor clásico)"),

@@ -71,8 +71,12 @@ class App2(NvBandeja,
                 # modal de debajo vuelve con el foco, si se lo ha llevado la principal)
                 if not getattr(widget, "nv_adopts", False):
                     widget.nv_adopts = True
-                    widget.connect("unmap", lambda w: (adopt_orphans(w, getattr(self, "win", None)),
-                                                       regain_modal(w, getattr(self, "win", None))))
+                    # (no al esconderla y enseñarla para traerla al frente, raise_window: no se está cerrando)
+                    widget.connect("unmap", lambda w: getattr(w, "nv_restacking", False) or
+                                   (adopt_orphans(w, getattr(self, "win", None)),
+                                    regain_modal(w, getattr(self, "win", None))))
+                # (si recibe el foco con una modal a la vista que no es ella, la modal vuelve encima)
+                guard_modal(widget, getattr(self, "win", None))
             return True
         # (al crearse su ventana, antes de verse: con «show», PyGObject se cae)
         GObject.add_emission_hook(Gtk.Widget, "realize", dialog_hook)
@@ -174,6 +178,8 @@ class App2(NvBandeja,
         self.win.show_all()
         # (al volver de junto al reloj, los diálogos que se quedaron abiertos, encima de ella otra vez)
         self.win.connect("map", lambda w: GLib.idle_add(lambda: (restack_children(w), False)[1]))
+        # (la principal, también: al pulsarla con una modal a la vista, la modal vuelve encima)
+        guard_modal(self.win, self.win)
         # (la barra de arriba y la de abajo como diga Apariencia: visor arriba o clásico)
         self.nv_visor_layout()
         # (abierta al iniciar sesión y con el icono junto al reloj: se queda en él; se esconde antes de que

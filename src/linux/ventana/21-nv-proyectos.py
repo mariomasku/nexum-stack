@@ -730,8 +730,8 @@ class NvProyectos:
             elif not (is_loaded and obj["folder"] == self.data["active"]):
                 self.do_load_project(x["name"], db, obj, p["link"], p["create"])
         env.connect("changed", changed)
-        # Llevarlo a otro entorno: el +, a la izquierda del entorno (su SQL se importa en la pestaña
-        # Bases de datos; la fila de abajo queda para los accesos directos del proyecto)
+        # Llevarlo a otro entorno: el +, a la izquierda del entorno (la fila de abajo queda para los accesos
+        # directos del proyecto)
         sel.attach(self.nv_add_env_menu(x), 0, 1, 1, 1)
         sel.attach(env, 1, 1, 1, 1)
         sel.attach(dbl, 2, 1, 1, 1)

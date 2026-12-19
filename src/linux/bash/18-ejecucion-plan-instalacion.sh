@@ -12,6 +12,7 @@ function plan_label() {
         parche) echo "PHP $name (pila propia)" ;;
         rehacer) echo "PHP ${name%.*} (actualizar)" ;;
         reparar) echo "PHP $name (con el parche de seguridad)" ;;
+        componentes) echo "PHP $name (Apache, MariaDB y demás, al día)" ;;
     esac
 }
 
@@ -24,6 +25,8 @@ function run_plan_item() {
         rehacer) ( install_stack "${1#*:}" 1 ) ;;
         # (una lampp-X.Y.Z se vuelve a compilar en su carpeta, con el mismo parche: actualizar-a)
         reparar) ( install_stack "${1#*:}" 1 "${1#*:}" ) ;;
+        # (una lampp-X.Y.Z con el ultimo PHP de su rama, en su carpeta, con lo ultimo de lo demas: rehacer)
+        componentes) ( install_stack "${1#*:}" 1 "${1#*:}" ) ;;
     esac
 }
 

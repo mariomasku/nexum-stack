@@ -573,7 +573,8 @@ function gui_patches() {
     done < <(php_patches "$branch")
 }
 
-# ¿Esta al dia una version de PHP? si|<php> / no|<php nuevo> / parche / no-php / error
+# ¿Esta al dia una version de PHP? si|<php> / no|<php nuevo> / unificar|<php nuevo> (con el numero entero de su PHP en
+# el nombre: el nuevo va en su carpeta, con unificar) / parche / no-php / error
 function gui_up_to_date() {
     local version=$1
     local dir=${TEST_DIR:-/opt}/lampp-$version
@@ -585,14 +586,16 @@ function gui_up_to_date() {
     fi
 
     local php=$(stack_fields "$dir" | cut -d'|' -f1)
-    if [ "$version" != "${php%.*}" ]; then
+    if [ "$version" != "${php%.*}" ] && [ "$version" != "$php" ]; then
         echo "parche"
 
         return 0
     fi
 
     local full=$(rebuild_version "$dir" "$(php_releases)")
-    if [ -z "$full" ]; then
+    if [ "$version" == "$php" ] && [ -n "$full" ] && [ "$full" != "$php" ]; then
+        echo "unificar|$full"
+    elif [ -z "$full" ]; then
         echo "error"
     elif is_stack_install "$dir" && [ "$(stack_fields "$dir")" == "$(stack_versions "$full")" ] \
             && { ! php2shell_backport "$full" > /dev/null || [ -f "$dir/$PHP2SHELL_MARK" ]; } \

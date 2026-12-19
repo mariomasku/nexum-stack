@@ -68,8 +68,6 @@ class NvBasesDatos:
         stats.pack_start(c, True, True, 0)
         self.nv_db_disk()
         box.pack_start(stats, False, False, 0)
-        # Subir o actualizar una BBDD: antes de la tabla, en un visor hundido
-        box.pack_start(self.nv_db_import(), False, False, 0)
         tools = Gtk.Box(spacing=10)
         only = Gtk.Switch(active=self.db_only_active, valign=Gtk.Align.CENTER)
         only.connect("notify::active", lambda w, _p: (setattr(self, "db_only_active", w.get_active()), self.nv_db_table()))
@@ -85,114 +83,6 @@ class NvBasesDatos:
         box.pack_start(self.db_table, False, False, 0)
         self.nv_db_table()
         box.show_all()
-        self.update_import_button()
-
-    def nv_db_import(self):
-        """Subir o actualizar una BBDD, compacto: el fichero, la BBDD de destino, el proyecto y Cargar en
-        columnas, dentro de un visor hundido. Lo que hace es lo de siempre (on_pick_sql, on_import...)."""
-        d = self.data
-        act = next((i for i in d["installs"] if i["folder"] == d["active"]), None)
-        if act and self.imp["folder"] != act["folder"]:
-            # Otra version activa: sus bases son otras
-            self.imp.update(db=None, folder=act["folder"])
-        box = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10), "nv-hundido")
-        head = Gtk.Box(spacing=8)
-        head.pack_start(symbol("document-send-symbolic", 16), False, False, 0)
-        head.pack_start(label("Subir o actualizar una BBDD", "nv-hundido-titulo"), False, False, 0)
-        head.pack_start(info_icon("Carga una copia .sql, .gz o .zip en el MariaDB de la versión activa. Antes se "
-                                  "borran todas las tablas de la BBDD de destino (si quieres, con una copia en ~/nexum-backups), para "
-                                  "que no quede nada de lo anterior. Los .zip se descomprimen solos."), False, False, 0)
-        if act:
-            head.pack_start(label("en lampp-%s · MariaDB %s" % (act["folder"], act["mariadb"]), "nv-chico", "nv-tenue",
-                                  valign=Gtk.Align.CENTER), False, False, 0)
-        box.pack_start(head, False, False, 0)
-        # (sin version activa: lo dice y no hay nada que elegir; update_import_button no se llama)
-        self.imp_btn = None
-        if not act:
-            box.pack_start(label("Activa una versión en Versiones de PHP para cargar BBDD.", "nv-chico", "nv-tenue"),
-                           False, False, 0)
-            return box
-
-        def column(title, widget, hint=None):
-            c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            c.pack_start(label(title.upper(), "nv-chico", "nv-tenue"), False, False, 0)
-            c.pack_start(widget, False, False, 0)
-            if hint is not None:
-                c.pack_start(hint, False, False, 0)
-            return c
-        cols = Gtk.Box(spacing=16)
-        # Fichero
-        f = self.imp["file"]
-        name = "Ningún fichero elegido"
-        if f:
-            try:
-                name = "%s · %s" % (os.path.basename(f), fmt_size(os.path.getsize(f)))
-            except OSError:
-                name = "%s · ya no existe" % os.path.basename(f)
-        pick = Gtk.Box(spacing=6)
-        b = Gtk.Button(label="Elegir…", valign=Gtk.Align.CENTER)
-        b.connect("clicked", self.on_pick_sql)
-        pick.pack_start(b, False, False, 0)
-        fl = label(name, "nv-chico", "nv-mono" if f else "nv-tenue", ellipsize=2, max_width_chars=28,
-                   valign=Gtk.Align.CENTER)
-        if f:
-            fl.set_tooltip_text(f)
-        pick.pack_start(fl, True, True, 0)
-        # (lo que falta para poder cargar: debajo del fichero, que tiene sitio)
-        self.imp_hint = label("", "nv-chico", "nv-tenue", wrap=True, max_width_chars=36)
-        self.imp_hint.set_no_show_all(True)
-        cols.pack_start(column("Fichero SQL", pick, self.imp_hint), True, True, 0)
-        # BBDD de destino (con crear y borrar al lado)
-        dest = Gtk.Box(spacing=4)
-        combo = narrow(Gtk.ComboBoxText(valign=Gtk.Align.CENTER), 24)
-        for db in d["dbs"].get(act["folder"], []):
-            combo.append(db, db)
-        if self.imp["db"]:
-            combo.set_active_id(self.imp["db"])
-        if combo.get_active_id() is None:
-            self.imp["db"] = None
-            combo.append("@ninguna", "Elige una BBDD")
-            combo.set_active_id("@ninguna")
-        combo.connect("changed", self.on_pick_db)
-        dest.pack_start(combo, True, True, 0)
-        b = nv_button("list-add-symbolic", None, "Crear una BBDD nueva", self.on_create_db, flat=True)
-        dest.pack_start(b, False, False, 0)
-        self.imp_drop_btn = nv_button("user-trash-symbolic", None, "Borrar la BBDD elegida",
-                                      lambda *_: self.on_drop_db(self.imp["db"]), flat=True)
-        self.imp_drop_btn.set_sensitive(bool(self.imp["db"]))
-        dest.pack_start(self.imp_drop_btn, False, False, 0)
-        cols.pack_start(column("BBDD de destino", dest), True, True, 0)
-        # Proyecto de la base: queda como su base y, si es un WordPress, su wp-config.php la usa
-        folders = project_folders()
-        if self.imp.get("project") not in folders:
-            self.imp["project"] = None
-        # La primera vez con esta base se propone su proyecto; luego se respeta lo elegido
-        if self.imp["db"] and self.imp.get("project_for") != self.imp["db"]:
-            self.imp["project"] = guess_project(self.imp["db"], d["active"]) or self.imp["project"]
-            self.imp["project_for"] = self.imp["db"]
-        combo = narrow(Gtk.ComboBoxText(valign=Gtk.Align.CENTER), 24)
-        combo.append("@ninguno", "Ninguno")
-        for name in folders:
-            combo.append(name, name)
-        combo.set_active_id(self.imp["project"] or "@ninguno")
-        combo.connect("changed", self.on_pick_project)
-        self.imp_proj_combo = combo
-        # (la explicacion de debajo: la cambia on_pick_project)
-        self.imp_proj_hint = label(self.import_project_hint(), "nv-chico", "nv-tenue", wrap=True, max_width_chars=30)
-        cols.pack_start(column("Proyecto (opcional)", combo, self.imp_proj_hint), True, True, 0)
-        # Cargar
-        go = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.END)
-        self.imp_btn = css(Gtk.Button(label="Cargar"), "verde", "pildora")
-        self.imp_btn.connect("clicked", self.on_import)
-        go.pack_start(self.imp_btn, False, False, 0)
-        cols.pack_end(go, False, False, 0)
-        box.pack_start(cols, False, False, 0)
-        return box
-
-    def update_import_button(self):
-        # (sin version activa no hay boton Cargar)
-        if getattr(self, "imp_btn", None) is not None:
-            super().update_import_button()
 
     def nv_db_disk(self):
         """Tarjeta «Ocupan las BBDD»: la suma de las medidas de todas las versiones (cada una se mide

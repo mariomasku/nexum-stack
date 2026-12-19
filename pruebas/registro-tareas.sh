@@ -33,7 +33,7 @@ python3 -I - "$SRC" "$W" <<'PY' > "$W/o" 2>&1
 import os, re, shlex, stat, sys, time
 src = open(sys.argv[1], encoding="utf-8").read()
 gui = src[src.index("cat <<'LVM_GUI_PY'"):]
-code = gui[gui.index("# Registro de tareas: cada tarea de la ventana"):gui.index("class Task:")]
+code = gui[gui.index("# Registro de tareas: cada tarea de la ventana"):gui.index("class TaskHost(" if "class TaskHost(" in gui else "class Task:")]
 home = sys.argv[2]
 DEMO, SIMULATE, LOG_DIR = "", False, os.path.join(home, ".nexum")
 exec(code)

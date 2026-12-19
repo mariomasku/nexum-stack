@@ -10,6 +10,7 @@ function plan_label() {
         php) echo "PHP $name" ;;
         rehacer) echo "PHP ${name%.*} (actualizar)" ;;
         parchear) echo "PHP $name (parche de seguridad)" ;;
+        componentes) echo "PHP $name (Apache, MariaDB y demás, al día)" ;;
     esac
 }
 
@@ -19,6 +20,8 @@ function run_plan_item() {
         php) ( install_stack "${1#*:}" ) ;;
         rehacer) ( install_stack "${1#*:}" 1 ) ;;
         parchear) ( install_stack "${1#*:}" 2 ) ;;
+        # (una XAMPP-X.Y.Z con el ultimo PHP de su rama, en su carpeta, con lo ultimo de lo demas: rehacer)
+        componentes) ( install_stack "${1#*:}" 2 ) ;;
     esac
 }
 
