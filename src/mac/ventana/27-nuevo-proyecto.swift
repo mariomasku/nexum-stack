@@ -272,7 +272,7 @@ struct NewProjectWizard: View {
                 }
             }
             if model.npExtraDb.isEmpty {
-                Text(model.npNoDbNote()).font(.callout).foregroundColor(.orange)
+                Text(model.npNoDbNote()).font(.callout).foregroundColor(WARN)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -570,9 +570,9 @@ struct VersionWizard: View {
             Text("Si no añades nada, se copia la BBDD \(v?.source.1 ?? "") de XAMPP-\(v?.source.0.folder ?? "") tal como está.")
                 .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 12) {
-                NpDropZone(title: "BBDD más nueva (opcional)", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
+                NpDropZone(title: "BBDD más nueva", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
                            path: v?.sql ?? "", error: v?.sqlError ?? "", code: false, folders: false, version: true)
-                NpDropZone(title: "Código de producción (opcional)", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
+                NpDropZone(title: "Código de producción", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
                            path: code, error: v?.codeError ?? "", code: true, folders: true, version: true)
                     .disabled((v?.folder ?? "").isEmpty)
             }

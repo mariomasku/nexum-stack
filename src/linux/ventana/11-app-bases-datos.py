@@ -319,9 +319,9 @@ class AppBasesDatos:
             widget.hide()
             page.pack_start(widget, False, False, 0)
             return widget
-        zone, w["put_sql"] = self.nv_drop_zone("BBDD más nueva (opcional)", ".sql, .gz o .zip", "drive-multidisk-symbolic",
+        zone, w["put_sql"] = self.nv_drop_zone("BBDD más nueva", ".sql, .gz o .zip", "drive-multidisk-symbolic",
                                                [("Elegir fichero…", False)], set_sql, narrow_=True)
-        w["code_zone"], w["put_code"] = self.nv_drop_zone("Código de producción (opcional)", ".zip, .tar.gz o carpeta",
+        w["code_zone"], w["put_code"] = self.nv_drop_zone("Código de producción", ".zip, .tar.gz o carpeta",
                                                           "folder-symbolic", [("Elegir fichero…", False),
                                                                               ("Elegir carpeta…", True)], set_code,
                                                           narrow_=True)

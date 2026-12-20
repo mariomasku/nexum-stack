@@ -63,7 +63,7 @@ struct UpdateProjectSheet: View {
                         UIIcon("exclamationmark.triangle.fill")
                         Text(verbatim: warn)
                     }
-                    .foregroundColor(.orange).font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(WARN).font(.system(size: 13, weight: .semibold))
                     // (el nombre, al lado: se crea vacía o, con un volcado debajo, con él, y queda como la suya)
                     HStack(spacing: 10) {
                         Toggle("Crear la BBDD para este proyecto", isOn: $model.upCreateDb)

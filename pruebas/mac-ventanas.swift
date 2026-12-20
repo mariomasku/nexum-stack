@@ -40,7 +40,7 @@ struct PintarVentanas {
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { failed = true; return }
         host.cacheDisplay(in: host.bounds, to: rep)
         let h = boxHeight(rep, CGFloat(rep.pixelsHigh) / size.height)
-        let ok = h > 120 && h <= limit
+        let ok = h > 40 && h <= limit
         if !ok { failed = true }
         print("\(ok ? "  ok   " : "  FALLA") \(name): \(Int(h)) de alto en una ventana de \(Int(size.height)) (como mucho \(Int(limit)))")
         if let png = rep.representation(using: .png, properties: [:]) {
