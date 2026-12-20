@@ -124,14 +124,14 @@ struct PintarVentanas {
             Branch(branch: $0, latest: $0 + ".1", supported: true, mariadb: "12.3", perl: "5.44", state: "nueva", phpState: "stable",
                    activeEnd: "2028-12-31", securityEnd: "2030-12-31", date: "2026-12-17", security: false)
         }
-        func install() -> some View {
+        func installBox() -> some View {
             PanelBox(title: "Instalar versión", width: Panel.install.width, close: {}) {
                 PanelBody(content: { VStack(alignment: .leading, spacing: 18) { InstallSection() } }, buttons: { InstallButtons() })
             }
         }
         // (con ocho ramas puede no caber: entonces, con su flecha y sus botones a la vista)
-        shot("minima-instalar", least, m, install(), limit: 660)
-        shot("instalar", CGSize(width: 1180, height: 900), m, install(), limit: 876)
+        shot("minima-instalar", least, m, installBox(), limit: 660)
+        shot("instalar", CGSize(width: 1180, height: 900), m, installBox(), limit: 876)
         // Las hojas y los recuadros de la barra: sobre un fondo propio, para ver lo que ocupan
         func sheet<V: View>(_ v: V) -> some View { v.background(Color.gray) }
         let task = TaskRunner(title: "Cargando dob-wordpress-panaderia", args: [], withProgress: true, doneText: "Listo",
