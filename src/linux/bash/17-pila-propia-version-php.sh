@@ -1638,6 +1638,7 @@ function download_signed() {
         if ! curl -q --proto =https --proto-redir =https -fsSL --retry 2 -o "$file.asc" "$sig_url" 2> /dev/null \
                 || ! verify_sig "$file" "$file.asc" "$fprs"; then
             echo "  La firma de $name no es buena o no es de quien lo publica. Se cancela."
+            STEP_DESC="la firma de $name no se ha podido comprobar (no se ha descargado, no es buena o es de una clave que esta version de $APP_NAME no conoce: busca actualizaciones)"
             return 1
         fi
         echo "  Firma de $name: buena"

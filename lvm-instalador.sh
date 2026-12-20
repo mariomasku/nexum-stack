@@ -1020,7 +1020,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.67.11"
+APP_VERSION="1.67.12"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -15161,6 +15161,7 @@ function download_signed() {
         if ! curl -q --proto =https --proto-redir =https -fsSL --retry 2 -o "$file.asc" "$sig_url" 2> /dev/null \
                 || ! verify_sig "$file" "$file.asc" "$fprs"; then
             echo "  La firma de $name no es buena o no es de quien lo publica. Se cancela."
+            STEP_DESC="la firma de $name no se ha podido comprobar (no se ha descargado, no es buena o es de una clave que esta version de $APP_NAME no conoce: busca actualizaciones)"
             return 1
         fi
         echo "  Firma de $name: buena"
@@ -17985,6 +17986,10 @@ QUE HACE
   llega a nadie.
 
 VERSIONES
+
+1.67.12 (20 dic 2026)
+- El informe de un error al instalar dice siempre el motivo, también si
+  falla la firma de una descarga.
 
 1.67.11 (20 dic 2026)
 - Nuevo proyecto y En otra versión de PHP: los pasos vuelven a la

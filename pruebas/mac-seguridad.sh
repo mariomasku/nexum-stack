@@ -174,6 +174,12 @@ eval "$(sed -n "/^SIG_VERIFY_PY='/,/^'\$/p" "$SRC")"
 echo "paquete" > "$W/paq.tar.xz"
 gpg --homedir "$W/g1" --batch --yes --detach-sign --armor -o "$W/paq.asc" "$W/paq.tar.xz" 2> /dev/null
 gpg --homedir "$W/g2" --batch --yes --detach-sign --armor -o "$W/otra.asc" "$W/paq.tar.xz" 2> /dev/null
+# (las claves de quienes publican cada rama de PHP: las mismas que en Linux. 42670A7F… ya no esta en php.net)
+LINUX=$HERE/../lvm-instalador.sh
+check "PHP: las claves de todos los que publican sus ramas, como en Linux (1.67.12)" '[ -z "$(comm -23 <(sed -n "/^function php_gpg_fprs/,/^}/p" "$LINUX" | grep -oE "[0-9A-F]{40}" | grep -v ^42670A7F | sort -u) <(sed -n "/^GPG_FPRS_PHP=/,/\"\$/p" "$SRC" | grep -oE "[0-9A-F]{40}" | sort -u))" ] && sed -n "/^function php_gpg_fprs/,/^}/p" "$LINUX" | grep -q " 8.6) "'
+for f in 016895DE9A475111D537A6E69134FF30BC5A99B5 5CFF17B64DC1C244F5D0EAC3E43535E2EB19010E; do
+    check "PHP 8.6: la clave ${f: -16}, entre las del Mac (1.67.12)" 'sed -n "/^GPG_KEYS_PHP=/,/\x27\$/p" "$SRC" | sed "s/^GPG_KEYS_PHP=//; s/\x27//g" | tr -d "\n" | base64 -d | gpg --show-keys --with-colons 2> /dev/null | grep -q ":$f:"'
+done
 check "firma buena de una de sus claves: vale" 'gpg_verify "$W/paq.tar.xz" "$W/paq.asc" TEST > /dev/null'
 check "firma de otra clave: no vale" '! gpg_verify "$W/paq.tar.xz" "$W/otra.asc" TEST > /dev/null'
 echo "cambiado" >> "$W/paq.tar.xz"

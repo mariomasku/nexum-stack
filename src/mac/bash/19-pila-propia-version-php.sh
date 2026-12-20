@@ -666,8 +666,10 @@ function download() {
 
     if [ -n "$sig_url" ]; then
         curl -q --proto =https --proto-redir =https -fsSL --retry 2 -o "$file.firma" "$sig_url" \
-            || { echo "  No se pudo descargar la firma de $name ($sig_url). Se cancela."; return 1; }
-        gpg_verify "$file" "$file.firma" "$keys" || return 1
+            || { echo "  No se pudo descargar la firma de $name ($sig_url). Se cancela."
+                 STEP_DESC="no se ha podido descargar la firma de $name ($sig_url): prueba en un rato"; return 1; }
+        gpg_verify "$file" "$file.firma" "$keys" \
+            || { STEP_DESC="la firma de $name no es buena o es de una clave que esta version de $APP_NAME no conoce: busca actualizaciones"; return 1; }
     fi
     dl_note "$file" "$name" "$sum"
 }
@@ -711,6 +713,8 @@ function error_report() {
         elif [ -n "$desc" ]; then
             # (falló antes de compilar: al descargar o comprobar el código)
             echo "Motivo: $desc"
+        else
+            echo "Motivo: ha fallado antes de compilar; lo ultimo que dice el registro de la tarea (Ver registro) es el motivo"
         fi
         if [ -n "$config" ] && [ -f "$config" ]; then
             printf '\n== config.log: lo ultimo antes del error ==\n'

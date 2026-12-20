@@ -7,6 +7,12 @@
 # por «[linux] » o «[mac] » solo sale en ese sistema (la primera entrada, siempre para los dos). Las
 # líneas que empiezan por # son comentarios de este fichero. El texto va tal cual (sin escapar nada)
 
+1.67.12 (20 dic 2026)
+[mac] - PHP 8.6 no se instalaba: se paraba al comprobar su firma, porque al
+[mac]   Mac le faltaban las claves de quienes publican esa versión.
+- El informe de un error al instalar dice siempre el motivo, también si
+  falla la firma de una descarga.
+
 1.67.11 (20 dic 2026)
 - Nuevo proyecto y En otra versión de PHP: los pasos vuelven a la
   izquierda, en su propio panel, con el de ahora en azul.

@@ -4,6 +4,10 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.67.12 · 20 dic 2026
+
+- El informe de un error al instalar dice siempre el motivo, también si falla la firma de una descarga.
+
 ## 1.67.11 · 20 dic 2026
 
 - **Nuevo proyecto y En otra versión de PHP:** los pasos vuelven a la izquierda, en su propio panel, con el de ahora en azul.
