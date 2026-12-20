@@ -890,7 +890,7 @@ enum Panel: Identifiable, Equatable {
         case .components: return 760
         case .install: return 720
         case .dockerNew: return 620
-        case .buttons: return 760
+        case .buttons: return 860
         }
     }
 }
@@ -901,25 +901,102 @@ struct FitHeight: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = Swift.max(value, nextValue()) }
 }
 
-/// Lo de dentro, con su alto justo; si pasa de limit, se queda en limit y se desplaza
+/// Dónde acaba lo que hay dentro de FitScroll, desde arriba del recuadro (cambia al desplazarlo)
+struct FitBottom: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = Swift.max(value, nextValue()) }
+}
+
+/// Lo de dentro, con su alto justo (al menos, least); si pasa de limit, se queda en limit y se desplaza, con una flecha
+/// abajo mientras quede algo por ver (el Mac esconde las barras de desplazamiento)
 struct FitScroll<Content: View>: View {
     let limit: CGFloat
+    let least: CGFloat
     let content: Content
     @State private var height: CGFloat = 0
-    init(limit: CGFloat, @ViewBuilder content: () -> Content) {
+    @State private var bottom: CGFloat = 0
+    init(limit: CGFloat, least: CGFloat = 0, @ViewBuilder content: () -> Content) {
         self.limit = limit
+        self.least = least
         self.content = content()
     }
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: height > limit) {
+        let tall: CGFloat = height > 0 ? Swift.min(Swift.max(height.rounded(.up), least), limit) : limit
+        let more: Bool = height > limit + 1 && bottom > limit + 6
+        return ScrollView(.vertical, showsIndicators: height > limit) {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .background(GeometryReader { g in Color.clear.preference(key: FitHeight.self, value: g.size.height) })
+                .background(GeometryReader { g in
+                    Color.clear
+                        .preference(key: FitHeight.self, value: g.size.height)
+                        .preference(key: FitBottom.self, value: g.frame(in: .named("fit")).maxY)
+                })
         }
-        .frame(height: height > 0 ? Swift.min(height.rounded(.up), limit) : limit)
+        .coordinateSpace(name: "fit")
+        .frame(height: tall)
         .onPreferenceChange(FitHeight.self) { height = $0 }
+        .onPreferenceChange(FitBottom.self) { bottom = $0 }
+        .overlay(moreMark().opacity(more ? 1 : 0), alignment: .bottom)
+    }
+
+    func moreMark() -> some View {
+        let back = Color(NSColor.windowBackgroundColor)
+        return ZStack(alignment: .bottom) {
+            LinearGradient(colors: [back.opacity(0), back], startPoint: .top, endPoint: .bottom).frame(height: 52)
+            HStack(spacing: 5) {
+                UIIcon("chevron.down", size: 10, weight: .bold)
+                Text("Hay más abajo").font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(ACCENT))
+            .padding(.bottom, 8)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// El alto que tiene un recuadro (PanelBox) para lo suyo, debajo de su título
+struct PanelRoomKey: EnvironmentKey { static let defaultValue: CGFloat = 560 }
+extension EnvironmentValues {
+    var panelRoom: CGFloat {
+        get { self[PanelRoomKey.self] }
+        set { self[PanelRoomKey.self] = newValue }
+    }
+}
+
+/// Lo de un recuadro: su contenido y, debajo, siempre a la vista, sus botones (solo se desplaza el contenido, y solo si
+/// no cabe en la ventana)
+struct PanelBody<Content: View, Buttons: View>: View {
+    @Environment(\.panelRoom) var room
+    let foot: CGFloat
+    let content: Content
+    let buttons: Buttons
+    init(@ViewBuilder content: () -> Content, @ViewBuilder buttons: () -> Buttons) {
+        self.foot = 60
+        self.content = content()
+        self.buttons = buttons()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FitScroll(limit: Swift.max(100, room - foot)) { content.padding(18) }
+            if foot > 0 {
+                Divider()
+                HStack { buttons }.padding(.horizontal, 18).frame(height: foot - 1)
+            }
+        }
+    }
+}
+
+extension PanelBody where Buttons == EmptyView {
+    init(@ViewBuilder content: () -> Content) {
+        self.foot = 0
+        self.content = content()
+        self.buttons = EmptyView()
     }
 }
 
@@ -927,23 +1004,20 @@ struct FitScroll<Content: View>: View {
 struct PanelBox<Content: View>: View {
     let title: String
     let width: CGFloat
-    /// El margen del contenido (0: lo pone él, como el asistente, que lleva su panel de pasos hasta el borde)
-    let pad: CGFloat
     let close: () -> Void
     let content: Content
-    init(title: String, width: CGFloat, pad: CGFloat = 18, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    init(title: String, width: CGFloat, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         self.title = title
         self.width = width
-        self.pad = pad
         self.close = close
         self.content = content()
     }
     /// Lo que se deja libre alrededor, dentro de la ventana
-    let gap: CGFloat = 40
+    let gap: CGFloat = 24
     let headHeight: CGFloat = 48
 
     var body: some View {
-        // (del tamaño de su contenido, sin estirarse; si no cabe en la ventana, se desplaza por dentro. La ventana se mide
+        // (del tamaño de su contenido, sin estirarse; si no cabe en la ventana, su PanelBody se desplaza. La ventana se mide
         // aquí, y no con dialogMax: con otro tamaño en Apariencia, lo de dentro va a escala)
         GeometryReader { g in
             box(CGSize(width: Swift.max(320, g.size.width - gap), height: Swift.max(160, g.size.height - gap - headHeight)))
@@ -970,7 +1044,7 @@ struct PanelBox<Content: View>: View {
                 .padding(.horizontal, 18)
                 .frame(height: headHeight - 1)
                 Divider()
-                FitScroll(limit: room.height) { content.padding(pad) }
+                content.environment(\.panelRoom, room.height)
             }
             .frame(width: Swift.min(width, room.width))
             .background(Color(NSColor.windowBackgroundColor))

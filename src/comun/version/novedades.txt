@@ -7,6 +7,16 @@
 # por «[linux] » o «[mac] » solo sale en ese sistema (la primera entrada, siempre para los dos). Las
 # líneas que empiezan por # son comentarios de este fichero. El texto va tal cual (sin escapar nada)
 
+1.67.13 (20 dic 2026)
+[linux] - Sin cambios en Linux: lo nuevo es para el Mac.
+[mac] - Los recuadros y los diálogos salen enteros, sin tener que desplazarse
+[mac]   para llegar a los botones: Botones del proyecto, Instalar versión,
+[mac]   Proyecto en Docker, Nuevo proyecto y En otra versión de PHP los
+[mac]   tienen siempre a la vista, abajo.
+[mac] - Si algo no cabe en la ventana, una flecha dice que hay más abajo.
+[mac] - Un aviso con muchas opciones ya no sale cortado: usa el alto de la
+[mac]   pantalla.
+
 1.67.12 (20 dic 2026)
 [mac] - PHP 8.6 no se instalaba: se paraba al comprobar su firma, porque al
 [mac]   Mac le faltaban las claves de quienes publican esa versión.

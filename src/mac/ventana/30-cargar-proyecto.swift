@@ -70,7 +70,8 @@ struct ProjectSheet: View {
                     }
                 }
             }
-            .frame(height: 260)
+            // (tan alta como sus carpetas, hasta unas diez)
+            .frame(height: Swift.min(420, Swift.max(130, CGFloat(req.projects.count) * 42)))
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.12), lineWidth: 1))
 

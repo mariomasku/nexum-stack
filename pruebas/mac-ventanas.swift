@@ -72,8 +72,8 @@ struct PintarVentanas {
         m.npBranches = [["R", "main", "1", "1"], ["R", "desarrollo", "0", "1"]]
         m.npBranchPick = "main"
         let normal = CGSize(width: 1180, height: 800), low = CGSize(width: 1000, height: 560)
-        func np() -> some View { PanelBox(title: "Nuevo proyecto", width: 960, pad: 0, close: {}) { NewProjectWizard() } }
-        func rv() -> some View { PanelBox(title: "dob-wordpress-panaderia en otra versión de PHP", width: 960, pad: 0, close: {}) { VersionWizard() } }
+        func np() -> some View { PanelBox(title: "Nuevo proyecto", width: 960, close: {}) { NewProjectWizard() } }
+        func rv() -> some View { PanelBox(title: "dob-wordpress-panaderia en otra versión de PHP", width: 960, close: {}) { VersionWizard() } }
         for s in [1, 2, 3, 5, 6, 7] {
             m.npStep = s
             if s == 6 {
@@ -95,7 +95,43 @@ struct PintarVentanas {
         m.rv?.git = "Rama main  ·  2 cambios sin commit"
         m.rv?.canPull = true
         shot("version-2-todo", normal, m, rv(), limit: 760)
-        shot("version-2-baja", low, m, rv(), limit: 530)
+        shot("version-2-baja", low, m, rv(), limit: 540)
+        // Todos los recuadros, en la ventana más pequeña que deja Nexum: enteros, sin desplazarse (656 es todo el sitio que hay)
+        let least = CGSize(width: 1100, height: 680)
+        shot("minima-version-2-todo", least, m, rv(), limit: 640)
+        for s in [1, 2, 3, 5, 6, 7] {
+            m.npStep = s
+            shot("minima-nuevo-\(s)", least, m, np(), limit: 640)
+        }
+        for v in ["proyectos", "docker", "arriba"] {
+            m.buttonsVisor = v
+            for look in ["arriba", "clasico"] where v != "arriba" || look == "arriba" {
+                m.look.visor = look
+                shot("minima-botones-\(v)-\(look)", least, m,
+                     PanelBox(title: "Botones del proyecto", width: Panel.buttons.width, close: {}) { ButtonsPanel() }, limit: 640)
+            }
+        }
+        var dk = DockerData()
+        dk.php = ["8.5", "8.4"]
+        dk.maria = ["12.3", "11.8"]
+        m.docker = dk
+        m.dkForm.folder = p.name
+        m.dkForm.source = "8.4.29|wp_panaderia_8_4"
+        shot("minima-docker", least, m, PanelBox(title: "Proyecto en Docker", width: Panel.dockerNew.width, close: {}) { DockerNewPanel() }, limit: 640)
+        shot("minima-componentes", least, m,
+             PanelBox(title: "Componentes", width: Panel.components("").width, close: {}) { PanelBody { ComponentsPanel(only: "") } }, limit: 640)
+        m.branches = ["8.6", "8.5", "8.4", "8.3", "8.2", "8.1", "8.0", "7.4"].map {
+            Branch(branch: $0, latest: $0 + ".1", supported: true, mariadb: "12.3", perl: "5.44", state: "nueva", phpState: "stable",
+                   activeEnd: "2028-12-31", securityEnd: "2030-12-31", date: "2026-12-17", security: false)
+        }
+        func install() -> some View {
+            PanelBox(title: "Instalar versión", width: Panel.install.width, close: {}) {
+                PanelBody(content: { VStack(alignment: .leading, spacing: 18) { InstallSection() } }, buttons: { InstallButtons() })
+            }
+        }
+        // (con ocho ramas puede no caber: entonces, con su flecha y sus botones a la vista)
+        shot("minima-instalar", least, m, install(), limit: 660)
+        shot("instalar", CGSize(width: 1180, height: 900), m, install(), limit: 876)
         // Las hojas y los recuadros de la barra: sobre un fondo propio, para ver lo que ocupan
         func sheet<V: View>(_ v: V) -> some View { v.background(Color.gray) }
         let task = TaskRunner(title: "Cargando dob-wordpress-panaderia", args: [], withProgress: true, doneText: "Listo",

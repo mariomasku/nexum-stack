@@ -26,7 +26,7 @@ struct ServicesView: View {
 
     var body: some View {
         // (en un recuadro: al alto de sus servicios)
-        FitScroll(limit: dialogHeight(560)) {
+        FitScroll(limit: dialogHeight(680)) {
             VStack(alignment: .leading, spacing: 24) { inside }.padding(24)
         }
     }

@@ -366,14 +366,14 @@ struct ComponentsPanel: View {
                     let bad = model.broken[inst.folder] ?? []
                     ForEach(Array([(inst.php, "PHP"), (inst.apache, "Apache"), (inst.mariadb, "MariaDB"), (inst.ftp, "ProFTPD"),
                                    (inst.perl, "Perl")].enumerated()), id: \.offset) { _, v in
-                        // (las dañadas, en rojo y con «dañado»: se reparan en el menú ⋯ de la versión)
+                        // (las dañadas, en naranja y con «dañado»: se reparan en el menú ⋯ de la versión)
                         Text(bad.contains(v.1) ? v.0 + " · dañado" : v.0).font(.system(size: 11.5, design: .monospaced))
-                            .foregroundColor(bad.contains(v.1) ? RED : Color.primary)
+                            .foregroundColor(bad.contains(v.1) ? WARN : Color.primary)
                             .col(78)
                             .tip(bad.contains(v.1) ? "Su programa no está: repárala en el menú ⋯ de la versión" : "")
                     }
                     Text(bad.contains("phpMyAdmin") ? inst.pma + " · dañado" : inst.pma).font(.system(size: 11.5, design: .monospaced))
-                        .foregroundColor(pmaOutdated(inst.php, inst.pma) || bad.contains("phpMyAdmin") ? RED : Color.primary)
+                        .foregroundColor(pmaOutdated(inst.php, inst.pma) || bad.contains("phpMyAdmin") ? WARN : Color.primary)
                         .col(78)
                         .tip(bad.contains("phpMyAdmin") ? "Le falta su index.php: repárala en el menú ⋯ de la versión"
                              : pmaOutdated(inst.php, inst.pma) ? "phpMyAdmin antiguo: actualízalo en ⋯" : "")

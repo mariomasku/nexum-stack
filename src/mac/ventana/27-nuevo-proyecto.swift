@@ -35,6 +35,7 @@ let NP_STEPS = ["Repositorio", "Versión de PHP", "Dominio", "Montar", "Rama", "
 /// El armazón de un asistente: sus pasos en un panel a la izquierda, a todo el alto (el de ahora, en azul; los hechos, con
 /// ✓; el último, en cuanto se llega) y, a su derecha, el título del paso, lo suyo y, abajo del todo, sus botones
 struct WizardFrame<Content: View, Buttons: View>: View {
+    @Environment(\.panelRoom) var room
     let names: [String]
     let step: Int
     let title: String
@@ -50,19 +51,23 @@ struct WizardFrame<Content: View, Buttons: View>: View {
     let side: CGFloat = 212
     let rowHeight: CGFloat = 38
     let gap: CGFloat = 4
+    let foot: CGFloat = 62
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.system(size: 19, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-            content
+        // (al menos, tan alto como sus pasos. Los botones, siempre a la vista: solo se desplaza lo del paso, si no cabe)
+        VStack(alignment: .leading, spacing: 0) {
+            FitScroll(limit: Swift.max(100, room - foot), least: CGFloat(names.count) * (rowHeight + gap) + 36 - foot) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(title).font(.system(size: 19, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    content
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 24)
+                .padding(.bottom, 12)
+            }
+            HStack { buttons }.padding(.horizontal, 24).padding(.bottom, 16).frame(height: foot)
         }
-        .padding(24)
-        // (el sitio de los botones)
-        .padding(.bottom, 46)
         .padding(.leading, side)
-        // (al menos, tan alto como sus pasos)
-        .frame(maxWidth: .infinity, minHeight: CGFloat(names.count) * (rowHeight + gap) + 36, alignment: .topLeading)
-        .overlay(HStack { buttons }.padding(24).padding(.leading, side), alignment: .bottom)
         .background(steps, alignment: .leading)
     }
 

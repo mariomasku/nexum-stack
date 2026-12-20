@@ -22,17 +22,6 @@ struct InstallSection: View {
                     }
                 }
                 patchCard(list)
-                VStack(spacing: 6) {
-                    Button(model.selected.isEmpty ? "Instalar" : "Instalar \(plural(model.selected.count, "versión", "versiones"))") {
-                        model.install()
-                    }
-                    .buttonStyle(OutlineButton(kind: "primary", big: true))
-                    // (con otra tarea en marcha se puede pulsar: lo dice, nombrándola)
-                    .disabled(model.selected.isEmpty)
-                    Text("La versión activa no cambia. Las nuevas se activan en la tabla de Versiones de PHP.")
-                        .font(.callout).foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity)
             } else {
                 Loading(text: "Consultando las versiones de PHP en php.net…")
             }
@@ -171,5 +160,21 @@ struct InstallSection: View {
             Text("Hay un parche nuevo").foregroundColor(.secondary)
                 .tip("Actualízala en Versiones de PHP (⋯)")
         }
+    }
+}
+
+/// Los botones de «Instalar versión», debajo de la lista y siempre a la vista
+struct InstallButtons: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let n: Int = model.selected.count
+        Text("La versión activa no cambia.").font(.callout).foregroundColor(.secondary)
+        Spacer()
+        Button("Cancelar") { model.panel = nil }.buttonStyle(OutlineButton(big: true))
+        // (con otra tarea en marcha se puede pulsar: lo dice, nombrándola)
+        Button(n == 0 ? "Instalar" : "Instalar " + plural(n, "versión", "versiones")) { model.install() }
+            .buttonStyle(OutlineButton(kind: "primary", big: true))
+            .disabled(model.selected.isEmpty)
     }
 }

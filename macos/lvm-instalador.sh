@@ -2464,7 +2464,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.67.12"
+APP_VERSION="1.67.13"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -24392,7 +24392,7 @@ final class FlippedView: NSView {
 
 /// Alto que puede ocupar una lista dentro de un aviso: lo que deja la pantalla (quitando el título,
 /// los textos y los botones del aviso), entre 160 y maxHeight
-func dialogListHeight(_ maxHeight: CGFloat = 360) -> CGFloat {
+func dialogListHeight(_ maxHeight: CGFloat = 560) -> CGFloat {
     let screen: CGFloat = (NSScreen.main?.visibleFrame.height) ?? 800
     let room: CGFloat = screen - 340
     return Swift.min(maxHeight, Swift.max(160, room))
@@ -24761,11 +24761,18 @@ func dialogHeight(_ h: CGFloat, extra: CGFloat = 0) -> CGFloat {
     return Swift.max(120, Swift.min(h, dialogMax().height - extra))
 }
 
+/// El alto máximo de una ventana que enseña todo lo suyo: el de la pantalla (una hoja o un aviso pueden ser más altos que
+/// la ventana principal: mejor eso que cortar lo que llevan)
+func dialogRoom() -> CGFloat {
+    let screen: CGFloat = NSScreen.main?.visibleFrame.height ?? 800
+    return Swift.max(dialogMax().height, screen - DIALOG_MARGIN)
+}
+
 extension View {
-    /// Una hoja: al alto de su contenido, sin pasar del máximo de las ventanas del programa. (Sin fixedSize, maxHeight
+    /// Una hoja: al alto de su contenido, sin pasar de la pantalla. (Sin fixedSize, maxHeight
     /// la estira hasta ese máximo, con hueco arriba y abajo)
     func fitDialog() -> some View {
-        frame(maxHeight: dialogMax().height).fixedSize(horizontal: false, vertical: true)
+        frame(maxHeight: dialogRoom()).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -24781,11 +24788,18 @@ extension NSAlert {
                 b.bezelColor = b.hasDestructiveAction ? .systemRed : blue
             }
         }
-        // (su vista accesoria, sin pasar del máximo de las ventanas del programa: lo de alrededor, unos 200 de alto)
+        // (su vista accesoria, entera: si no cabe en la pantalla, con su barra de desplazamiento, nunca cortada. Lo de
+        // alrededor, el título, el texto y los botones, unos 200 de alto)
         if let acc = accessoryView {
-            let m = dialogMax()
-            let w = Swift.min(acc.frame.width, m.width - 40), h = Swift.min(acc.frame.height, Swift.max(120, m.height - 200))
-            if w != acc.frame.width || h != acc.frame.height { acc.setFrameSize(NSSize(width: w, height: h)) }
+            let w = Swift.min(acc.frame.width, dialogMax().width - 40), room = Swift.max(120, dialogRoom() - 200)
+            if acc.frame.height > room && !(acc is NSScrollView) {
+                let box = dialogScroll(acc, maxHeight: room)
+                box.layoutSubtreeIfNeeded()
+                box.setFrameSize(NSSize(width: acc.frame.width + 18, height: room))
+                accessoryView = box
+            } else if w != acc.frame.width || acc.frame.height > room {
+                acc.setFrameSize(NSSize(width: w, height: Swift.min(acc.frame.height, room)))
+            }
         }
         // (después de layout() se pueden mover sus vistas: NSAlert ya no las vuelve a colocar)
         layout()
@@ -32285,7 +32299,7 @@ enum Panel: Identifiable, Equatable {
         case .components: return 760
         case .install: return 720
         case .dockerNew: return 620
-        case .buttons: return 760
+        case .buttons: return 860
         }
     }
 }
@@ -32296,25 +32310,102 @@ struct FitHeight: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = Swift.max(value, nextValue()) }
 }
 
-/// Lo de dentro, con su alto justo; si pasa de limit, se queda en limit y se desplaza
+/// Dónde acaba lo que hay dentro de FitScroll, desde arriba del recuadro (cambia al desplazarlo)
+struct FitBottom: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = Swift.max(value, nextValue()) }
+}
+
+/// Lo de dentro, con su alto justo (al menos, least); si pasa de limit, se queda en limit y se desplaza, con una flecha
+/// abajo mientras quede algo por ver (el Mac esconde las barras de desplazamiento)
 struct FitScroll<Content: View>: View {
     let limit: CGFloat
+    let least: CGFloat
     let content: Content
     @State private var height: CGFloat = 0
-    init(limit: CGFloat, @ViewBuilder content: () -> Content) {
+    @State private var bottom: CGFloat = 0
+    init(limit: CGFloat, least: CGFloat = 0, @ViewBuilder content: () -> Content) {
         self.limit = limit
+        self.least = least
         self.content = content()
     }
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: height > limit) {
+        let tall: CGFloat = height > 0 ? Swift.min(Swift.max(height.rounded(.up), least), limit) : limit
+        let more: Bool = height > limit + 1 && bottom > limit + 6
+        return ScrollView(.vertical, showsIndicators: height > limit) {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .background(GeometryReader { g in Color.clear.preference(key: FitHeight.self, value: g.size.height) })
+                .background(GeometryReader { g in
+                    Color.clear
+                        .preference(key: FitHeight.self, value: g.size.height)
+                        .preference(key: FitBottom.self, value: g.frame(in: .named("fit")).maxY)
+                })
         }
-        .frame(height: height > 0 ? Swift.min(height.rounded(.up), limit) : limit)
+        .coordinateSpace(name: "fit")
+        .frame(height: tall)
         .onPreferenceChange(FitHeight.self) { height = $0 }
+        .onPreferenceChange(FitBottom.self) { bottom = $0 }
+        .overlay(moreMark().opacity(more ? 1 : 0), alignment: .bottom)
+    }
+
+    func moreMark() -> some View {
+        let back = Color(NSColor.windowBackgroundColor)
+        return ZStack(alignment: .bottom) {
+            LinearGradient(colors: [back.opacity(0), back], startPoint: .top, endPoint: .bottom).frame(height: 52)
+            HStack(spacing: 5) {
+                UIIcon("chevron.down", size: 10, weight: .bold)
+                Text("Hay más abajo").font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(ACCENT))
+            .padding(.bottom, 8)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// El alto que tiene un recuadro (PanelBox) para lo suyo, debajo de su título
+struct PanelRoomKey: EnvironmentKey { static let defaultValue: CGFloat = 560 }
+extension EnvironmentValues {
+    var panelRoom: CGFloat {
+        get { self[PanelRoomKey.self] }
+        set { self[PanelRoomKey.self] = newValue }
+    }
+}
+
+/// Lo de un recuadro: su contenido y, debajo, siempre a la vista, sus botones (solo se desplaza el contenido, y solo si
+/// no cabe en la ventana)
+struct PanelBody<Content: View, Buttons: View>: View {
+    @Environment(\.panelRoom) var room
+    let foot: CGFloat
+    let content: Content
+    let buttons: Buttons
+    init(@ViewBuilder content: () -> Content, @ViewBuilder buttons: () -> Buttons) {
+        self.foot = 60
+        self.content = content()
+        self.buttons = buttons()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FitScroll(limit: Swift.max(100, room - foot)) { content.padding(18) }
+            if foot > 0 {
+                Divider()
+                HStack { buttons }.padding(.horizontal, 18).frame(height: foot - 1)
+            }
+        }
+    }
+}
+
+extension PanelBody where Buttons == EmptyView {
+    init(@ViewBuilder content: () -> Content) {
+        self.foot = 0
+        self.content = content()
+        self.buttons = EmptyView()
     }
 }
 
@@ -32322,23 +32413,20 @@ struct FitScroll<Content: View>: View {
 struct PanelBox<Content: View>: View {
     let title: String
     let width: CGFloat
-    /// El margen del contenido (0: lo pone él, como el asistente, que lleva su panel de pasos hasta el borde)
-    let pad: CGFloat
     let close: () -> Void
     let content: Content
-    init(title: String, width: CGFloat, pad: CGFloat = 18, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    init(title: String, width: CGFloat, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         self.title = title
         self.width = width
-        self.pad = pad
         self.close = close
         self.content = content()
     }
     /// Lo que se deja libre alrededor, dentro de la ventana
-    let gap: CGFloat = 40
+    let gap: CGFloat = 24
     let headHeight: CGFloat = 48
 
     var body: some View {
-        // (del tamaño de su contenido, sin estirarse; si no cabe en la ventana, se desplaza por dentro. La ventana se mide
+        // (del tamaño de su contenido, sin estirarse; si no cabe en la ventana, su PanelBody se desplaza. La ventana se mide
         // aquí, y no con dialogMax: con otro tamaño en Apariencia, lo de dentro va a escala)
         GeometryReader { g in
             box(CGSize(width: Swift.max(320, g.size.width - gap), height: Swift.max(160, g.size.height - gap - headHeight)))
@@ -32365,7 +32453,7 @@ struct PanelBox<Content: View>: View {
                 .padding(.horizontal, 18)
                 .frame(height: headHeight - 1)
                 Divider()
-                FitScroll(limit: room.height) { content.padding(pad) }
+                content.environment(\.panelRoom, room.height)
             }
             .frame(width: Swift.min(width, room.width))
             .background(Color(NSColor.windowBackgroundColor))
@@ -33398,7 +33486,7 @@ struct TopBar: View {
             .tip("Avisos")
             .popover(isPresented: $warnOpen, arrowEdge: .bottom) {
                 // (al alto de los avisos que haya; si son muchos, se desplaza)
-                FitScroll(limit: dialogHeight(480)) {
+                FitScroll(limit: dialogHeight(640)) {
                     WarningsView().environmentObject(model).buttonStyle(PointerButtonStyle()).padding(18)
                 }
                 .frame(width: dialogWidth(620))
@@ -35643,14 +35731,14 @@ struct ComponentsPanel: View {
                     let bad = model.broken[inst.folder] ?? []
                     ForEach(Array([(inst.php, "PHP"), (inst.apache, "Apache"), (inst.mariadb, "MariaDB"), (inst.ftp, "ProFTPD"),
                                    (inst.perl, "Perl")].enumerated()), id: \.offset) { _, v in
-                        // (las dañadas, en rojo y con «dañado»: se reparan en el menú ⋯ de la versión)
+                        // (las dañadas, en naranja y con «dañado»: se reparan en el menú ⋯ de la versión)
                         Text(bad.contains(v.1) ? v.0 + " · dañado" : v.0).font(.system(size: 11.5, design: .monospaced))
-                            .foregroundColor(bad.contains(v.1) ? RED : Color.primary)
+                            .foregroundColor(bad.contains(v.1) ? WARN : Color.primary)
                             .col(78)
                             .tip(bad.contains(v.1) ? "Su programa no está: repárala en el menú ⋯ de la versión" : "")
                     }
                     Text(bad.contains("phpMyAdmin") ? inst.pma + " · dañado" : inst.pma).font(.system(size: 11.5, design: .monospaced))
-                        .foregroundColor(pmaOutdated(inst.php, inst.pma) || bad.contains("phpMyAdmin") ? RED : Color.primary)
+                        .foregroundColor(pmaOutdated(inst.php, inst.pma) || bad.contains("phpMyAdmin") ? WARN : Color.primary)
                         .col(78)
                         .tip(bad.contains("phpMyAdmin") ? "Le falta su index.php: repárala en el menú ⋯ de la versión"
                              : pmaOutdated(inst.php, inst.pma) ? "phpMyAdmin antiguo: actualízalo en ⋯" : "")
@@ -37097,8 +37185,8 @@ struct ButtonsPanel: View {
         let labelWidth: CGFloat = up ? 200 : 70
         let wheres: [String: String] = ["arriba": "en el visor de arriba", "proyectos": "en Proyectos", "docker": "en Docker"]
         let hint: String = "Así quedan " + (wheres[visor] ?? "") + ". Arrastra un botón para cambiarlo de sitio; púlsalo para ocultarlo o volver a verlo (los ocultos, apagados)."
-        let intro: String = "Cada visor, con los suyos: el " + (up ? "de arriba, el " : "") + "de Proyectos (el proyecto cargado) y el de cada proyecto de Docker. ⋮, el último, y los propios de Docker (Versiones de PHP, Arrancar o Parar) se ven siempre; Docker, Actualizar y Unlink son solo del proyecto cargado. El estilo y los tamaños valen para todos. «Icono y nombre en horizontal», solo en Proyectos y Docker: arriba van siempre cuadrados."
-        return VStack(alignment: .leading, spacing: 14) {
+        let intro: String = "Cada visor, con los suyos; el estilo y los tamaños valen para todos. Docker, Actualizar y Unlink son solo del proyecto cargado."
+        return PanelBody(content: { VStack(alignment: .leading, spacing: 14) {
             Text(intro)
                 .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             // (qué visor se está eligiendo: los botones de uno no cambian los de los otros)
@@ -37127,20 +37215,18 @@ struct ButtonsPanel: View {
             Text(hint)
                 .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             preview(names, top)
-            HStack {
-                    Button("Como al principio") {
-                        // (todos los visores con todos sus botones, en el orden de siempre, y el tamaño de arriba, el de
-                        // siempre)
-                        conf = VisorConf()
-                        sizeTouched = false
-                    }
-                    .buttonStyle(OutlineButton())
-                    .tip("Volver a los botones de siempre")
-                    Spacer()
-                    Button("Cancelar") { model.panel = nil }.buttonStyle(OutlineButton())
-                    Button("Guardar") { model.saveVisor(conf) }.buttonStyle(OutlineButton(kind: "primary"))
+        } }, buttons: {
+            Button("Como al principio") {
+                // (todos los visores con todos sus botones, en el orden de siempre, y el tamaño de arriba, el de siempre)
+                conf = VisorConf()
+                sizeTouched = false
             }
-        }
+            .buttonStyle(OutlineButton(big: true))
+            .tip("Volver a los botones de siempre")
+            Spacer()
+            Button("Cancelar") { model.panel = nil }.buttonStyle(OutlineButton(big: true))
+            Button("Guardar") { model.saveVisor(conf) }.buttonStyle(OutlineButton(kind: "primary", big: true))
+        })
         .onAppear {
             if !loaded {
                 conf = model.visorConf
@@ -38902,7 +38988,7 @@ struct DockerNewPanel: View {
         // (ancho del nombre más largo, para verlo entero al elegirlo)
         let wide = fitWidth(folders + pairs.map { "\($0.1) (XAMPP-\($0.0.folder))" } + [model.dkForm.domain],
                             min: 320, max: 520)
-        return VStack(alignment: .leading, spacing: 12) {
+        return PanelBody(content: { VStack(alignment: .leading, spacing: 12) {
             Text("Va con el Apache de Docker (sin XAMPP-X) y su BBDD, en una MariaDB común. Su configuración (wp-config.php o la de PrestaShop) cambia solo dentro del contenedor: la carpeta sigue sirviendo con XAMPP-X. Más versiones de PHP: «Versiones de PHP…» de su visor.")
                 .font(.callout).foregroundColor(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
@@ -38940,14 +39026,13 @@ struct DockerNewPanel: View {
             if folders.isEmpty {
                 Text("Todas las carpetas de htdocs están ya en Docker.").font(.callout).foregroundColor(.secondary)
             }
-            HStack {
-                Spacer()
-                Button("Cancelar") { model.panel = nil }.buttonStyle(OutlineButton())
-                Button("Crear en Docker") { model.dockerCreate() }
-                    .buttonStyle(OutlineButton(kind: "primary"))
-                    .disabled(folders.isEmpty || model.dkForm.folder.isEmpty).busyGuard(model.busy)
-            }
-        }
+        } }, buttons: {
+            Spacer()
+            Button("Cancelar") { model.panel = nil }.buttonStyle(OutlineButton(big: true))
+            Button("Crear en Docker") { model.dockerCreate() }
+                .buttonStyle(OutlineButton(kind: "primary", big: true))
+                .disabled(folders.isEmpty || model.dkForm.folder.isEmpty).busyGuard(model.busy)
+        })
         .onAppear { model.fillDockerForm(folders) }
     }
 
@@ -39239,6 +39324,7 @@ let NP_STEPS = ["Repositorio", "Versión de PHP", "Dominio", "Montar", "Rama", "
 /// El armazón de un asistente: sus pasos en un panel a la izquierda, a todo el alto (el de ahora, en azul; los hechos, con
 /// ✓; el último, en cuanto se llega) y, a su derecha, el título del paso, lo suyo y, abajo del todo, sus botones
 struct WizardFrame<Content: View, Buttons: View>: View {
+    @Environment(\.panelRoom) var room
     let names: [String]
     let step: Int
     let title: String
@@ -39254,19 +39340,23 @@ struct WizardFrame<Content: View, Buttons: View>: View {
     let side: CGFloat = 212
     let rowHeight: CGFloat = 38
     let gap: CGFloat = 4
+    let foot: CGFloat = 62
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.system(size: 19, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-            content
+        // (al menos, tan alto como sus pasos. Los botones, siempre a la vista: solo se desplaza lo del paso, si no cabe)
+        VStack(alignment: .leading, spacing: 0) {
+            FitScroll(limit: Swift.max(100, room - foot), least: CGFloat(names.count) * (rowHeight + gap) + 36 - foot) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(title).font(.system(size: 19, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    content
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 24)
+                .padding(.bottom, 12)
+            }
+            HStack { buttons }.padding(.horizontal, 24).padding(.bottom, 16).frame(height: foot)
         }
-        .padding(24)
-        // (el sitio de los botones)
-        .padding(.bottom, 46)
         .padding(.leading, side)
-        // (al menos, tan alto como sus pasos)
-        .frame(maxWidth: .infinity, minHeight: CGFloat(names.count) * (rowHeight + gap) + 36, alignment: .topLeading)
-        .overlay(HStack { buttons }.padding(24).padding(.leading, side), alignment: .bottom)
         .background(steps, alignment: .leading)
     }
 
@@ -39868,17 +39958,6 @@ struct InstallSection: View {
                     }
                 }
                 patchCard(list)
-                VStack(spacing: 6) {
-                    Button(model.selected.isEmpty ? "Instalar" : "Instalar \(plural(model.selected.count, "versión", "versiones"))") {
-                        model.install()
-                    }
-                    .buttonStyle(OutlineButton(kind: "primary", big: true))
-                    // (con otra tarea en marcha se puede pulsar: lo dice, nombrándola)
-                    .disabled(model.selected.isEmpty)
-                    Text("La versión activa no cambia. Las nuevas se activan en la tabla de Versiones de PHP.")
-                        .font(.callout).foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity)
             } else {
                 Loading(text: "Consultando las versiones de PHP en php.net…")
             }
@@ -40017,6 +40096,22 @@ struct InstallSection: View {
             Text("Hay un parche nuevo").foregroundColor(.secondary)
                 .tip("Actualízala en Versiones de PHP (⋯)")
         }
+    }
+}
+
+/// Los botones de «Instalar versión», debajo de la lista y siempre a la vista
+struct InstallButtons: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let n: Int = model.selected.count
+        Text("La versión activa no cambia.").font(.callout).foregroundColor(.secondary)
+        Spacer()
+        Button("Cancelar") { model.panel = nil }.buttonStyle(OutlineButton(big: true))
+        // (con otra tarea en marcha se puede pulsar: lo dice, nombrándola)
+        Button(n == 0 ? "Instalar" : "Instalar " + plural(n, "versión", "versiones")) { model.install() }
+            .buttonStyle(OutlineButton(kind: "primary", big: true))
+            .disabled(model.selected.isEmpty)
     }
 }
 
@@ -40348,7 +40443,8 @@ struct ProjectSheet: View {
                     }
                 }
             }
-            .frame(height: 260)
+            // (tan alta como sus carpetas, hasta unas diez)
+            .frame(height: Swift.min(420, Swift.max(130, CGFloat(req.projects.count) * 42)))
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.12), lineWidth: 1))
 
@@ -40698,7 +40794,7 @@ struct ServicesView: View {
 
     var body: some View {
         // (en un recuadro: al alto de sus servicios)
-        FitScroll(limit: dialogHeight(560)) {
+        FitScroll(limit: dialogHeight(680)) {
             VStack(alignment: .leading, spacing: 24) { inside }.padding(24)
         }
     }
@@ -43114,11 +43210,11 @@ struct ContentView: View {
     func panel() -> some View {
         // (el asistente de Nuevo proyecto lleva sus tareas dentro: se ve también con la suya en marcha)
         if model.npOpen && (model.task == nil || model.task?.embedded == true) {
-            PanelBox(title: "Nuevo proyecto", width: 960, pad: 0, close: { model.npClose() }) {
+            PanelBox(title: "Nuevo proyecto", width: 960, close: { model.npClose() }) {
                 NewProjectWizard()
             }
         } else if model.rvOpen, let v = model.rv, model.task == nil || model.task?.embedded == true {
-            PanelBox(title: "\(v.project.name) en otra versión de PHP", width: 960, pad: 0, close: { model.rvClose() }) {
+            PanelBox(title: "\(v.project.name) en otra versión de PHP", width: 960, close: { model.rvClose() }) {
                 VersionWizard()
             }
         } else if model.task == nil {
@@ -43126,15 +43222,11 @@ struct ContentView: View {
                 PanelBox(title: p.title, width: p.width, close: { model.panel = nil }) {
                     switch p {
                     case .components(let only):
-                        ComponentsPanel(only: only)
+                        PanelBody { ComponentsPanel(only: only) }
                     case .install:
-                        VStack(spacing: 12) {
-                            Text("Elige las versiones: cada una se compila en tu Mac (20-40 min) con su Apache, MariaDB y BBDD propias. «Instalar» pide la contraseña de administrador; las instaladas no se tocan.")
-                                .font(.callout).foregroundColor(.secondary).multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
-                            // (el propio recuadro se desplaza si no cabe)
+                        PanelBody(content: {
                             VStack(alignment: .leading, spacing: 18) { InstallSection() }
-                        }
+                        }, buttons: { InstallButtons() })
                     case .dockerNew:
                         DockerNewPanel()
                     case .buttons:
@@ -48459,6 +48551,15 @@ QUE HACE
   contraseñas) va a Mailpit y no llega a nadie.
 
 VERSIONES
+
+1.67.13 (20 dic 2026)
+- Los recuadros y los diálogos salen enteros, sin tener que desplazarse
+  para llegar a los botones: Botones del proyecto, Instalar versión,
+  Proyecto en Docker, Nuevo proyecto y En otra versión de PHP los
+  tienen siempre a la vista, abajo.
+- Si algo no cabe en la ventana, una flecha dice que hay más abajo.
+- Un aviso con muchas opciones ya no sale cortado: usa el alto de la
+  pantalla.
 
 1.67.12 (20 dic 2026)
 - PHP 8.6 no se instalaba: se paraba al comprobar su firma, porque al

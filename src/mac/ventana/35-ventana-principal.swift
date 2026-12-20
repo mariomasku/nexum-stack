@@ -70,11 +70,11 @@ struct ContentView: View {
     func panel() -> some View {
         // (el asistente de Nuevo proyecto lleva sus tareas dentro: se ve también con la suya en marcha)
         if model.npOpen && (model.task == nil || model.task?.embedded == true) {
-            PanelBox(title: "Nuevo proyecto", width: 960, pad: 0, close: { model.npClose() }) {
+            PanelBox(title: "Nuevo proyecto", width: 960, close: { model.npClose() }) {
                 NewProjectWizard()
             }
         } else if model.rvOpen, let v = model.rv, model.task == nil || model.task?.embedded == true {
-            PanelBox(title: "\(v.project.name) en otra versión de PHP", width: 960, pad: 0, close: { model.rvClose() }) {
+            PanelBox(title: "\(v.project.name) en otra versión de PHP", width: 960, close: { model.rvClose() }) {
                 VersionWizard()
             }
         } else if model.task == nil {
@@ -82,15 +82,11 @@ struct ContentView: View {
                 PanelBox(title: p.title, width: p.width, close: { model.panel = nil }) {
                     switch p {
                     case .components(let only):
-                        ComponentsPanel(only: only)
+                        PanelBody { ComponentsPanel(only: only) }
                     case .install:
-                        VStack(spacing: 12) {
-                            Text("Elige las versiones: cada una se compila en tu Mac (20-40 min) con su Apache, MariaDB y BBDD propias. «Instalar» pide la contraseña de administrador; las instaladas no se tocan.")
-                                .font(.callout).foregroundColor(.secondary).multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
-                            // (el propio recuadro se desplaza si no cabe)
+                        PanelBody(content: {
                             VStack(alignment: .leading, spacing: 18) { InstallSection() }
-                        }
+                        }, buttons: { InstallButtons() })
                     case .dockerNew:
                         DockerNewPanel()
                     case .buttons:

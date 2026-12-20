@@ -1020,7 +1020,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.67.12"
+APP_VERSION="1.67.13"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -17986,6 +17986,9 @@ QUE HACE
   llega a nadie.
 
 VERSIONES
+
+1.67.13 (20 dic 2026)
+- Sin cambios en Linux: lo nuevo es para el Mac.
 
 1.67.12 (20 dic 2026)
 - El informe de un error al instalar dice siempre el motivo, también si

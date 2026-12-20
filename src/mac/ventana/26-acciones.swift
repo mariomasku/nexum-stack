@@ -392,7 +392,7 @@ struct DockerNewPanel: View {
         // (ancho del nombre más largo, para verlo entero al elegirlo)
         let wide = fitWidth(folders + pairs.map { "\($0.1) (XAMPP-\($0.0.folder))" } + [model.dkForm.domain],
                             min: 320, max: 520)
-        return VStack(alignment: .leading, spacing: 12) {
+        return PanelBody(content: { VStack(alignment: .leading, spacing: 12) {
             Text("Va con el Apache de Docker (sin XAMPP-X) y su BBDD, en una MariaDB común. Su configuración (wp-config.php o la de PrestaShop) cambia solo dentro del contenedor: la carpeta sigue sirviendo con XAMPP-X. Más versiones de PHP: «Versiones de PHP…» de su visor.")
                 .font(.callout).foregroundColor(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
@@ -430,14 +430,13 @@ struct DockerNewPanel: View {
             if folders.isEmpty {
                 Text("Todas las carpetas de htdocs están ya en Docker.").font(.callout).foregroundColor(.secondary)
             }
-            HStack {
-                Spacer()
-                Button("Cancelar") { model.panel = nil }.buttonStyle(OutlineButton())
-                Button("Crear en Docker") { model.dockerCreate() }
-                    .buttonStyle(OutlineButton(kind: "primary"))
-                    .disabled(folders.isEmpty || model.dkForm.folder.isEmpty).busyGuard(model.busy)
-            }
-        }
+        } }, buttons: {
+            Spacer()
+            Button("Cancelar") { model.panel = nil }.buttonStyle(OutlineButton(big: true))
+            Button("Crear en Docker") { model.dockerCreate() }
+                .buttonStyle(OutlineButton(kind: "primary", big: true))
+                .disabled(folders.isEmpty || model.dkForm.folder.isEmpty).busyGuard(model.busy)
+        })
         .onAppear { model.fillDockerForm(folders) }
     }
 

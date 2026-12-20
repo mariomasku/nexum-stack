@@ -190,7 +190,7 @@ struct TopBar: View {
             .tip("Avisos")
             .popover(isPresented: $warnOpen, arrowEdge: .bottom) {
                 // (al alto de los avisos que haya; si son muchos, se desplaza)
-                FitScroll(limit: dialogHeight(480)) {
+                FitScroll(limit: dialogHeight(640)) {
                     WarningsView().environmentObject(model).buttonStyle(PointerButtonStyle()).padding(18)
                 }
                 .frame(width: dialogWidth(620))

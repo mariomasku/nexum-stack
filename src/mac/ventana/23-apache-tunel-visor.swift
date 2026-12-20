@@ -725,8 +725,8 @@ struct ButtonsPanel: View {
         let labelWidth: CGFloat = up ? 200 : 70
         let wheres: [String: String] = ["arriba": "en el visor de arriba", "proyectos": "en Proyectos", "docker": "en Docker"]
         let hint: String = "Así quedan " + (wheres[visor] ?? "") + ". Arrastra un botón para cambiarlo de sitio; púlsalo para ocultarlo o volver a verlo (los ocultos, apagados)."
-        let intro: String = "Cada visor, con los suyos: el " + (up ? "de arriba, el " : "") + "de Proyectos (el proyecto cargado) y el de cada proyecto de Docker. ⋮, el último, y los propios de Docker (Versiones de PHP, Arrancar o Parar) se ven siempre; Docker, Actualizar y Unlink son solo del proyecto cargado. El estilo y los tamaños valen para todos. «Icono y nombre en horizontal», solo en Proyectos y Docker: arriba van siempre cuadrados."
-        return VStack(alignment: .leading, spacing: 14) {
+        let intro: String = "Cada visor, con los suyos; el estilo y los tamaños valen para todos. Docker, Actualizar y Unlink son solo del proyecto cargado."
+        return PanelBody(content: { VStack(alignment: .leading, spacing: 14) {
             Text(intro)
                 .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             // (qué visor se está eligiendo: los botones de uno no cambian los de los otros)
@@ -755,20 +755,18 @@ struct ButtonsPanel: View {
             Text(hint)
                 .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             preview(names, top)
-            HStack {
-                    Button("Como al principio") {
-                        // (todos los visores con todos sus botones, en el orden de siempre, y el tamaño de arriba, el de
-                        // siempre)
-                        conf = VisorConf()
-                        sizeTouched = false
-                    }
-                    .buttonStyle(OutlineButton())
-                    .tip("Volver a los botones de siempre")
-                    Spacer()
-                    Button("Cancelar") { model.panel = nil }.buttonStyle(OutlineButton())
-                    Button("Guardar") { model.saveVisor(conf) }.buttonStyle(OutlineButton(kind: "primary"))
+        } }, buttons: {
+            Button("Como al principio") {
+                // (todos los visores con todos sus botones, en el orden de siempre, y el tamaño de arriba, el de siempre)
+                conf = VisorConf()
+                sizeTouched = false
             }
-        }
+            .buttonStyle(OutlineButton(big: true))
+            .tip("Volver a los botones de siempre")
+            Spacer()
+            Button("Cancelar") { model.panel = nil }.buttonStyle(OutlineButton(big: true))
+            Button("Guardar") { model.saveVisor(conf) }.buttonStyle(OutlineButton(kind: "primary", big: true))
+        })
         .onAppear {
             if !loaded {
                 conf = model.visorConf

@@ -94,7 +94,7 @@ final class FlippedView: NSView {
 
 /// Alto que puede ocupar una lista dentro de un aviso: lo que deja la pantalla (quitando el título,
 /// los textos y los botones del aviso), entre 160 y maxHeight
-func dialogListHeight(_ maxHeight: CGFloat = 360) -> CGFloat {
+func dialogListHeight(_ maxHeight: CGFloat = 560) -> CGFloat {
     let screen: CGFloat = (NSScreen.main?.visibleFrame.height) ?? 800
     let room: CGFloat = screen - 340
     return Swift.min(maxHeight, Swift.max(160, room))
@@ -463,11 +463,18 @@ func dialogHeight(_ h: CGFloat, extra: CGFloat = 0) -> CGFloat {
     return Swift.max(120, Swift.min(h, dialogMax().height - extra))
 }
 
+/// El alto máximo de una ventana que enseña todo lo suyo: el de la pantalla (una hoja o un aviso pueden ser más altos que
+/// la ventana principal: mejor eso que cortar lo que llevan)
+func dialogRoom() -> CGFloat {
+    let screen: CGFloat = NSScreen.main?.visibleFrame.height ?? 800
+    return Swift.max(dialogMax().height, screen - DIALOG_MARGIN)
+}
+
 extension View {
-    /// Una hoja: al alto de su contenido, sin pasar del máximo de las ventanas del programa. (Sin fixedSize, maxHeight
+    /// Una hoja: al alto de su contenido, sin pasar de la pantalla. (Sin fixedSize, maxHeight
     /// la estira hasta ese máximo, con hueco arriba y abajo)
     func fitDialog() -> some View {
-        frame(maxHeight: dialogMax().height).fixedSize(horizontal: false, vertical: true)
+        frame(maxHeight: dialogRoom()).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -483,11 +490,18 @@ extension NSAlert {
                 b.bezelColor = b.hasDestructiveAction ? .systemRed : blue
             }
         }
-        // (su vista accesoria, sin pasar del máximo de las ventanas del programa: lo de alrededor, unos 200 de alto)
+        // (su vista accesoria, entera: si no cabe en la pantalla, con su barra de desplazamiento, nunca cortada. Lo de
+        // alrededor, el título, el texto y los botones, unos 200 de alto)
         if let acc = accessoryView {
-            let m = dialogMax()
-            let w = Swift.min(acc.frame.width, m.width - 40), h = Swift.min(acc.frame.height, Swift.max(120, m.height - 200))
-            if w != acc.frame.width || h != acc.frame.height { acc.setFrameSize(NSSize(width: w, height: h)) }
+            let w = Swift.min(acc.frame.width, dialogMax().width - 40), room = Swift.max(120, dialogRoom() - 200)
+            if acc.frame.height > room && !(acc is NSScrollView) {
+                let box = dialogScroll(acc, maxHeight: room)
+                box.layoutSubtreeIfNeeded()
+                box.setFrameSize(NSSize(width: acc.frame.width + 18, height: room))
+                accessoryView = box
+            } else if w != acc.frame.width || acc.frame.height > room {
+                acc.setFrameSize(NSSize(width: w, height: Swift.min(acc.frame.height, room)))
+            }
         }
         // (después de layout() se pueden mover sus vistas: NSAlert ya no las vuelve a colocar)
         layout()

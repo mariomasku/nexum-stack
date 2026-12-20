@@ -4,6 +4,10 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.67.13 · 20 dic 2026
+
+- **Sin cambios en Linux:** lo nuevo es para el Mac.
+
 ## 1.67.12 · 20 dic 2026
 
 - El informe de un error al instalar dice siempre el motivo, también si falla la firma de una descarga.
