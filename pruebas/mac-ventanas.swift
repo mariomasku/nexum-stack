@@ -124,6 +124,7 @@ struct PintarVentanas {
             Branch(branch: $0, latest: $0 + ".1", supported: true, mariadb: "12.3", perl: "5.44", state: "nueva", phpState: "stable",
                    activeEnd: "2028-12-31", securityEnd: "2030-12-31", date: "2026-12-17", security: false)
         }
+        m.branchesError = nil
         func installBox() -> some View {
             PanelBox(title: "Instalar versión", width: Panel.install.width, close: {}) {
                 PanelBody(content: { VStack(alignment: .leading, spacing: 18) { InstallSection() } }, buttons: { InstallButtons() })

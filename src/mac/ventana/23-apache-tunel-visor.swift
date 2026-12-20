@@ -744,7 +744,7 @@ struct ButtonsPanel: View {
                 SearchPicker(selection: Binding(get: { conf.style }, set: { (s: String) in
                     conf.style = s
                     if !sizeTouched { conf.size = VISOR_SIZES[s] ?? conf.size }
-                }), items: VISOR_STYLES, width: 220)
+                }), items: VISOR_STYLES, width: 380)
             }
             if up {
                 topSizeRow(labelWidth)
