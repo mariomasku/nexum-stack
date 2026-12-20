@@ -48,6 +48,8 @@ final class AppModel: ObservableObject {
     /// El modelo de la aplicación, para el delegado (que no lo ve de otro modo)
     static weak var current: AppModel?
     @Published var toastText: String? = nil
+    /// Versiones de PHP: la cabecera por la que se ordena su tabla ("": como las da el script) y si va de mayor a menor
+    @Published var sorts = sortsRead()
     /// El asistente de llevar un proyecto a otra versión de PHP (nil: no hay ninguno) y si se ve
     @Published var rv: VersionCopy? = nil
     @Published var rvOpen = false

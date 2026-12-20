@@ -464,9 +464,10 @@ func dialogHeight(_ h: CGFloat, extra: CGFloat = 0) -> CGFloat {
 }
 
 extension View {
-    /// Una hoja o un recuadro: no más alto que el máximo de las ventanas del programa
+    /// Una hoja: al alto de su contenido, sin pasar del máximo de las ventanas del programa. (Sin fixedSize, maxHeight
+    /// la estira hasta ese máximo, con hueco arriba y abajo)
     func fitDialog() -> some View {
-        frame(maxHeight: dialogMax().height)
+        frame(maxHeight: dialogMax().height).fixedSize(horizontal: false, vertical: true)
     }
 }
 

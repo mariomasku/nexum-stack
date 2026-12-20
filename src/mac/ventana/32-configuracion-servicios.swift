@@ -25,30 +25,36 @@ struct ServicesView: View {
     var close: () -> Void = {}
 
     var body: some View {
-        Page {
-            if let d = model.data, let services = model.services {
-                if d.active.isEmpty {
-                    Card("Servicios") {
-                        Row("Ninguna versión activa", "Activa una versión en Versiones de PHP para ver sus servicios.", leading: {
-                            Circle().fill(Color.secondary.opacity(0.4)).frame(width: 9, height: 9)
-                        }, trailing: { EmptyView() })
-                    }
-                } else {
-                    servicesHeader(d, services)
-                    VStack(spacing: 10) {
-                        ForEach(services) { sv in serviceCard(sv) }
-                    }
-                    if services.contains(where: { $0.open }) {
-                        Card("Se puede entrar desde otros equipos de la red") {
-                            Row("Abierto a la red", d.exposed.isEmpty ? "Algún servicio escucha en toda la red" : d.exposed, trailing: {
-                                Button("Cerrar a la red") { model.secure() }.busyGuard(model.busy)
-                            })
-                        }
-                    }
+        // (en un recuadro: al alto de sus servicios)
+        FitScroll(limit: dialogHeight(560)) {
+            VStack(alignment: .leading, spacing: 24) { inside }.padding(24)
+        }
+    }
+
+    @ViewBuilder
+    var inside: some View {
+        if let d = model.data, let services = model.services {
+            if d.active.isEmpty {
+                Card("Servicios") {
+                    Row("Ninguna versión activa", "Activa una versión en Versiones de PHP para ver sus servicios.", leading: {
+                        Circle().fill(Color.secondary.opacity(0.4)).frame(width: 9, height: 9)
+                    }, trailing: { EmptyView() })
                 }
             } else {
-                Loading()
+                servicesHeader(d, services)
+                VStack(spacing: 10) {
+                    ForEach(services) { sv in serviceCard(sv) }
+                }
+                if services.contains(where: { $0.open }) {
+                    Card("Se puede entrar desde otros equipos de la red") {
+                        Row("Abierto a la red", d.exposed.isEmpty ? "Algún servicio escucha en toda la red" : d.exposed, trailing: {
+                            Button("Cerrar a la red") { model.secure() }.busyGuard(model.busy)
+                        })
+                    }
+                }
             }
+        } else {
+            Loading()
         }
     }
 
@@ -71,7 +77,7 @@ struct ServicesView: View {
                     .busyGuard(model.busy)
             }
             if exposed {
-                Badge(text: "Abierto a la red", symbol: "exclamationmark.triangle.fill", color: RED)
+                Badge(text: "Abierto a la red", symbol: "exclamationmark.triangle.fill", color: WARN)
             } else {
                 Badge(text: "Solo desde este Mac", symbol: "lock.shield.fill", color: GREEN)
                     .tip("Solo accesibles desde este Mac")
@@ -109,7 +115,7 @@ struct ServicesView: View {
                         Badge(text: "Parado", symbol: nil, color: .gray)
                     }
                     if sv.open {
-                        Badge(text: "Abierto a la red", symbol: nil, color: RED)
+                        Badge(text: "Abierto a la red", symbol: nil, color: WARN)
                     }
                 }
                 Text(helps[sv.name] ?? "").font(.callout).foregroundColor(.secondary)

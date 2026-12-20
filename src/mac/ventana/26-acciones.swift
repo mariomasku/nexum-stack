@@ -407,7 +407,7 @@ struct DockerNewPanel: View {
                 SearchPicker(selection: $model.dkForm.php, items: k.php.map { ($0, "PHP \($0)") }, width: 180)
                 // (las imágenes oficiales de 8.1 y anteriores ya no reciben parches: siguen con PHP2Shell)
                 if verParts(model.dkForm.php).lexicographicallyPrecedes([8, 2]) && !model.dkForm.php.isEmpty {
-                    Text("Vulnerable (PHP2Shell)").font(.caption.weight(.bold)).foregroundColor(RED)
+                    Text("Vulnerable (PHP2Shell)").font(.caption.weight(.bold)).foregroundColor(WARN)
                         .tip("Imagen sin parches: solo con proyectos de confianza")
                 }
             }

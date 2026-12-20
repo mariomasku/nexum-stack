@@ -20,10 +20,10 @@ mkdir -p "$W/casa"
 printf '[client]\nplugin-dir=%s/plugins\ndefault-auth=prueba\n' "$W" > "$W/casa/.my.cnf"
 cp "$W/casa/.my.cnf" "$W/casa/my.cnf"
 for b in mysql mysqldump; do
-    out=$(HOME=$W/casa MYSQL_HOME=$W/casa LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib "${DB_SAFE[@]}" /opt/lampp-8.2.4/bin/$b --print-defaults 2>&1)
+    out=$(HOME=$W/casa MYSQL_HOME=$W/casa LD_LIBRARY_PATH=$XT/lib "${DB_SAFE[@]}" $XT/bin/$b --print-defaults 2>&1)
     check "$b de XAMPP con DB_SAFE: sin plugin-dir ni default-auth de tu carpeta" '[ -n "$out" ] && ! grep -q "plugin-dir\|default-auth" <<< "$out"'
 done
-out=$(HOME=$W/casa LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/mysql --print-defaults 2>&1)
+out=$(HOME=$W/casa LD_LIBRARY_PATH=$XT/lib $XT/bin/mysql --print-defaults 2>&1)
 check "(sin DB_SAFE si los leeria: la prueba vale)" 'grep -q "plugin-dir" <<< "$out"'
 bare=$(grep -n '"\$DB_CLIENT" -[uN]\|"\$dump" -uroot' "$SRC" | grep -v 'DB_SAFE' | cut -d: -f1 | tr '\n' ' ')
 check "todas las llamadas al cliente llevan DB_SAFE${bare:+ (lineas: $bare)}" '[ -z "$bare" ]'
@@ -252,8 +252,13 @@ if [ $MAC -eq 0 ]; then
     out=$(php_all_releases)
     check "php.net: solo las versiones X.Y.Z" '[ "$out" = "8.4.1 2024-11-21 seguridad" ]'
 else
-    extract "$SRC" php_releases || exit 1
+    extract "$SRC" php_releases php_branches stack_branches || exit 1
+    STACK_MATRIX=("8.3|2.4|11.4|1.3.9|5.40" "8.4|2.4|11.8|1.3.9|5.42")
+    php_supported() { printf '8.4\n8.10\n8.5\n'; }
+    check "ramas (Mac): las de la tabla y las nuevas con soporte en php.net, de la mas nueva a la mas antigua (1.67.10)" '[ "$(php_branches | tr "\n" " ")" = "8.10 8.5 8.4 8.3 " ]'
+    check "pila (Mac): una rama mas nueva que la tabla usa su ultima fila; una mas vieja, ninguna (1.67.10)" '[ "$(stack_branches 8.6)" = "2.4 11.8 1.3.9 5.42" ] && [ "$(stack_branches 8.3)" = "2.4 11.4 1.3.9 5.40" ] && ! stack_branches 7.3 > /dev/null'
     STACK_MATRIX=("8.4|x")
+    php_supported() { :; }
     fetch() { printf '{"version": "8.4.2|B|x", "date": "1 Dec 2024", "source": [{"filename": "a.tar.xz", "sha256": "%s"}]}' "$(printf 'a%.0s' $(seq 64))"; }
     check "php.net (Mac): una version con | no sale" '[ -z "$(php_releases)" ]'
     fetch() { printf '{"version": "8.4.2", "date": "1 Dec 2024", "source": [{"filename": "a.tar.xz", "sha256": "%s"}]}' "$(printf 'a%.0s' $(seq 64))"; }

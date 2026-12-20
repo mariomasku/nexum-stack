@@ -8,12 +8,12 @@ MDB=$(mktemp -d "$TMPBASE/w-mdb.XXXX") || exit 1
 # (la ruta del socket no puede pasar de 107 caracteres: si la carpeta es larga, otra corta en /tmp)
 SOCKD=$MDB; [ ${#SOCKD} -gt 80 ] && SOCKD=$(mktemp -d /tmp/lvm-mdb.XXXX)
 trap 'kill "$(cat "$MDB/pid" 2> /dev/null)" 2> /dev/null; wait; rm -rf "$MDB"; [ "$SOCKD" != "$MDB" ] && rm -rf "$SOCKD"' EXIT
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/mysql_install_db --no-defaults --basedir=/opt/lampp-8.2.4 \
+LD_LIBRARY_PATH=$XT/lib $XT/bin/mysql_install_db --no-defaults --basedir=$XTB \
     --datadir="$MDB/data" --auth-root-authentication-method=normal > "$MDB/install.log" 2>&1 \
     || { echo "  FALLA no se ha podido crear el MariaDB temporal (mysql_install_db)"; tail -5 "$MDB/install.log"; exit 1; }
-printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/lampp-8.2.4/lib exec /opt/lampp-8.2.4/bin/mysql --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$MDB/client"; chmod +x "$MDB/client"
+printf '#!/bin/sh\nLD_LIBRARY_PATH=$XT/lib exec $XT/bin/mysql --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$MDB/client"; chmod +x "$MDB/client"
 DB_CLIENT=$MDB/client
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/sbin/mysqld --no-defaults --basedir=/opt/lampp-8.2.4 --datadir="$MDB/data" --socket="$SOCKD/sock" --skip-networking \
+LD_LIBRARY_PATH=$XT/lib $XT/sbin/mysqld --no-defaults --basedir=$XTB --datadir="$MDB/data" --socket="$SOCKD/sock" --skip-networking \
     --pid-file="$MDB/pid" --log-error="$MDB/err.log" > /dev/null 2>&1 &
 for i in $(seq 50); do "$DB_CLIENT" -uroot -e 'SELECT 1' > /dev/null 2>&1 && break; sleep 0.2; done
 "$DB_CLIENT" -uroot -e 'SELECT 1' > /dev/null 2>&1 || { echo "  FALLA el MariaDB temporal no arranca"; exit 1; }

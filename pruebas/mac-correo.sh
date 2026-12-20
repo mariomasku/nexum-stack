@@ -278,19 +278,19 @@ check "version 1.39.9 o posterior, con la entrada de Mailpit en las novedades" '
 check "1.39.10: el paquete se abre entero y se busca el programa, con el error de tar si falla" 'sed -n "/^function mailpit_install() {/,/^}/p" "$SRC" | grep -q "find \"\$x\" -maxdepth 2 -type f -name mailpit" && sed -n "/^function mailpit_install() {/,/^}/p" "$SRC" | grep -q "releases/tag/v\$MAILPIT_VERSION"'
 
 # --- BBDD: WordPress y PrestaShop contra un MariaDB temporal
-if [ ! -x /opt/lampp-8.2.4/sbin/mysqld ]; then
-    echo "  ok    (sin /opt/lampp-8.2.4: no se prueban las BBDD)"
+if [ ! -x $XT/sbin/mysqld ]; then
+    echo "  ok    (sin ninguna MariaDB ni XAMPP en /opt: no se prueban las BBDD)"
     exit $fail
 fi
 MDB=$W/db; mkdir -p "$MDB"
 SOCKD=$MDB; [ ${#SOCKD} -gt 80 ] && SOCKD=$(mktemp -d /tmp/lvm-mac-correo.XXXX)
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/mysql_install_db --no-defaults --basedir=/opt/lampp-8.2.4 \
+LD_LIBRARY_PATH=$XT/lib $XT/bin/mysql_install_db --no-defaults --basedir=$XTB \
     --datadir="$MDB/data" --auth-root-authentication-method=normal > "$MDB/install.log" 2>&1 \
     || { echo "  FALLA no se ha podido crear el MariaDB temporal"; exit 1; }
-printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/lampp-8.2.4/lib exec /opt/lampp-8.2.4/bin/mysql --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$MDB/client"
-printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/lampp-8.2.4/lib exec /opt/lampp-8.2.4/bin/mysqldump --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$MDB/dump"
+printf '#!/bin/sh\nLD_LIBRARY_PATH=$XT/lib exec $XT/bin/mysql --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$MDB/client"
+printf '#!/bin/sh\nLD_LIBRARY_PATH=$XT/lib exec $XT/bin/mysqldump --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$MDB/dump"
 chmod +x "$MDB/client" "$MDB/dump"
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/sbin/mysqld --no-defaults --basedir=/opt/lampp-8.2.4 --datadir="$MDB/data" \
+LD_LIBRARY_PATH=$XT/lib $XT/sbin/mysqld --no-defaults --basedir=$XTB --datadir="$MDB/data" \
     --socket="$SOCKD/sock" --skip-networking --pid-file="$MDB/pid" --log-error="$MDB/err.log" > /dev/null 2>&1 &
 DB_CLIENT=$MDB/client MDB_ON=1
 for i in $(seq 50); do "$DB_CLIENT" -uroot -e 'SELECT 1' > /dev/null 2>&1 && break; sleep 0.2; done

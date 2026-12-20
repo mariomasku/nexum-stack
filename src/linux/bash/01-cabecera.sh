@@ -533,6 +533,7 @@ STACK_MATRIX=(
     "8.3|2.4|11.4|1.3.9|5.40"
     "8.4|2.4|11.8|1.3.9|5.42"
     "8.5|2.4|12.3|1.3.9|5.44"
+    "8.6|2.4|12.3|1.3.9|5.44"
 )
 
 # PHP 7.4 y 8.0 no funcionan con OpenSSL 3: llevan OpenSSL 1.1.1w compartido en /opt/lampp-X.Y/openssl

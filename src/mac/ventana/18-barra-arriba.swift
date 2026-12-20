@@ -189,10 +189,11 @@ struct TopBar: View {
             .hoverPointer()
             .tip("Avisos")
             .popover(isPresented: $warnOpen, arrowEdge: .bottom) {
-                ScrollView {
+                // (al alto de los avisos que haya; si son muchos, se desplaza)
+                FitScroll(limit: dialogHeight(480)) {
                     WarningsView().environmentObject(model).buttonStyle(PointerButtonStyle()).padding(18)
                 }
-                .frame(width: dialogWidth(620), height: dialogHeight(480))
+                .frame(width: dialogWidth(620))
             }
         }
     }
@@ -258,7 +259,7 @@ struct VersionVisor: View {
             .tip("Servicios de la versión activa")
             .popover(isPresented: $servicesOpen, arrowEdge: edge) {
                 // (los recuadros de arriba no heredan el estilo de los botones de la ventana)
-                ServicesView(close: { servicesOpen = false }).environmentObject(model).buttonStyle(PointerButtonStyle()).frame(width: dialogWidth(660), height: dialogHeight(470))
+                ServicesView(close: { servicesOpen = false }).environmentObject(model).buttonStyle(PointerButtonStyle()).frame(width: dialogWidth(660))
             }
             // (a la derecha de los servicios)
             powerButton(edge)
@@ -622,7 +623,6 @@ struct MainMenu: View {
             item("Editar vhosts", "doc.text") { model.editVhosts() }
             item("Editar /etc/hosts", "network") { model.editHosts() }
             Divider().padding(.vertical, 4)
-            item("Volver a leer las versiones", "arrow.clockwise") { model.reload(branches: true) }
             item("Buscar actualizaciones", "arrow.down.circle") { model.checkUpdates() }
             item("Abrir el panel en Terminal", "terminal") { model.openTerminal() }
             item("Carpeta de registros", "folder") { showFolder(LOG_DIR) }

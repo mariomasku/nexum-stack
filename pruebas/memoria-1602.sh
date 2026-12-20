@@ -45,8 +45,8 @@ of() { awk -F'|' -v r="$2" '$1 == r {print $3}' <<< "$1"; }
 
 # --- Un XAMPP (prefork, PHP dentro de Apache) con lo de fabrica: el httpd-mpm.conf sin incluir y key_buffer=160M
 X=$W/xampp; mkdir -p "$X/etc/extra" "$X/bin"
-if [ -f /opt/lampp-8.2.4/etc/httpd.conf ] && [ -f /opt/lampp-8.2.4/etc/my.cnf ] && [ -r /opt/lampp-8.2.4/etc/my.cnf ]; then
-    cp /opt/lampp-8.2.4/etc/httpd.conf /opt/lampp-8.2.4/etc/my.cnf "$X/etc/"
+if [ -f $XT/etc/httpd.conf ] && [ -f $XT/etc/my.cnf ] && [ -r $XT/etc/my.cnf ]; then
+    cp $XT/etc/httpd.conf $XT/etc/my.cnf "$X/etc/"
     # (si ya se han protegido en este equipo, sin los ajustes de memoria: la prueba parte de como estaban antes)
     python3 -I - "$X/etc/httpd.conf" "$X/etc/my.cnf" << 'PY'
 import re, sys
@@ -93,16 +93,16 @@ check "my.cnf: key_buffer_size = 16M y aria_pagecache_buffer_size = 32M justo de
 check "my.cnf: el key_buffer de [isamchk] y [myisamchk] (herramientas) no se toca" '[ "$(grep -c "^key_buffer=20M$" <<< "$MY")" == "$(grep -c "^key_buffer=20M$" <<< "$M0")" ] && [ "$(grep -c "^key_buffer=20M$" <<< "$MY")" -ge 1 ]'
 check "my.cnf: innodb_buffer_pool_size sigue igual" '[ "$(grep -i "^innodb_buffer_pool_size" <<< "$MY")" == "$(grep -i "^innodb_buffer_pool_size" <<< "$M0")" ]'
 check "aplicarlo otra vez no cambia nada (y el aviso deja de salir)" '[ -z "$(sec "$X")" ]'
-if [ $REAL -eq 1 ] && [ -x /opt/lampp-8.2.4/bin/my_print_defaults ]; then
+if [ $REAL -eq 1 ] && [ -x $XT/bin/my_print_defaults ]; then
     check "MariaDB 10.4 de XAMPP lee 16M y 32M (my_print_defaults)" \
-        'env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/my_print_defaults --defaults-file="$X/etc/my.cnf" mysqld | grep -E "^--(key_buffer|aria)" | tr "\n" " " | grep -qx -- "--key_buffer_size=16M --aria_pagecache_buffer_size=32M "'
+        'env LD_LIBRARY_PATH=$XT/lib $XT/bin/my_print_defaults --defaults-file="$X/etc/my.cnf" mysqld | grep -E "^--(key_buffer|aria)" | tr "\n" " " | grep -qx -- "--key_buffer_size=16M --aria_pagecache_buffer_size=32M "'
     check "y mysqld los acepta (--verbose --help, sin arrancar)" \
-        'env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib timeout 30 /opt/lampp-8.2.4/sbin/mysqld --defaults-file="$X/etc/my.cnf" --verbose --help 2> /dev/null | grep -E "^(key-buffer-size|aria-pagecache-buffer-size) " | tr -s " " | tr "\n" "|" | grep -qx "aria-pagecache-buffer-size 33554432|key-buffer-size 16777216|"'
+        'env LD_LIBRARY_PATH=$XT/lib timeout 30 $XT/sbin/mysqld --defaults-file="$X/etc/my.cnf" --verbose --help 2> /dev/null | grep -E "^(key-buffer-size|aria-pagecache-buffer-size) " | tr -s " " | tr "\n" "|" | grep -qx "aria-pagecache-buffer-size 33554432|key-buffer-size 16777216|"'
 fi
 # (su httpd.conf carga los módulos de /opt/lampp: solo con la 8.2.4 activa)
-if [ $REAL -eq 1 ] && [ -x /opt/lampp-8.2.4/bin/httpd ] && [ "$(readlink -f /opt/lampp)" == /opt/lampp-8.2.4 ]; then
+if [ $REAL -eq 1 ] && [ -x $XT/bin/httpd ] && [ "$(readlink -f /opt/lampp)" == $XT ]; then
     check "httpd -t del XAMPP 8.2.4 (prefork) con el bloque: Syntax OK" \
-        'env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib timeout 30 /opt/lampp-8.2.4/bin/httpd -t -DPHP -f "$X/etc/httpd.conf" 2>&1 | grep -qx "Syntax OK"'
+        'env LD_LIBRARY_PATH=$XT/lib timeout 30 $XT/bin/httpd -t -DPHP -f "$X/etc/httpd.conf" 2>&1 | grep -qx "Syntax OK"'
 fi
 
 # --- Lo puesto a mano: un bloque de Nexum cambiado se respeta; valores mas bajos en my.cnf tambien

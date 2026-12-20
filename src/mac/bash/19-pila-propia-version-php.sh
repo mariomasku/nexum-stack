@@ -41,15 +41,19 @@ function fetch() {
     cat "$file"
 }
 
-# Ultima version de cada rama de STACK_MATRIX publicada en php.net, aunque ya no tenga soporte
-# (de la mas nueva a la mas antigua):
+# Ramas que ofrece el instalador, de la mas nueva a la mas antigua: las de STACK_MATRIX y las nuevas con soporte en
+# php.net (usan la ultima fila), como en Linux. Sin ellas, una rama recien salida no se veia en el Mac
+function php_branches() {
+    { printf '%s\n' "${STACK_MATRIX[@]%%|*}"; php_supported; } | sort -u -t. -k1,1nr -k2,2nr
+}
+
+# Ultima version de cada rama publicada en php.net, aunque ya no tenga soporte (de la mas nueva a la mas antigua):
 # "8.4 8.4.26 <sha256 del .tar.xz>"
 function php_releases() {
-    local i branch
+    local branch
 
     # De la rama mas nueva a la mas antigua, como se muestran en el panel y en la ventana
-    for (( i = ${#STACK_MATRIX[@]} - 1; i >= 0; i-- )); do
-        branch=${STACK_MATRIX[i]%%|*}
+    for branch in $(php_branches); do
         fetch "https://www.php.net/releases/index.php?json&version=$branch" | python3 -I -c 'import json, re, sys
 data = json.load(sys.stdin)
 import datetime
@@ -122,10 +126,10 @@ function branch_state_text() {
 }
 
 # Ramas de los componentes que lleva una rama de PHP: "apache mariadb proftpd perl".
+# Una rama de PHP posterior a las de STACK_MATRIX usa la ultima fila.
 function stack_branches() {
-    local row
+    local row last=${STACK_MATRIX[${#STACK_MATRIX[@]}-1]}
 
-    # Solo las ramas de la tabla: antes una desconocida recibia sin avisar la de la ultima fila
     for row in "${STACK_MATRIX[@]}"; do
         if [ "${row%%|*}" == "$1" ]; then
             echo "$row" | cut -d'|' -f2- | tr '|' ' '
@@ -133,6 +137,14 @@ function stack_branches() {
             return 0
         fi
     done
+
+    # Una rama mas nueva que las de la tabla (con soporte en php.net) usa la ultima fila; una mas vieja o desconocida,
+    # ninguna (antes recibia sin avisar la de la ultima fila)
+    if [[ "$1" =~ ^[0-9]+\.[0-9]+$ ]] && [ "$(printf '%s\n' "$1" "${last%%|*}" | vsort | tail -1)" == "$1" ]; then
+        echo "$last" | cut -d'|' -f2- | tr '|' ' '
+
+        return 0
+    fi
 
     return 1
 }
@@ -1659,10 +1671,13 @@ function install_stack() {
     local ftp_root=$target/htdocs
     [ -n "$TEST_DIR" ] && link_files=$target && docroot=$target/htdocs
 
-    if ! grep -q "^$short|" <<< "$(printf '%s\n' "${STACK_MATRIX[@]}")"; then
+    if ! stack_branches "$short" > /dev/null; then
         echo "PHP $short no esta entre las ramas que instala este gestor"
 
         exit 1
+    fi
+    if ! grep -q "^$short|" <<< "$(printf '%s\n' "${STACK_MATRIX[@]}")"; then
+        echo "Aviso: PHP $short es mas nueva que las ramas probadas. Se instala con los componentes de la ${STACK_MATRIX[${#STACK_MATRIX[@]}-1]%%|*}."
     fi
 
     if [ "$replace" -eq 0 ] && [ -e "$root" ]; then

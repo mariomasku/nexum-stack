@@ -58,7 +58,7 @@ check "local-infile=1 de [mysqld] se comenta, el de [client] se queda" 'grep -q 
 check "se pone secure-file-priv en la carpeta vacia de la version y local-infile = 0 en [mysqld]" \
     'sed -n "/^\[mysqld\]/,\$p" <<< "$M4" | grep -q "^secure-file-priv = \"$B4/etc/lvm-sin-ficheros\"" && sed -n "/^\[mysqld\]/,\$p" <<< "$M4" | grep -q "^local-infile = 0"'
 check "pide crear la carpeta (y va la primera)" '[ "$(head -1 <<< "$o4" | cut -d"|" -f1)" = "etc/lvm-sin-ficheros/" ]'
-check "el resultado lo acepta MariaDB (my_print_defaults)" 'env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/my_print_defaults --defaults-file=<(printf "%s" "$M4") mysqld | grep -qx -- "--secure-file-priv=$B4/etc/lvm-sin-ficheros"'
+check "el resultado lo acepta MariaDB (my_print_defaults)" 'env LD_LIBRARY_PATH=$XT/lib $XT/bin/my_print_defaults --defaults-file=<(printf "%s" "$M4") mysqld | grep -qx -- "--secure-file-priv=$B4/etc/lvm-sin-ficheros"'
 mkdir -p "$B4/etc/lvm-sin-ficheros"; printf '%s' "$M4" > "$B4/etc/my.cnf"
 o4=$(python3 -I -c "$SECURE_PY" "$B4" "$W/o4" 1 "$CONF" "$VH" "$SSL")
 check "segunda pasada: sin cambios" '[ -z "$o4" ]'
@@ -89,5 +89,6 @@ o4=$(python3 -I -c "$SECURE_PY" "$B4" "$W/o4" 1 "$CONF" "$VH" "$SSL")
 H4=$(cat "$(awk -F"|" '$1 == "etc/httpd.conf" {print $2}' <<< "$o4")" 2> /dev/null)
 check "sin Listen repetidos (127.0.0.1:80 y [::1]:80 una vez cada uno)" '[ "$(grep -c "^Listen 127.0.0.1:80$" <<< "$H4")" = 1 ] && [ "$(grep -c "^Listen \[::1\]:80$" <<< "$H4")" = 1 ] && ! grep -q 192.168 <<< "$(grep -v "^#" <<< "$H4")"'
 check "listen en minusculas y entre comillas se cierra" 'grep -q "^Listen 127.0.0.1:81$" <<< "$H4"'
-check "Apache acepta el resultado (httpd -t)" 'printf "%s\nServerName x\nPidFile %s/p\nErrorLog %s/e\n" "$(grep -v "^Include" <<< "$H4" | sed "s/:80$/:18990/; s/:81$/:18991/")" "$W" "$W" > "$W/t4.conf"; env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib PHPRC=/opt/lampp-8.2.4/etc /opt/lampp-8.2.4/bin/httpd -t -f "$W/t4.conf" > "$W/t4.out" 2>&1 || grep -q "Syntax OK" "$W/t4.out"'
+xt_apache "el resultado no se comprueba con httpd -t" || exit $fail
+check "Apache acepta el resultado (httpd -t)" 'printf "%s\nServerName x\nPidFile %s/p\nErrorLog %s/e\n" "$(grep -v "^Include" <<< "$H4" | sed "s/:80$/:18990/; s/:81$/:18991/")" "$W" "$W" > "$W/t4.conf"; env LD_LIBRARY_PATH=$XT/lib PHPRC=$XT/etc $XT/bin/httpd -t -f "$W/t4.conf" > "$W/t4.out" 2>&1 || grep -q "Syntax OK" "$W/t4.out"'
 exit $fail

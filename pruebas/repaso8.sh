@@ -94,12 +94,12 @@ check "INVOKER: con --como-root no (las de root, INVOKER, se ejecutan con los pe
 
 
 # --- MariaDB temporal (sin red) para la carga y el bloqueo
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/mysql_install_db --no-defaults --basedir=/opt/lampp-8.2.4 \
+LD_LIBRARY_PATH=$XT/lib $XT/bin/mysql_install_db --no-defaults --basedir=$XTB \
     --datadir="$W/data" --auth-root-authentication-method=normal > "$W/install.log" 2>&1 \
     || { bad "no se ha podido crear el MariaDB temporal"; exit 1; }
-printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/lampp-8.2.4/lib exec /opt/lampp-8.2.4/bin/mysql --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$W/client"
+printf '#!/bin/sh\nLD_LIBRARY_PATH=$XT/lib exec $XT/bin/mysql --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$W/client"
 chmod +x "$W/client"
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/sbin/mysqld --no-defaults --basedir=/opt/lampp-8.2.4 --datadir="$W/data" \
+LD_LIBRARY_PATH=$XT/lib $XT/sbin/mysqld --no-defaults --basedir=$XTB --datadir="$W/data" \
     --socket="$SOCKD/sock" --skip-networking --pid-file="$W/pid" --log-error="$W/err.log" > /dev/null 2>&1 &
 for i in $(seq 50); do "$W/client" -uroot -e 'SELECT 1' > /dev/null 2>&1 && break; sleep 0.2; done
 mysql=("$W/client" -uroot)

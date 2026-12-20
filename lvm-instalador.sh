@@ -589,6 +589,7 @@ STACK_MATRIX=(
     "8.3|2.4|11.4|1.3.9|5.40"
     "8.4|2.4|11.8|1.3.9|5.42"
     "8.5|2.4|12.3|1.3.9|5.44"
+    "8.6|2.4|12.3|1.3.9|5.44"
 )
 
 # PHP 7.4 y 8.0 no funcionan con OpenSSL 3: llevan OpenSSL 1.1.1w compartido en /opt/lampp-X.Y/openssl
@@ -1019,7 +1020,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.67.9"
+APP_VERSION="1.67.11"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -17985,6 +17986,21 @@ QUE HACE
 
 VERSIONES
 
+1.67.11 (20 dic 2026)
+- Nuevo proyecto y En otra versión de PHP: los pasos vuelven a la
+  izquierda, en su propio panel, con el de ahora en azul.
+- Proyectos, Versiones de PHP y Bases de datos: pulsa una cabecera de la
+  tabla para ordenar por ella (nombre, tamaño, fecha…) y otra vez para
+  darle la vuelta. Se recuerda al volver a abrir.
+- Los textos de alerta que quedaban en rojo, en naranja.
+- Menú ☰: fuera «Volver a leer las versiones»: se leen solas al abrir.
+
+1.67.10 (20 dic 2026)
+- Nuevo proyecto y En otra versión de PHP: ventanas más anchas que altas,
+  con los pasos arriba y la BBDD y el código uno al lado del otro.
+- Versiones de PHP: pulsa una cabecera de la tabla para ordenar por ella
+  y otra vez para darle la vuelta. Se recuerda al volver a abrir.
+
 1.67.9 (19 dic 2026)
 - «Nueva versión», En otra versión de PHP: en una sola ventana con sus
   pasos, como Nuevo proyecto. Primero, a qué versión y con qué nombre de
@@ -28184,6 +28200,14 @@ TUNNEL_TIMES = [(15, "15 minutos"), (30, "30 minutos"), (60, "1 hora"), (120, "2
 LAST_VERSION_FILE = os.path.join(LOG_DIR, "ultima-version")
 # Las versiones por las que ya se ha preguntado si se unifican, con qué PHP («carpeta|php»: nv_unify)
 UNIFY_ASKED_FILE = os.path.join(LOG_DIR, "unificar-preguntado")
+# La cabecera por la que se ordena cada tabla, una por línea («tabla|columna|1» de mayor a menor, «…|0» al revés), y
+# las columnas de cada una: cómo se ordena al pulsarla la primera vez (True: de mayor a menor)
+SORT_FILE = os.path.join(LOG_DIR, "orden-tablas")
+SORT_COLS = {
+    "versiones": {"version": True, "php": True, "soporte": True, "parche": False, "bbdd": True},
+    "proyectos": {"nombre": False, "tamano": True, "bbdd": False, "versiones": True},
+    "bbdd": {"nombre": False, "proyecto": False, "tamano": True, "cambiada": True},
+}
 # Versión de Nexum con la que ya se ha preguntado si se aplica su seguridad a las versiones de PHP
 SECURED_FOR_FILE = os.path.join(LOG_DIR, "seguridad-aplicada")
 # El aviso de la casilla de copia al actualizar una versión en su carpeta (solo hace falta si MariaDB cambia de rama)
@@ -28456,16 +28480,22 @@ list.anidada > row:last-child { border-bottom: none; }
 .estado { font-weight: bold; font-size: smaller; }
 .estado.estable { color: GREEN; }
 .estado.seguridad { color: #c88800; }
-.estado.soporte-no { color: #e01b24; }
+.estado.soporte-no { color: #F38020; }
 .etiqueta-parche { font-weight: bold; font-size: smaller; }
 .etiqueta-parche.seguridad-parche { color: #3584e4; }
 .fecha-version { font-size: smaller; }
 .boton-proyecto { min-width: 34px; min-height: 34px; padding: 2px 4px; }
 /* Los avisos (aunque la clase se llame así): en naranja, el de los bordes, que se lee bien sobre oscuro */
 .aviso-rojo { color: #F38020; font-weight: bold; }
-.asistente { padding: 14px 16px; border-radius: 12px; background-color: alpha(@theme_fg_color, 0.05);
-             border: 1px solid alpha(@theme_fg_color, 0.10); }
-.asistente-paso { font-weight: bold; }
+/* Los asistentes: sus pasos, en un panel a la izquierda (como los instaladores del Mac) */
+.asistente-lateral { background-color: alpha(@theme_fg_color, 0.045); border-right: 1px solid alpha(@theme_fg_color, 0.10);
+  padding: 18px 12px; }
+.asistente-fila { min-height: 38px; padding: 0 12px; border-radius: 9px; color: alpha(@theme_fg_color, 0.55); }
+.asistente-fila .asistente-numero { min-width: 18px; }
+.asistente-fila.hecho { color: @theme_fg_color; }
+.asistente-fila.hecho .asistente-numero { color: GREEN; font-weight: bold; }
+.asistente-fila.actual { background-color: #2f7bdc; color: white; font-weight: bold; }
+.asistente-paso { font-weight: bold; font-size: 1.3em; }
 /* Mensajes emergentes (al dejar el ratón encima): como el resto de la ventana, gris oscuro y con
    las esquinas redondeadas, en vez del negro del tema */
 tooltip, tooltip.background { background-color: rgba(62, 62, 67, 0.98); color: #ececec;
@@ -28502,7 +28532,9 @@ button.verde:active { background-color: shade(GREEN, 0.92); }
 button.pildora { border-radius: 999px; padding: 8px 28px; }
 .punto-verde { color: GREEN; }
 .punto-gris { color: alpha(@theme_fg_color, 0.35); }
-.error { color: #e01b24; }
+/* (los textos de alerta, en naranja; en rojo, solo los iconos de lo que ha fallado y los botones de parar o borrar) */
+label.error { color: #F38020; font-weight: bold; }
+image.error { color: #e01b24; }
 .aviso { color: #c88800; }
 .texto-activa { color: GREEN; font-weight: bold; }
 switch:checked { background-image: none; background-color: GREEN; border-color: shade(GREEN, 0.85); }
@@ -28559,7 +28591,7 @@ messagedialog .dialog-action-box { margin-top: 6px; }
 .chip { padding: 1px 9px; border-radius: 999px; background-color: alpha(@theme_fg_color, 0.08); font-size: smaller; }
 .pastilla.parada { background-color: alpha(@theme_fg_color, 0.12); }
 .pastilla.segura { background-color: alpha(GREEN, 0.16); color: GREEN; }
-.pastilla.peligro { background-color: alpha(#e01b24, 0.16); color: #e01b24; }
+.pastilla.peligro { background-color: alpha(#F38020, 0.16); color: #F38020; }
 .firma { font-size: smaller; }
 .log { font-family: monospace; font-size: 9pt; }
 """.replace("GREEN", GREEN)
@@ -35221,29 +35253,45 @@ class AppVersiones:
     # (lo común de los asistentes en una sola ventana: este y el de llevar un proyecto a otra versión de PHP)
 
     def wizard_side(self, names):
-        """Los pasos de un asistente, a la izquierda. Devuelve (la caja, [(número, nombre)]) para wizard_mark."""
-        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_end=20, margin_top=4)
+        """Los pasos de un asistente, en un panel a la izquierda. Devuelve (el panel, los pasos para wizard_mark)."""
+        side = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "asistente-lateral")
+        side.set_size_request(212, -1)
         rows = []
         for n, name in enumerate(names, 1):
-            row = Gtk.Box(spacing=8)
-            mark = label(str(n), "np-paso-num")
-            mark.set_size_request(22, -1)
-            text = label(name, halign=Gtk.Align.START)
+            row = css(Gtk.Box(spacing=10), "asistente-fila")
+            mark, text = label(str(n), "asistente-numero", xalign=0.5), label(name, xalign=0)
             row.pack_start(mark, False, False, 0)
-            row.pack_start(text, False, False, 0)
+            row.pack_start(text, True, True, 0)
             side.pack_start(row, False, False, 0)
-            rows.append((mark, text))
+            rows.append((row, mark))
         return side, rows
+
+    def wizard_frame(self, names):
+        """El armazón de un asistente: sus pasos en el panel de la izquierda y, a su derecha, lo que se le añada (el
+        título del paso, su contenido y los botones). Devuelve (el armazón, la caja del paso, los pasos)."""
+        outer = Gtk.Box()
+        side, rows = self.wizard_side(names)
+        outer.pack_start(side, False, False, 0)
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=24)
+        outer.pack_start(main, True, True, 0)
+        return outer, main, rows
+
+    def wizard_pair(self, left, right):
+        """Las dos zonas de arrastre, una al lado de otra, del mismo tamaño."""
+        pair = Gtk.Box(spacing=12, homogeneous=True)
+        pair.pack_start(left, True, True, 0)
+        pair.pack_start(right, True, True, 0)
+        return pair
 
     def wizard_mark(self, rows, page):
         """El paso de ahora, resaltado, y los hechos con ✓ (el último, hecho en cuanto se llega)."""
-        for n, (mark, text) in enumerate(rows, 1):
+        for n, (row, mark) in enumerate(rows, 1):
             done = n < page or n == page == len(rows)
             mark.set_label("✓" if done else str(n))
-            for wdg in (mark, text):
-                for c in ("nv-verde", "nv-tenue", "grupo-titulo"):
-                    wdg.get_style_context().remove_class(c)
-                css(wdg, "nv-verde" if done else "grupo-titulo" if n == page else "nv-tenue")
+            for c in ("hecho", "actual"):
+                row.get_style_context().remove_class(c)
+            if done or n == page:
+                css(row, "hecho" if done else "actual")
 
     def wizard_fit(self, stack, win):
         """La ventana, al alto del paso cuando acaba el cambio: Gtk.Window no encoge sola."""
@@ -35275,12 +35323,7 @@ class AppVersiones:
     def build_new_project(self):
         w = {}
         self.np = w
-        outer = css(Gtk.Box(spacing=0), "asistente")
-        side, w["side"] = self.wizard_side(self.NP_STEPS)
-        outer.pack_start(side, False, False, 0)
-        outer.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
-        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_start=20)
-        outer.pack_start(main, True, True, 0)
+        frame, main, w["side"] = self.wizard_frame(self.NP_STEPS)
         w["step"] = label("", "asistente-paso", halign=Gtk.Align.START)
         main.pack_start(w["step"], False, False, 0)
         w["stack"] = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
@@ -35385,8 +35428,8 @@ class AppVersiones:
         w["back"] = Gtk.Button(label="Atrás")
         w["back"].connect("clicked", lambda *_: self.new_project_go(-1))
         nav.pack_end(w["back"], False, False, 0)
-        main.pack_start(nav, False, False, 0)
-        return outer
+        main.pack_end(nav, False, False, 0)
+        return frame
 
     def new_project_extra(self):
         """Paso 6: la BBDD y el código de producción, arrastrados o elegidos (los dos opcionales). Con el volcado, el
@@ -35415,9 +35458,12 @@ class AppVersiones:
             w["code"] = path
             self.new_project_check()
             return why
-        zone, w["put_sql"] = self.nv_drop_zone("Base de datos de producción", ".sql, .gz o .zip",
-                                               "drive-multidisk-symbolic", [("Elegir fichero…", False)], set_sql)
-        inside.pack_start(zone, False, False, 0)
+        sql, w["put_sql"] = self.nv_drop_zone("Base de datos de producción", ".sql, .gz o .zip", "drive-multidisk-symbolic",
+                                              [("Elegir fichero…", False)], set_sql, narrow_=True)
+        code, w["put_code"] = self.nv_drop_zone("Código de producción", ".zip, .tar.gz o carpeta", "folder-symbolic",
+                                                [("Elegir fichero…", False), ("Elegir carpeta…", True)], set_code,
+                                                narrow_=True)
+        inside.pack_start(self.wizard_pair(sql, code), False, False, 0)
         # (al añadir el volcado: cómo se llama la BBDD nueva, propuesto por la carpeta)
         w["db_row"] = Gtk.Box(spacing=10)
         w["db_row"].pack_start(label("Nombre de la BBDD nueva:", valign=Gtk.Align.CENTER), False, False, 0)
@@ -35430,9 +35476,6 @@ class AppVersiones:
         w["db_row"].set_no_show_all(True)
         w["db_row"].hide()
         inside.pack_start(w["db_row"], False, False, 0)
-        zone, w["put_code"] = self.nv_drop_zone("Código de producción", ".zip, .tar.gz o carpeta", "folder-symbolic",
-                                                [("Elegir fichero…", False), ("Elegir carpeta…", True)], set_code)
-        inside.pack_start(zone, False, False, 0)
         inside.pack_start(label("La BBDD se crea con ese nombre y se carga como root, sin DEFINER. El código se fusiona "
                                 "sobre el clon: lo que traiga sustituye a lo del repositorio y queda como cambios sin "
                                 "commit.", "dim-label", wrap=True, xalign=0), False, False, 0)
@@ -35509,7 +35552,7 @@ class AppVersiones:
         titles = {1: "¿De qué repositorio?", 2: "¿En qué versión de PHP?", 3: "¿Falsear su dominio de producción?",
                   4: "Montando el proyecto", 5: "¿En qué rama empiezas a trabajar?", 6: "La BBDD y el código de producción",
                   7: "Listo"}
-        w["step"].set_label("Paso %d de %d: %s" % (page, len(self.NP_STEPS), titles[page]))
+        w["step"].set_label(titles[page])
         self.wizard_mark(w["side"], page)
         busy_step = page == 4 and not w.get("failed")
         running = bool(w.get("running"))
@@ -37710,17 +37753,12 @@ class AppBasesDatos:
              "running": False, "failed": False}
         self.rv = w
         win = Gtk.Window(title="%s en otra versión de PHP" % x["name"], transient_for=self.win, modal=False)
-        win.set_default_size(860, -1)
+        win.set_default_size(1000, -1)
         w["win"] = win
         # (cerrarla con la copia en marcha solo la esconde: al volver a abrirla sigue donde estaba)
         win.connect("delete-event", lambda *_: (self.version_close(), True)[1])
-        outer = css(Gtk.Box(spacing=0, margin=20), "asistente")
-        win.add(outer)
-        side, w["side"] = self.wizard_side(self.RV_STEPS)
-        outer.pack_start(side, False, False, 0)
-        outer.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
-        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_start=20)
-        outer.pack_start(main, True, True, 0)
+        frame, main, w["side"] = self.wizard_frame(self.RV_STEPS)
+        win.add(frame)
         w["step"] = label("", "asistente-paso", halign=Gtk.Align.START)
         main.pack_start(w["step"], False, False, 0)
         w["stack"] = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, vhomogeneous=False,
@@ -37820,16 +37858,16 @@ class AppBasesDatos:
             widget.hide()
             page.pack_start(widget, False, False, 0)
             return widget
-        zone, w["put_sql"] = self.nv_drop_zone("BBDD de producción más nueva (opcional)", ".sql, .gz o .zip",
-                                               "drive-multidisk-symbolic", [("Elegir fichero…", False)], set_sql)
-        page.pack_start(zone, False, False, 0)
+        zone, w["put_sql"] = self.nv_drop_zone("BBDD más nueva (opcional)", ".sql, .gz o .zip", "drive-multidisk-symbolic",
+                                               [("Elegir fichero…", False)], set_sql, narrow_=True)
+        w["code_zone"], w["put_code"] = self.nv_drop_zone("Código de producción (opcional)", ".zip, .tar.gz o carpeta",
+                                                          "folder-symbolic", [("Elegir fichero…", False),
+                                                                              ("Elegir carpeta…", True)], set_code,
+                                                          narrow_=True)
+        page.pack_start(self.wizard_pair(zone, w["code_zone"]), False, False, 0)
         # (un volcado de fuera, con el usuario de su BBDD salvo que se marque; tu propia BBDD, como root)
         w["root"] = option(Gtk.CheckButton(label="Cargar como root (solo volcados de confianza: vistas y rutinas de otros "
                                                  "usuarios)"))
-        w["code_zone"], w["put_code"] = self.nv_drop_zone("Código de producción (opcional)", ".zip, .tar.gz o carpeta",
-                                                          "folder-symbolic", [("Elegir fichero…", False),
-                                                                              ("Elegir carpeta…", True)], set_code)
-        page.pack_start(w["code_zone"], False, False, 0)
         modes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         w["merge"] = Gtk.RadioButton.new_with_label(None, "Fusionar: copia lo que trae y deja lo demás de la carpeta")
         w["over"] = Gtk.RadioButton.new_with_label_from_widget(w["merge"], "Sobrescribir: además borra lo que no traiga")
@@ -37887,7 +37925,7 @@ class AppBasesDatos:
         self.wizard_mark(w["side"], page)
         titles = {1: "¿A qué versión de PHP?", 2: "La BBDD y el código de producción (opcional)",
                   3: "Copiando a la otra versión", 4: "Listo"}
-        w["step"].set_label("Paso %d de %d: %s" % (page, len(self.RV_STEPS), titles[page]))
+        w["step"].set_label(titles[page])
         valid = bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}", name)) and \
             name.lower() not in ("information_schema", "mysql", "performance_schema", "phpmyadmin", "sys", "test")
         replace = bool(t) and valid and self.has_db(t["folder"], name)
@@ -39166,7 +39204,7 @@ class App(AppPrograma,
                          ("vhosts", self.on_vhosts), ("hosts", self.on_hosts),
                          ("logs", lambda *_: self.open_uri("file://" + LOG_DIR)),
                          ("update", lambda *_: self.check_package(manual=True)),
-                         ("terminal", self.on_terminal), ("refresh", self.on_refresh),
+                         ("terminal", self.on_terminal), 
                          ("changes", self.on_changes), ("about", self.on_about)]:
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", cb)
@@ -39189,7 +39227,6 @@ class App(AppPrograma,
         sec.append("Editar hosts", "app.hosts")
         menu.append_section(None, sec)
         sec = Gio.Menu()
-        sec.append("Volver a leer las versiones", "app.refresh")
         # De momento, el .deb de Descargas; mas adelante, un repositorio
         sec.append("Buscar actualizaciones", "app.update")
         sec.append("Abrir el panel en la terminal", "app.terminal")
@@ -39346,11 +39383,15 @@ button.nv-avisos, button.nv-avisos:checked, button.nv-avisos:active { border: no
 button.nv-avisos:hover { background-color: alpha(@theme_fg_color, 0.08); }
 .nv-claro .nv-aviso-icono { color: #d4a300; }
 /* Los avisos, en tema claro: el naranja más oscuro (sobre blanco, el de los bordes apenas se lee) */
-.nv-claro .aviso-rojo { color: #B35400; }
+.nv-claro .aviso-rojo, .nv-claro label.error, .nv-claro .estado.soporte-no, .nv-claro .pastilla.peligro,
+.nv-claro .nv-etiqueta-roja { color: #B35400; }
 .nv-permitida { color: #30d158; }
 .nv-claro .nv-permitida { color: #1e9e45; }
 .nv-correo-num { background-color: %(b)s; color: white; border-radius: 9px; padding: 0 6px; font-size: 0.75em; font-weight: bold; }
 .nv-correo-aviso { color: #ff9f0a; }
+/* Una cabecera de tabla que ordena al pulsarla: como las demás, sin recuadro */
+button.nv-orden, button.nv-orden:hover { border: none; box-shadow: none; background: transparent; padding: 0; min-height: 0; min-width: 0; }
+button.nv-orden:hover label { color: @theme_fg_color; }
 /* Botones: redondeados, con borde gris y, al pasar el raton, borde azul (todos, tambien los planos
    y los desplegables; no los de cerrar, maximizar y minimizar). El principal, en azul */
 button { border-radius: 8px; }
@@ -39403,7 +39444,7 @@ list.caja, .nv-grupo { background-color: alpha(@theme_fg_color, 0.045); border-r
 .nv-mosaico-titulo { font-weight: 600; }
 .nv-etiqueta { font-size: 0.78em; padding: 1px 8px; border-radius: 10px; background-color: alpha(@theme_fg_color, 0.07); color: alpha(@theme_fg_color, 0.75); }
 .nv-etiqueta-azul { background-color: alpha(%(b)s, 0.16); color: %(b)s; }
-.nv-etiqueta-roja { background-color: alpha(#e01b24, 0.16); color: #e5484d; }
+.nv-etiqueta-roja { background-color: alpha(#F38020, 0.16); color: #F38020; }
 .nv-chip { font-size: 0.8em; padding: 3px 10px; border-radius: 7px; background-color: alpha(@theme_fg_color, 0.06); }
 .nv-chip-docker { background-color: alpha(#1d63ed, 0.16); color: #4c8dff; }
 /* (1.60.19) Cada versión de PHP montada, con uno de los colores del logotipo de Nexum: el fondo, el color muy suave;
@@ -40243,8 +40284,7 @@ class NvBandeja:
                 [("@tema", None, lambda: self.nv_theme())],
                 [("Editar vhosts", "document-edit-symbolic", lambda: self.on_vhosts()),
                  ("Editar /etc/hosts", "network-workgroup-symbolic", lambda: self.on_hosts())],
-                [("Volver a leer las versiones", "view-refresh-symbolic", lambda: self.on_refresh()),
-                 ("Buscar actualizaciones", "software-update-available-symbolic", lambda: self.check_package(manual=True)),
+                [("Buscar actualizaciones", "software-update-available-symbolic", lambda: self.check_package(manual=True)),
                  ("Abrir el panel en la terminal", "utilities-terminal-symbolic", lambda: self.on_terminal()),
                  ("Carpeta de registros", "folder-documents-symbolic", lambda: self.open_uri("file://" + LOG_DIR))],
                 [("Ayuda", "help-browser-symbolic", lambda: self.on_help()),
@@ -41856,6 +41896,80 @@ class NvDatosAvisos:
                       progress=True, reload_branches=True, done_text="lampp-%s reparada" % folder,
                       on_done=lambda *_: self.nv_broken_load())
 
+    def nv_sort(self, table):
+        """Por qué cabecera se ordena una tabla: (columna, de mayor a menor), o None (como la da el script)."""
+        if not hasattr(self, "_sorts"):
+            self._sorts = {"proyectos": ("nombre", False)}
+            try:
+                with open(SORT_FILE, errors="replace") as fh:
+                    for f in (ln.strip().split("|") for ln in fh):
+                        if len(f) == 3 and f[1] in SORT_COLS.get(f[0], {}):
+                            self._sorts[f[0]] = (f[1], f[2] == "1")
+            except OSError:
+                pass
+        return self._sorts.get(table)
+
+    def nv_sort_by(self, table, col, rebuild):
+        """Al pulsar una cabecera: se ordena por ella; otra vez, al revés. Se recuerda."""
+        now = self.nv_sort(table)
+        self._sorts[table] = (col, not now[1] if now and now[0] == col else SORT_COLS[table][col])
+        if not SIMULATE:
+            try:
+                with open(SORT_FILE, "w") as fh:
+                    fh.writelines("%s|%s|%d\n" % (k, c, desc) for k, (c, desc) in sorted(self._sorts.items()))
+            except OSError:
+                pass
+        rebuild()
+
+    def nv_sorted(self, items, key, desc):
+        """items por su clave; los que no la tienen (None: sin medir, sin proyecto…), siempre al final."""
+        keyed = [(key(x), x) for x in items]
+        return [x for _k, x in sorted((c for c in keyed if c[0] is not None), key=lambda c: c[0], reverse=desc)] + \
+            [x for k, x in keyed if k is None]
+
+    def nv_versions_sorted(self):
+        """Las versiones, en el orden elegido (a igualdad, la de PHP más nuevo primero)."""
+        insts, order = list(self.installs()), self.nv_sort("versiones")
+        if order is None:
+            return insts
+
+        def key(i):
+            f = self.nv_branch(i["php"])
+            if order[0] == "version":
+                return ver_tuple(i["folder"])
+            if order[0] == "php":
+                return ver_tuple(i["php"])
+            if order[0] == "soporte":
+                # (hasta cuándo la mantiene php.net: sin soporte o sin datos, lo último)
+                st, a_end, s_end = branch_state(f) if f is not None else ("", "", "")
+                return (st in ("stable", "security"), s_end or a_end or "")
+            if order[0] == "bbdd":
+                return len(self.data["dbs"].get(i["folder"], [])) if i["owner"] == i["folder"] else -1
+            # Último parche: dañada o vulnerable, con uno nuevo, al día y sin datos
+            if getattr(self, "broken", {}).get(i["folder"]) or \
+                    self.data.get("php2shell", {}).get(i["folder"], ("",))[0] == "vulnerable":
+                return 0
+            latest = f[2] if f is not None and len(f) > 2 else ""
+            return 3 if not latest else 1 if ver_tuple(latest) > ver_tuple(i["php"]) else 2
+        insts.sort(key=lambda i: ver_tuple(i["php"]), reverse=True)
+        insts.sort(key=key, reverse=order[1])
+        return insts
+
+    def nv_sort_head(self, table, text, col, rebuild):
+        """Una cabecera que ordena: su título y, si manda ella, la flecha (↓ de mayor a menor)."""
+        order = self.nv_sort(table)
+        on = order is not None and order[0] == col
+        b = css(Gtk.Button(relief=Gtk.ReliefStyle.NONE, halign=Gtk.Align.START, tooltip_text="Ordenar por %s" % text), "nv-orden")
+        box = Gtk.Box(spacing=4)
+        box.pack_start(label(text.upper()), False, False, 0)
+        if on:
+            box.pack_start(icon("pan-down-symbolic" if order[1] else "pan-up-symbolic", 10), False, False, 0)
+        b.add(box)
+        b.connect("clicked", lambda *_: self.nv_sort_by(table, col, rebuild))
+        cell = Gtk.Box()
+        cell.pack_start(b, False, False, 0)
+        return cell
+
     def nv_build_versions(self):
         # (las piezas dañadas, la primera vez: luego, al entrar en la pestaña)
         if not getattr(self, "_broken_asked", False):
@@ -41902,8 +42016,9 @@ class NvDatosAvisos:
             else:
                 r.add(b)
             lb.add(r)
-        row(["Versión", "PHP", "Soporte", "Último parche", "BBDD", ""], True)
-        for inst in self.installs():
+        row([self.nv_sort_head("versiones", t, c, self.nv_build_versions)
+             for t, c in zip(("Versión", "PHP", "Soporte", "Último parche", "BBDD"), SORT_COLS["versiones"])] + [""], True)
+        for inst in self.nv_versions_sorted():
             folder = inst["folder"]
             act = folder == d["active"]
             date = self.php_dates.get(folder)
@@ -42338,10 +42453,33 @@ class NvProyectos:
         self.proj_page.pack_start(head, False, False, 0)
         self.nv_list = css(Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE), "nv-grupo")
         self.nv_list.set_filter_func(self.nv_filter)
+        # (por la cabecera elegida; la de las cabeceras, siempre la primera)
+        self.nv_rank = {}
+        self.nv_list.set_sort_func(lambda a, b: self.nv_rank_of(a) - self.nv_rank_of(b))
         self.nv_list.connect("row-activated", lambda _l, r: r.project is not None and self.nv_select(r.project))
         self.proj_list_page.pack_start(self.nv_list, False, False, 0)
         self.nv_count = label("", "nv-chico", "nv-tenue")
         self.proj_list_page.pack_start(self.nv_count, False, False, 0)
+
+    def nv_rank_of(self, row):
+        return -1 if row.project is None else self.nv_rank.get(row.project["name"], 0)
+
+    def nv_rank_projects(self):
+        """El puesto de cada proyecto en la lista, según la cabecera elegida (a igualdad, por su nombre)."""
+        col, desc = self.nv_sort("proyectos")
+        sizes = getattr(self, "project_sizes", {})
+
+        def key(x):
+            if col == "nombre":
+                return x["name"].lower()
+            if col == "tamano":
+                return sizes[x["name"]][0] if x["name"] in sizes else None
+            pairs = self.project_pairs(x)
+            if col == "versiones":
+                return max((ver_tuple(i["php"]) for i, _db in pairs), default=None)
+            return (pairs[0][1] if pairs else self.project_base(x)).lower() or None
+        items = sorted(self.projects["list"], key=lambda x: x["name"].lower())
+        self.nv_rank = {x["name"]: n for n, x in enumerate(self.nv_sorted(items, key, desc))}
 
     def nv_filter(self, row):
         x = row.project
@@ -42743,8 +42881,9 @@ class NvProyectos:
         # (la columna Proyecto, tan ancha como el nombre más largo: se ve entero)
         self.nv_name_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         self.nv_size_lbls = {}
-        for text, w in [("", 18), ("Proyecto", 260), ("Tamaño", 80), ("BBDD", 190), ("Versiones", 0)]:
-            lbl = label(text.upper())
+        for text, w, col in [("", 22, ""), ("Proyecto", 260, "nombre"), ("Tamaño", 80, "tamano"), ("BBDD", 190, "bbdd"),
+                             ("Versiones", 0, "versiones")]:
+            lbl = self.nv_sort_head("proyectos", text, col, self.nv_build_projects) if col else label("")
             if w:
                 lbl.set_size_request(w, -1)
             if text == "Proyecto":
@@ -42755,6 +42894,7 @@ class NvProyectos:
         # (los colores de las versiones: por su orden entre las que tienen algún proyecto, para que se repitan lo menos
         # posible; la misma versión, siempre el mismo color)
         self.nv_php_used = sorted({i["php"] for x in p["list"] for i, _db in self.project_pairs(x)})
+        self.nv_rank_projects()
         for x in p["list"]:
             self.nv_list.add(self.nv_row(x, loaded))
         self.nv_list.show_all()
@@ -42778,6 +42918,9 @@ class NvProyectos:
                               if f[0] == "T" and len(f) >= 4 and f[2].isdigit() and f[3].isdigit()}
         for name, lbl in getattr(self, "nv_size_lbls", {}).items():
             self.nv_size_text(lbl, name)
+        if self.projects and self.nv_sort("proyectos")[0] == "tamano":
+            self.nv_rank_projects()
+            self.nv_list.invalidate_sort()
         # (quedan por medir: la siguiente tanda, ya)
         if any(f[0] == "F" for f in lines):
             self.nv_sizes_at = 0
@@ -43096,14 +43239,18 @@ class NvActualizarProyecto:
 
     # --- Actualizar proyecto: la BBDD y el código de producción, arrastrados o elegidos ---
 
-    def nv_drop_zone(self, title, formats, symbol_name, choosers, on_path):
+    def nv_drop_zone(self, title, formats, symbol_name, choosers, on_path, narrow_=False):
         """Zona donde arrastrar un fichero o una carpeta, con sus botones de elegir. choosers: (texto,
-        es carpeta). on_path(ruta) devuelve el motivo si no vale. Devuelve (widget, poner la ruta)."""
+        es carpeta). on_path(ruta) devuelve el motivo si no vale. narrow_: con los botones debajo, para poner dos
+        zonas una al lado de otra. Devuelve (widget, poner la ruta)."""
         ev = css(Gtk.EventBox(), "nv-zona")
         # (alta: es donde se suelta, tiene que verse bien)
         ev.set_size_request(-1, 112)
-        box = Gtk.Box(spacing=16, margin_start=20, margin_end=18, margin_top=16, margin_bottom=16)
-        ev.add(box)
+        box = Gtk.Box(spacing=16)
+        zone = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_start=20, margin_end=18, margin_top=16,
+                       margin_bottom=16)
+        zone.pack_start(box, True, True, 0)
+        ev.add(zone)
         box.pack_start(css(icon(symbol_name, 36), "nv-zona-icono"), False, False, 0)
         # (en una rejilla: airy_dialog centra los textos de las cajas verticales; aquí, junto al icono, a la izquierda)
         texts = Gtk.Grid(orientation=Gtk.Orientation.VERTICAL, row_spacing=2, valign=Gtk.Align.CENTER)
@@ -43157,8 +43304,12 @@ class NvActualizarProyecto:
         clear_btn.get_child().show_all()
         clear_btn.set_no_show_all(True)
         box.pack_start(clear_btn, False, False, 0)
+        buttons = box
+        if narrow_:
+            buttons = Gtk.Box(spacing=8)
+            zone.pack_start(buttons, False, False, 0)
         for text, folder in choosers:
-            box.pack_start(nv_button(None, text, None, lambda *_, f=folder: choose(f)), False, False, 0)
+            buttons.pack_start(nv_button(None, text, None, lambda *_, f=folder: choose(f)), False, False, 0)
         return ev, put
 
     def nv_update_project(self, x):
@@ -43961,12 +44112,12 @@ class NvActualizarProyecto:
             return
         if self.np_dialog is None:
             self.np_dialog = Gtk.Window(title="Nuevo proyecto", transient_for=self.win, modal=False)
-            self.np_dialog.set_default_size(860, -1)
+            self.np_dialog.set_default_size(1000, -1)
             # (cerrarla con algo en marcha solo la esconde: al volver a abrirla sigue donde estaba; si no, se acaba)
             self.np_dialog.connect("delete-event", lambda w, *_: (self.new_project_delete(), w.hide(), True)[2])
             if self.new_proj_rev.get_parent():
                 self.new_proj_rev.get_parent().remove(self.new_proj_rev)
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=20)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             box.pack_start(self.new_proj_rev, True, True, 0)
             self.np_dialog.add(box)
         self.toggle_new_project(True)
@@ -47099,7 +47250,8 @@ class NvBasesDatos:
                     a.pack_start(w, False, False, 0)
             return a
         lb.connect("row-activated", lambda _l, r: r.on_click and r.on_click())
-        row(["Nombre", "Proyecto", "Tamaño", "Cambiada", "Acciones"], True)
+        row([self.nv_sort_head("bbdd", t, c, self.nv_db_table)
+             for t, c in zip(("Nombre", "Proyecto", "Tamaño", "Cambiada"), SORT_COLS["bbdd"])] + ["Acciones"], True)
 
         def size_label(owner, db):
             got = self.db_sizes.get((owner, db))
@@ -47112,7 +47264,25 @@ class NvBasesDatos:
                                  % time.strftime("%d/%m/%Y a las %H:%M", time.localtime(got[1])))
             return lbl
         shown = 0
-        for inst in sorted(self.installs(), key=lambda i: ver_tuple(i["php"]), reverse=True):
+        # (cada versión con sus BBDD debajo: se ordenan las versiones y, dentro de cada una, sus BBDD)
+        insts = sorted(self.installs(), key=lambda i: ver_tuple(i["php"]), reverse=True)
+        col, desc = self.nv_sort("bbdd") or ("", False)
+
+        def inst_key(i):
+            dbs = d["dbs"].get(i["folder"], []) if i["owner"] == i["folder"] else []
+            if col == "tamano":
+                return sum(self.db_sizes.get((i["owner"], db), (0, 0))[0] for db in dbs) or None
+            if col == "cambiada":
+                return max((d["dbdate"].get((i["folder"], db), (0, ""))[0] for db in dbs), default=0) or None
+            return ver_tuple(i["php"])
+
+        def db_key(c, i):
+            if col == "tamano":
+                return self.db_sizes.get((i["owner"], c[0]), (None,))[0]
+            if col == "cambiada":
+                return d["dbdate"].get((i["folder"], c[0]), (0, ""))[0] or None
+            return c[1].lower() or None if col == "proyecto" else c[0].lower()
+        for inst in self.nv_sorted(insts, inst_key, desc) if col else insts:
             folder = inst["folder"]
             active = folder == d["active"]
             if self.db_only_active and not active:
@@ -47126,6 +47296,8 @@ class NvBasesDatos:
                 rows.append((db, proj))
             if q and not rows:
                 continue
+            if col:
+                rows = self.nv_sorted(sorted(rows, key=lambda c: c[0].lower()), lambda c, i=inst: db_key(c, i), desc)
             shown += 1
             key = "@db" + folder
             opened = key in self.expanded if not q else True
@@ -48051,7 +48223,7 @@ class App2(NvBandeja,
                          ("vhosts", self.on_vhosts), ("hosts", self.on_hosts),
                          ("logs", lambda *_: self.open_uri("file://" + LOG_DIR)),
                          ("update", lambda *_: self.check_package(manual=True)),
-                         ("terminal", self.on_terminal), ("refresh", self.on_refresh),
+                         ("terminal", self.on_terminal), 
                          ("changes", self.on_changes), ("about", self.on_about)]:
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", cb)

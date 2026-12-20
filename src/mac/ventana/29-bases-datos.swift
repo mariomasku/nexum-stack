@@ -85,14 +85,14 @@ struct DatabasesView: View {
         let insts = d.installs.sorted { verParts($1.php).lexicographicallyPrecedes(verParts($0.php)) }
             .filter { !model.dbOnlyActive || $0.folder == d.active }
         var groups: [(Install, [(String, String)])] = []
-        for inst in insts {
+        for inst in model.sortedDbInstalls(insts, d) {
             let rows = (d.dbs[inst.folder] ?? []).map { ($0, model.dbProject($0, inst.folder)) }
                 .filter { q.isEmpty || $0.0.lowercased().contains(q) || $0.1.lowercased().contains(q) }
             if !q.isEmpty && rows.isEmpty { continue }
-            groups.append((inst, rows))
+            groups.append((inst, model.sortedDbs(rows, inst.folder, d)))
         }
         return TableBox {
-            TableHead(cols: [("Nombre", 270), ("Proyecto", 180), ("Tamaño", 90), ("Cambiada", 160), ("Acciones", 0)])
+            TableHead(cols: [("Nombre", 270), ("Proyecto", 180), ("Tamaño", 90), ("Cambiada", 160), ("Acciones", 0)], table: "bbdd")
             ForEach(Array(groups.enumerated()), id: \.element.0.folder) { _, g in
                 Divider()
                 versionRow(g.0, g.1.count, d)

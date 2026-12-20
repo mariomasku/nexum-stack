@@ -12,17 +12,17 @@ MAC=0; grep -q '^function docker_sql() {' "$SRC" && MAC=1
 MDB=$(mktemp -d "$TMPBASE/w-dkpanel.XXXX") || exit 1
 SOCKD=$MDB; [ ${#SOCKD} -gt 80 ] && SOCKD=$(mktemp -d /tmp/lvm-dkp.XXXX)
 trap 'kill "$(cat "$MDB/pid" 2> /dev/null)" 2> /dev/null; wait; rm -rf "$MDB"; [ "$SOCKD" != "$MDB" ] && rm -rf "$SOCKD"' EXIT
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/mysql_install_db --no-defaults --basedir=/opt/lampp-8.2.4 \
+LD_LIBRARY_PATH=$XT/lib $XT/bin/mysql_install_db --no-defaults --basedir=$XTB \
     --datadir="$MDB/data" --auth-root-authentication-method=normal > "$MDB/install.log" 2>&1 \
     || { echo "  FALLA no se ha podido crear el MariaDB temporal (mysql_install_db)"; tail -5 "$MDB/install.log"; exit 1; }
 # (el cliente «de dentro del contenedor»: el que encuentra el sh -c por command -v mariadb)
 mkdir -p "$MDB/bin"
-printf '#!/bin/sh\necho "$MYSQL_PWD" >> %s/pwd.log\nLD_LIBRARY_PATH=/opt/lampp-8.2.4/lib exec /opt/lampp-8.2.4/bin/mysql --no-defaults -S %s/sock "$@"\n' \
+printf '#!/bin/sh\necho "$MYSQL_PWD" >> %s/pwd.log\nLD_LIBRARY_PATH=$XT/lib exec $XT/bin/mysql --no-defaults -S %s/sock "$@"\n' \
     "$MDB" "$SOCKD" > "$MDB/bin/mariadb"
 chmod +x "$MDB/bin/mariadb"
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/sbin/mysqld --no-defaults --basedir=/opt/lampp-8.2.4 --datadir="$MDB/data" --socket="$SOCKD/sock" --skip-networking \
+LD_LIBRARY_PATH=$XT/lib $XT/sbin/mysqld --no-defaults --basedir=$XTB --datadir="$MDB/data" --socket="$SOCKD/sock" --skip-networking \
     --pid-file="$MDB/pid" --log-error="$MDB/err.log" > /dev/null 2>&1 &
-m() { LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/mysql --no-defaults -S "$SOCKD/sock" -uroot -N "$@"; }
+m() { LD_LIBRARY_PATH=$XT/lib $XT/bin/mysql --no-defaults -S "$SOCKD/sock" -uroot -N "$@"; }
 for i in $(seq 50); do m -e 'SELECT 1' > /dev/null 2>&1 && break; sleep 0.2; done
 m -e 'SELECT 1' > /dev/null 2>&1 || { echo "  FALLA el MariaDB temporal no arranca"; exit 1; }
 trap 'm -e "SHUTDOWN" > /dev/null 2>&1; wait; rm -rf "$MDB"; [ "$SOCKD" != "$MDB" ] && rm -rf "$SOCKD"' EXIT

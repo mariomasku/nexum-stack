@@ -9,15 +9,15 @@ MAC=0; grep -qE '^    BASE_DIR=(/Applications|/Library/Nexum)$' "$SRC" && MAC=1
 MDB=$(mktemp -d "$TMPBASE/w-carga.XXXX") || exit 1
 SOCKD=$MDB; [ ${#SOCKD} -gt 80 ] && SOCKD=$(mktemp -d /tmp/lvm-mdb.XXXX)
 trap 'kill "$(cat "$MDB/pid" 2> /dev/null)" 2> /dev/null; wait; rm -rf "$MDB"; [ "$SOCKD" != "$MDB" ] && rm -rf "$SOCKD"' EXIT
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/mysql_install_db --no-defaults --basedir=/opt/lampp-8.2.4 \
+LD_LIBRARY_PATH=$XT/lib $XT/bin/mysql_install_db --no-defaults --basedir=$XTB \
     --datadir="$MDB/data" --auth-root-authentication-method=normal > "$MDB/install.log" 2>&1 \
     || { echo "  FALLA no se ha podido crear el MariaDB temporal (mysql_install_db)"; tail -5 "$MDB/install.log"; exit 1; }
 for p in mysql mysqldump; do
-    printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/lampp-8.2.4/lib exec /opt/lampp-8.2.4/bin/%s --no-defaults -S %s/sock "$@"\n' "$p" "$SOCKD" > "$MDB/$p"
+    printf '#!/bin/sh\nLD_LIBRARY_PATH=$XT/lib exec $XT/bin/%s --no-defaults -S %s/sock "$@"\n' "$p" "$SOCKD" > "$MDB/$p"
     chmod +x "$MDB/$p"
 done
 DB_CLIENT=$MDB/mysql
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/sbin/mysqld --no-defaults --basedir=/opt/lampp-8.2.4 --datadir="$MDB/data" --socket="$SOCKD/sock" --skip-networking \
+LD_LIBRARY_PATH=$XT/lib $XT/sbin/mysqld --no-defaults --basedir=$XTB --datadir="$MDB/data" --socket="$SOCKD/sock" --skip-networking \
     --pid-file="$MDB/pid" --log-error="$MDB/err.log" > /dev/null 2>&1 &
 for i in $(seq 50); do "$DB_CLIENT" -uroot -e 'SELECT 1' > /dev/null 2>&1 && break; sleep 0.2; done
 "$DB_CLIENT" -uroot -e 'SELECT 1' > /dev/null 2>&1 || { echo "  FALLA el MariaDB temporal no arranca"; exit 1; }
@@ -138,13 +138,14 @@ check "... sin mencionar --como-root (no ha hecho falta)" '! grep -q -- "--como-
 # --como-root: un volcado que toca otra base, crea usuarios o trae SQL SECURITY INVOKER se carga tal
 # cual, sin «Access denied», con el planificador apagado mientras carga y el aviso de lo que ha cambiado
 sql "SET GLOBAL event_scheduler = ON"
-printf '%s\n' 'CREATE TABLE ev_visto (s VARCHAR(10));' 'CREATE EVENT ev_volcado ON SCHEDULE EVERY 1 SECOND DO INSERT INTO ev_visto VALUES (@@GLOBAL.event_scheduler);' 'DO SLEEP(1.5);' > "$MDB/root2.sql"
+printf '%s\n' 'CREATE TABLE ev_visto (s VARCHAR(10), t DATETIME(6));' 'CREATE EVENT ev_volcado ON SCHEDULE EVERY 1 SECOND DO INSERT INTO ev_visto VALUES (@@GLOBAL.event_scheduler, NOW(6));' 'DO SLEEP(1.5);' 'CREATE TABLE ev_fin AS SELECT NOW(6) AS t;' > "$MDB/root2.sql"
 cat "$MDB/root.sql" "$MDB/root2.sql" > "$MDB/root-todo.sql"
 out=$(load "$MDB/root-todo.sql" wpr --crear --como-root); rc=$?
 check "--como-root: carga lo de otras bases, los usuarios y las vistas INVOKER" '[ $rc -eq 0 ] && [ "$(sql "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=\"otra_de_volcado\"")" = 1 ] && [ "$(sql "SELECT COUNT(*) FROM mysql.user WHERE User=\"u_volcado\"")" = 1 ] && [ "$(sql "SELECT SECURITY_TYPE FROM information_schema.VIEWS WHERE TABLE_SCHEMA=\"wpr\"")" = INVOKER ]' || echo "$out" | tail -5
 check "--como-root: no se crea el usuario lvm_bd_ de la base" '[ "$(sql "SELECT COUNT(*) FROM mysql.user WHERE User=\"lvm_bd_wpr\"")" = 0 ]'
 check "--como-root: avisa de la base, la cuenta y el evento nuevos" 'grep -q "ATENCION: el volcado, cargado como root" <<< "$out" && grep -q "nuevo o cambiado: base otra_de_volcado" <<< "$out" && grep -q "nuevo o cambiado: cuenta u_volcado@localhost" <<< "$out" && grep -q "nuevo o cambiado: evento wpr.ev_volcado" <<< "$out"' || echo "$out" | tail -8
-check "--como-root: el evento no se ha ejecutado durante la carga (planificador apagado)" '[ "$(sql "SELECT COUNT(*) FROM wpr.ev_visto")" = 0 ]'
+# (por la hora: al acabar la carga el planificador vuelve, y con el equipo ocupado ya se ha ejecutado al mirarlo)
+check "--como-root: el evento no se ha ejecutado durante la carga (planificador apagado)" '[ "$(sql "SELECT COUNT(*) FROM wpr.ev_visto v JOIN wpr.ev_fin f ON v.t <= f.t")" = 0 ] && [ "$(sql "SELECT COUNT(*) FROM wpr.ev_fin")" = 1 ]'
 check "--como-root: el planificador vuelve a estar como estaba (ON)" '[ "$(sql "SELECT @@GLOBAL.event_scheduler")" = ON ]'
 check "--como-root: las contraseñas no salen en el aviso" '! grep -qE "\*[0-9A-F]{40}|[0-9a-f]{32}" <<< "$out"'
 sql "SET GLOBAL event_scheduler = OFF; DROP DATABASE otra_de_volcado; DROP USER u_volcado@localhost"

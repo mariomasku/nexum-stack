@@ -11,6 +11,16 @@ let TUNNEL_TIMES: [(Int, String)] = [(15, "15 minutos"), (30, "30 minutos"), (60
 let NEXUM_COLORS: [Color] = [hexColor(0x006CB7), hexColor(0x88BB1D), hexColor(0xFFB608), hexColor(0xFF0000), hexColor(0xF20093)]
 /// La última versión que estuvo activa (al parar y desactivar): la primera que ofrece ▶ en el visor
 let LAST_VERSION_FILE = LOG_DIR + "/ultima-version"
+/// La cabecera por la que se ordena cada tabla, una por línea («tabla|columna|1» de mayor a menor, «…|0» al revés), y las
+/// columnas de cada una
+let SORT_FILE = LOG_DIR + "/orden-tablas"
+let SORT_COLS: [String: [String]] = [
+    "versiones": ["version", "php", "soporte", "parche", "bbdd"],
+    "proyectos": ["", "nombre", "tamano", "bbdd", "versiones"],
+    "bbdd": ["nombre", "proyecto", "tamano", "cambiada"],
+]
+/// Las que se ordenan de menor a mayor al pulsarlas la primera vez (las demás, de mayor a menor)
+let SORT_UP: Set<String> = ["versiones|parche", "proyectos|nombre", "proyectos|bbdd", "bbdd|nombre", "bbdd|proyecto"]
 /// Las versiones por las que ya se ha preguntado si se unifican, con qué PHP («carpeta|php»: unify)
 let UNIFY_ASKED_FILE = LOG_DIR + "/unificar-preguntado"
 /// Página de descarga de Docker Desktop (en el Mac no se instala desde aquí)
@@ -222,7 +232,7 @@ struct SmallTag: View {
     var blue = false
     var red = false
     var body: some View {
-        let tint: Color = red ? RED : (blue ? ACCENT : Color.secondary)
+        let tint: Color = red ? WARN : (blue ? ACCENT : Color.secondary)
         return Text(text)
             .font(.system(size: 10.5, weight: .semibold))
             .foregroundColor(tint)
@@ -623,20 +633,44 @@ struct TableBox<Content: View>: View {
 /// Cabecera de una tabla: los títulos en mayúsculas pequeñas, cada uno con su ancho (0: el resto).
 /// lastRight: el último, a la derecha (sobre unas acciones pegadas al borde)
 struct TableHead: View {
+    @EnvironmentObject var model: AppModel
     let cols: [(String, CGFloat)]
     var lastRight = false
+    /// Si se ordena por sus cabeceras, su nombre en SORT_COLS (la clave de cada una; "": esa no)
+    var table = ""
+
     var body: some View {
-        HStack(spacing: 12) {
+        let keys: [String] = SORT_COLS[table] ?? []
+        return HStack(spacing: 12) {
             ForEach(Array(cols.enumerated()), id: \.offset) { i, c in
-                Text(c.0.uppercased())
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(.secondary)
+                head(c.0, i < keys.count ? keys[i] : "")
                     .col(c.1, align: lastRight && i == cols.count - 1 ? .trailing : .leading)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(Color.primary.opacity(0.04))
+    }
+
+    @ViewBuilder
+    func head(_ title: String, _ key: String) -> some View {
+        let text = Text(title.uppercased()).font(.system(size: 10.5, weight: .semibold))
+        let order = model.sortOf(table)
+        if key.isEmpty {
+            text.foregroundColor(.secondary)
+        } else {
+            Button(action: { model.sortBy(table, key) }) {
+                HStack(spacing: 4) {
+                    text
+                    if key == order.col { UIIcon(order.desc ? "chevron.down" : "chevron.up", size: 8) }
+                }
+                .foregroundColor(key == order.col ? .primary : .secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlainButtonStyle())
+            .hoverPointer()
+            .tip("Ordenar por \(title)")
+        }
     }
 }
 
@@ -861,19 +895,63 @@ enum Panel: Identifiable, Equatable {
     }
 }
 
+/// El alto de lo que hay dentro de FitScroll
+struct FitHeight: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = Swift.max(value, nextValue()) }
+}
+
+/// Lo de dentro, con su alto justo; si pasa de limit, se queda en limit y se desplaza
+struct FitScroll<Content: View>: View {
+    let limit: CGFloat
+    let content: Content
+    @State private var height: CGFloat = 0
+    init(limit: CGFloat, @ViewBuilder content: () -> Content) {
+        self.limit = limit
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: height > limit) {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(GeometryReader { g in Color.clear.preference(key: FitHeight.self, value: g.size.height) })
+        }
+        .frame(height: height > 0 ? Swift.min(height.rounded(.up), limit) : limit)
+        .onPreferenceChange(FitHeight.self) { height = $0 }
+    }
+}
+
 /// Recuadro de una de esas ventanas, centrado sobre la página oscurecida
 struct PanelBox<Content: View>: View {
     let title: String
     let width: CGFloat
+    /// El margen del contenido (0: lo pone él, como el asistente, que lleva su panel de pasos hasta el borde)
+    let pad: CGFloat
     let close: () -> Void
     let content: Content
-    init(title: String, width: CGFloat, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    init(title: String, width: CGFloat, pad: CGFloat = 18, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         self.title = title
         self.width = width
+        self.pad = pad
         self.close = close
         self.content = content()
     }
+    /// Lo que se deja libre alrededor, dentro de la ventana
+    let gap: CGFloat = 40
+    let headHeight: CGFloat = 48
+
     var body: some View {
+        // (del tamaño de su contenido, sin estirarse; si no cabe en la ventana, se desplaza por dentro. La ventana se mide
+        // aquí, y no con dialogMax: con otro tamaño en Apariencia, lo de dentro va a escala)
+        GeometryReader { g in
+            box(CGSize(width: Swift.max(320, g.size.width - gap), height: Swift.max(160, g.size.height - gap - headHeight)))
+                .frame(width: g.size.width, height: g.size.height)
+        }
+    }
+
+    func box(_ room: CGSize) -> some View {
         ZStack {
             // (pulsar fuera no la cierra: se cierra con su botón o con Esc)
             Color.black.opacity(0.28).contentShape(Rectangle()).onTapGesture {}
@@ -890,13 +968,13 @@ struct PanelBox<Content: View>: View {
                     }
                 }
                 .padding(.horizontal, 18)
-                .padding(.vertical, 12)
+                .frame(height: headHeight - 1)
                 Divider()
-                content.padding(18)
+                FitScroll(limit: room.height) { content.padding(pad) }
             }
-            .frame(width: dialogWidth(width))
-            .fitDialog()
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color(NSColor.windowBackgroundColor)))
+            .frame(width: Swift.min(width, room.width))
+            .background(Color(NSColor.windowBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.12), lineWidth: 1))
             .shadow(color: Color.black.opacity(0.3), radius: 24, y: 8)
         }

@@ -49,17 +49,17 @@ sed -n '/^# >>> barrera entre webs/,/^# <<< barrera entre webs/p' <<< "$VH" \
 check "VHOSTS_CHECK_PY admite la regla en un vhost" 'python3 -I -c "$VCHECK" "$W/vh.conf" > /dev/null'
 
 # --- En un Apache de verdad (el de la 8.2.4, como web.sh) ---
-[ -x /opt/lampp-8.2.4/bin/httpd ] || { echo "  ok    (sin /opt/lampp-8.2.4: no se prueba en Apache)"; rm -rf "$W"; exit $fail; }
+[ -x $XT/bin/httpd ] || { echo "  ok    (sin ninguna MariaDB ni XAMPP en /opt: no se prueba en Apache)"; rm -rf "$W"; exit $fail; }
 start() {
     printf '%s' "$1" | sed 's#<VirtualHost \*:80>#<VirtualHost *:28471 *:28472>#' > "$W/a/unk.conf"
-    python3 -I "$HERE/apache-temporal.py" /opt/lampp-8.2.4/etc/httpd.conf "$W/a" "$W/a/unk.conf" || return 1
+    python3 -I "$HERE/apache-temporal.py" $XT/etc/httpd.conf "$W/a" "$W/a/unk.conf" || return 1
     # (y una copia en Docker, con la misma carpeta que web.local)
     printf '<VirtualHost *:28471>\n    ServerName copia-php85.docker.test\n    DocumentRoot "%s/web.local"\n    <Directory "%s/web.local">\n        Require all granted\n    </Directory>\n</VirtualHost>\n' "$W/a" "$W/a" >> "$W/a/httpd.conf"
-    env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/httpd -f "$W/a/httpd.conf" -k start 2> "$W/arranque.txt" || { cat "$W/arranque.txt"; return 1; }
+    env LD_LIBRARY_PATH=$XT/lib $XT/bin/httpd -f "$W/a/httpd.conf" -k start 2> "$W/arranque.txt" || { cat "$W/arranque.txt"; return 1; }
     for i in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:28471/ && return 0; sleep 0.2; done
     return 1
 }
-stop() { env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/httpd -f "$W/a/httpd.conf" -k stop 2> /dev/null; sleep 1; }
+stop() { env LD_LIBRARY_PATH=$XT/lib $XT/bin/httpd -f "$W/a/httpd.conf" -k stop 2> /dev/null; sleep 1; }
 trap 'stop; rm -rf "$W"' EXIT
 mkdir -p "$W/a"
 start "$ON" || { echo "  FALLA no arranca el Apache de prueba"; exit 1; }

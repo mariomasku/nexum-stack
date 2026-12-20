@@ -70,11 +70,11 @@ struct ContentView: View {
     func panel() -> some View {
         // (el asistente de Nuevo proyecto lleva sus tareas dentro: se ve también con la suya en marcha)
         if model.npOpen && (model.task == nil || model.task?.embedded == true) {
-            PanelBox(title: "Nuevo proyecto", width: 860, close: { model.npClose() }) {
+            PanelBox(title: "Nuevo proyecto", width: 960, pad: 0, close: { model.npClose() }) {
                 NewProjectWizard()
             }
         } else if model.rvOpen, let v = model.rv, model.task == nil || model.task?.embedded == true {
-            PanelBox(title: "\(v.project.name) en otra versión de PHP", width: 860, close: { model.rvClose() }) {
+            PanelBox(title: "\(v.project.name) en otra versión de PHP", width: 960, pad: 0, close: { model.rvClose() }) {
                 VersionWizard()
             }
         } else if model.task == nil {
@@ -88,10 +88,8 @@ struct ContentView: View {
                             Text("Elige las versiones: cada una se compila en tu Mac (20-40 min) con su Apache, MariaDB y BBDD propias. «Instalar» pide la contraseña de administrador; las instaladas no se tocan.")
                                 .font(.callout).foregroundColor(.secondary).multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 18) { InstallSection() }.padding(.trailing, 8)
-                            }
-                            .frame(height: dialogHeight(490, extra: 190))
+                            // (el propio recuadro se desplaza si no cabe)
+                            VStack(alignment: .leading, spacing: 18) { InstallSection() }
                         }
                     case .dockerNew:
                         DockerNewPanel()
@@ -326,8 +324,6 @@ struct GestorApp: App {
                 Button("Editar vhosts") { model.editVhosts() }
                 Button("Editar hosts") { model.editHosts() }
                 Divider()
-                Button("Volver a leer las versiones") { model.reload(branches: true) }
-                    .keyboardShortcut("r")
                 Button("Buscar actualizaciones") { model.checkUpdates() }
                 Button("Abrir el panel en Terminal") { model.openTerminal() }
                 Button("Carpeta de registros") { showFolder(LOG_DIR) }

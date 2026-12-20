@@ -432,14 +432,14 @@ struct ProjectsView: View {
     func projectTable(_ p: ProjectsData) -> some View {
         let loaded = model.loadedEntry()?.name
         let q = model.projQuery.trimmingCharacters(in: .whitespaces).lowercased()
-        let rows = p.list.filter { shows($0, q) }
+        let rows = model.sortedProjects(p.list.filter { shows($0, q) })
         // (la columna Proyecto, tan ancha como el nombre más largo: se ve entero)
         let nameW = model.projectNameWidth()
         // (los colores de las versiones: por su orden entre las que tienen algún proyecto, para que se repitan lo menos
         // posible; la misma versión, siempre el mismo color)
         let phpUsed = Array(Set(p.list.flatMap { model.projectPairs($0).map { $0.0.php } }))
         return TableBox {
-            TableHead(cols: [("", 20), ("Proyecto", nameW), ("Tamaño", 80), ("BBDD", 190), ("Versiones", 0), ("", 90)])
+            TableHead(cols: [("", 20), ("Proyecto", nameW), ("Tamaño", 80), ("BBDD", 190), ("Versiones", 0), ("", 90)], table: "proyectos")
             LazyVStack(spacing: 0) {
                 ForEach(rows, id: \.name) { x in
                     Divider()

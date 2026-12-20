@@ -76,6 +76,14 @@ TUNNEL_TIMES = [(15, "15 minutos"), (30, "30 minutos"), (60, "1 hora"), (120, "2
 LAST_VERSION_FILE = os.path.join(LOG_DIR, "ultima-version")
 # Las versiones por las que ya se ha preguntado si se unifican, con qué PHP («carpeta|php»: nv_unify)
 UNIFY_ASKED_FILE = os.path.join(LOG_DIR, "unificar-preguntado")
+# La cabecera por la que se ordena cada tabla, una por línea («tabla|columna|1» de mayor a menor, «…|0» al revés), y
+# las columnas de cada una: cómo se ordena al pulsarla la primera vez (True: de mayor a menor)
+SORT_FILE = os.path.join(LOG_DIR, "orden-tablas")
+SORT_COLS = {
+    "versiones": {"version": True, "php": True, "soporte": True, "parche": False, "bbdd": True},
+    "proyectos": {"nombre": False, "tamano": True, "bbdd": False, "versiones": True},
+    "bbdd": {"nombre": False, "proyecto": False, "tamano": True, "cambiada": True},
+}
 # Versión de Nexum con la que ya se ha preguntado si se aplica su seguridad a las versiones de PHP
 SECURED_FOR_FILE = os.path.join(LOG_DIR, "seguridad-aplicada")
 # El aviso de la casilla de copia al actualizar una versión en su carpeta (solo hace falta si MariaDB cambia de rama)
@@ -348,16 +356,22 @@ list.anidada > row:last-child { border-bottom: none; }
 .estado { font-weight: bold; font-size: smaller; }
 .estado.estable { color: GREEN; }
 .estado.seguridad { color: #c88800; }
-.estado.soporte-no { color: #e01b24; }
+.estado.soporte-no { color: #F38020; }
 .etiqueta-parche { font-weight: bold; font-size: smaller; }
 .etiqueta-parche.seguridad-parche { color: #3584e4; }
 .fecha-version { font-size: smaller; }
 .boton-proyecto { min-width: 34px; min-height: 34px; padding: 2px 4px; }
 /* Los avisos (aunque la clase se llame así): en naranja, el de los bordes, que se lee bien sobre oscuro */
 .aviso-rojo { color: #F38020; font-weight: bold; }
-.asistente { padding: 14px 16px; border-radius: 12px; background-color: alpha(@theme_fg_color, 0.05);
-             border: 1px solid alpha(@theme_fg_color, 0.10); }
-.asistente-paso { font-weight: bold; }
+/* Los asistentes: sus pasos, en un panel a la izquierda (como los instaladores del Mac) */
+.asistente-lateral { background-color: alpha(@theme_fg_color, 0.045); border-right: 1px solid alpha(@theme_fg_color, 0.10);
+  padding: 18px 12px; }
+.asistente-fila { min-height: 38px; padding: 0 12px; border-radius: 9px; color: alpha(@theme_fg_color, 0.55); }
+.asistente-fila .asistente-numero { min-width: 18px; }
+.asistente-fila.hecho { color: @theme_fg_color; }
+.asistente-fila.hecho .asistente-numero { color: GREEN; font-weight: bold; }
+.asistente-fila.actual { background-color: #2f7bdc; color: white; font-weight: bold; }
+.asistente-paso { font-weight: bold; font-size: 1.3em; }
 /* Mensajes emergentes (al dejar el ratón encima): como el resto de la ventana, gris oscuro y con
    las esquinas redondeadas, en vez del negro del tema */
 tooltip, tooltip.background { background-color: rgba(62, 62, 67, 0.98); color: #ececec;
@@ -394,7 +408,9 @@ button.verde:active { background-color: shade(GREEN, 0.92); }
 button.pildora { border-radius: 999px; padding: 8px 28px; }
 .punto-verde { color: GREEN; }
 .punto-gris { color: alpha(@theme_fg_color, 0.35); }
-.error { color: #e01b24; }
+/* (los textos de alerta, en naranja; en rojo, solo los iconos de lo que ha fallado y los botones de parar o borrar) */
+label.error { color: #F38020; font-weight: bold; }
+image.error { color: #e01b24; }
 .aviso { color: #c88800; }
 .texto-activa { color: GREEN; font-weight: bold; }
 switch:checked { background-image: none; background-color: GREEN; border-color: shade(GREEN, 0.85); }
@@ -451,7 +467,7 @@ messagedialog .dialog-action-box { margin-top: 6px; }
 .chip { padding: 1px 9px; border-radius: 999px; background-color: alpha(@theme_fg_color, 0.08); font-size: smaller; }
 .pastilla.parada { background-color: alpha(@theme_fg_color, 0.12); }
 .pastilla.segura { background-color: alpha(GREEN, 0.16); color: GREEN; }
-.pastilla.peligro { background-color: alpha(#e01b24, 0.16); color: #e01b24; }
+.pastilla.peligro { background-color: alpha(#F38020, 0.16); color: #F38020; }
 .firma { font-size: smaller; }
 .log { font-family: monospace; font-size: 9pt; }
 """.replace("GREEN", GREEN)

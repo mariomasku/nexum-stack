@@ -211,7 +211,7 @@ struct StatePill: View {
                     "Solo parches de seguridad"
                     + (b.securityEnd.isEmpty ? "" : " hasta \(fmtMonth(b.securityEnd))"))
         default:
-            return ("Sin soporte", RED,
+            return ("Sin soporte", WARN,
                     "Sin parches"
                     + (b.securityEnd.isEmpty ? "" : " (desde \(fmtMonth(b.securityEnd)))"))
         }

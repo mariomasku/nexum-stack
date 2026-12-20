@@ -25,10 +25,33 @@ class NvProyectos:
         self.proj_page.pack_start(head, False, False, 0)
         self.nv_list = css(Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE), "nv-grupo")
         self.nv_list.set_filter_func(self.nv_filter)
+        # (por la cabecera elegida; la de las cabeceras, siempre la primera)
+        self.nv_rank = {}
+        self.nv_list.set_sort_func(lambda a, b: self.nv_rank_of(a) - self.nv_rank_of(b))
         self.nv_list.connect("row-activated", lambda _l, r: r.project is not None and self.nv_select(r.project))
         self.proj_list_page.pack_start(self.nv_list, False, False, 0)
         self.nv_count = label("", "nv-chico", "nv-tenue")
         self.proj_list_page.pack_start(self.nv_count, False, False, 0)
+
+    def nv_rank_of(self, row):
+        return -1 if row.project is None else self.nv_rank.get(row.project["name"], 0)
+
+    def nv_rank_projects(self):
+        """El puesto de cada proyecto en la lista, según la cabecera elegida (a igualdad, por su nombre)."""
+        col, desc = self.nv_sort("proyectos")
+        sizes = getattr(self, "project_sizes", {})
+
+        def key(x):
+            if col == "nombre":
+                return x["name"].lower()
+            if col == "tamano":
+                return sizes[x["name"]][0] if x["name"] in sizes else None
+            pairs = self.project_pairs(x)
+            if col == "versiones":
+                return max((ver_tuple(i["php"]) for i, _db in pairs), default=None)
+            return (pairs[0][1] if pairs else self.project_base(x)).lower() or None
+        items = sorted(self.projects["list"], key=lambda x: x["name"].lower())
+        self.nv_rank = {x["name"]: n for n, x in enumerate(self.nv_sorted(items, key, desc))}
 
     def nv_filter(self, row):
         x = row.project
@@ -430,8 +453,9 @@ class NvProyectos:
         # (la columna Proyecto, tan ancha como el nombre más largo: se ve entero)
         self.nv_name_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         self.nv_size_lbls = {}
-        for text, w in [("", 18), ("Proyecto", 260), ("Tamaño", 80), ("BBDD", 190), ("Versiones", 0)]:
-            lbl = label(text.upper())
+        for text, w, col in [("", 22, ""), ("Proyecto", 260, "nombre"), ("Tamaño", 80, "tamano"), ("BBDD", 190, "bbdd"),
+                             ("Versiones", 0, "versiones")]:
+            lbl = self.nv_sort_head("proyectos", text, col, self.nv_build_projects) if col else label("")
             if w:
                 lbl.set_size_request(w, -1)
             if text == "Proyecto":
@@ -442,6 +466,7 @@ class NvProyectos:
         # (los colores de las versiones: por su orden entre las que tienen algún proyecto, para que se repitan lo menos
         # posible; la misma versión, siempre el mismo color)
         self.nv_php_used = sorted({i["php"] for x in p["list"] for i, _db in self.project_pairs(x)})
+        self.nv_rank_projects()
         for x in p["list"]:
             self.nv_list.add(self.nv_row(x, loaded))
         self.nv_list.show_all()
@@ -465,6 +490,9 @@ class NvProyectos:
                               if f[0] == "T" and len(f) >= 4 and f[2].isdigit() and f[3].isdigit()}
         for name, lbl in getattr(self, "nv_size_lbls", {}).items():
             self.nv_size_text(lbl, name)
+        if self.projects and self.nv_sort("proyectos")[0] == "tamano":
+            self.nv_rank_projects()
+            self.nv_list.invalidate_sort()
         # (quedan por medir: la siguiente tanda, ya)
         if any(f[0] == "F" for f in lines):
             self.nv_sizes_at = 0

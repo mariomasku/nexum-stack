@@ -32,26 +32,73 @@ func branchNameOK(_ name: String) -> Bool {
 /// Los pasos del asistente de Nuevo proyecto, a la izquierda (como un instalador)
 let NP_STEPS = ["Repositorio", "Versión de PHP", "Dominio", "Montar", "Rama", "BBDD y código", "Listo"]
 
-/// Los pasos de un asistente, a la izquierda: el de ahora resaltado, los hechos con ✓ (el último, en cuanto se llega)
-struct WizardSide: View {
+/// El armazón de un asistente: sus pasos en un panel a la izquierda, a todo el alto (el de ahora, en azul; los hechos, con
+/// ✓; el último, en cuanto se llega) y, a su derecha, el título del paso, lo suyo y, abajo del todo, sus botones
+struct WizardFrame<Content: View, Buttons: View>: View {
     let names: [String]
     let step: Int
+    let title: String
+    let content: Content
+    let buttons: Buttons
+    init(names: [String], step: Int, title: String, @ViewBuilder content: () -> Content, @ViewBuilder buttons: () -> Buttons) {
+        self.names = names
+        self.step = step
+        self.title = title
+        self.content = content()
+        self.buttons = buttons()
+    }
+    let side: CGFloat = 212
+    let rowHeight: CGFloat = 38
+    let gap: CGFloat = 4
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(names.enumerated()), id: \.offset) { i, name in
-                let n = i + 1
-                let done = n < step || step == names.count
-                HStack(spacing: 8) {
-                    Text(done ? "✓" : "\(n)").frame(width: 18, alignment: .leading)
-                    Text(name)
-                }
-                .font(.system(size: 13, weight: n == step && !done ? .semibold : .regular))
-                .foregroundColor(done ? GREEN : n == step ? .primary : .secondary)
-            }
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.system(size: 19, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            content
         }
-        .frame(width: 150, alignment: .leading)
-        .padding(.top, 2)
+        .padding(24)
+        // (el sitio de los botones)
+        .padding(.bottom, 46)
+        .padding(.leading, side)
+        // (al menos, tan alto como sus pasos)
+        .frame(maxWidth: .infinity, minHeight: CGFloat(names.count) * (rowHeight + gap) + 36, alignment: .topLeading)
+        .overlay(HStack { buttons }.padding(24).padding(.leading, side), alignment: .bottom)
+        .background(steps, alignment: .leading)
+    }
+
+    var steps: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: gap) {
+                ForEach(Array(names.enumerated()), id: \.offset) { i, name in row(i + 1, name) }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 18)
+            .frame(width: side - 1)
+            .background(Color.primary.opacity(0.045))
+            Rectangle().fill(Color.primary.opacity(0.10)).frame(width: 1)
+        }
+    }
+
+    func row(_ n: Int, _ name: String) -> some View {
+        let done = n < step || step == names.count
+        let now = n == step && !done
+        return HStack(spacing: 10) {
+            Group {
+                if done {
+                    UIIcon("checkmark", size: 12, weight: .bold).foregroundColor(GREEN)
+                } else {
+                    Text("\(n)").font(.system(size: 13, weight: now ? .semibold : .regular).monospacedDigit())
+                }
+            }
+            .frame(width: 18)
+            Text(name).font(.system(size: 13, weight: now ? .semibold : .regular)).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .foregroundColor(now ? .white : done ? .primary : .secondary)
+        .padding(.horizontal, 12)
+        .frame(height: rowHeight)
+        .background(RoundedRectangle(cornerRadius: 9).fill(now ? Color(red: 0x2F / 255.0, green: 0x7B / 255.0, blue: 0xDC / 255.0) : Color.clear))
     }
 }
 
@@ -63,49 +110,39 @@ struct NewProjectWizard: View {
         let titles = ["", "¿De qué repositorio?", "¿En qué versión de PHP?", "¿Falsear su dominio de producción?",
                       "Montando el proyecto", "¿En qué rama empiezas a trabajar?", "La BBDD y el código de producción", "Listo"]
         let running = model.task?.embedded == true && !(model.task?.finished ?? true)
-        return HStack(alignment: .top, spacing: 0) {
-            WizardSide(names: NP_STEPS, step: model.npStep)
-            Divider().padding(.horizontal, 16)
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Paso \(model.npStep) de \(NP_STEPS.count): \(titles[model.npStep])")
-                    .font(.headline)
-                Group {
-                    switch model.npStep {
-                    case 1: stepRepo()
-                    case 2: stepVersion()
-                    case 3: stepDomain()
-                    case 4: stepMount()
-                    case 5: stepBranch()
-                    case 6: stepExtra()
-                    default: stepDone()
-                    }
-                }
-                if !check.1.isEmpty {
-                    Text(check.1).font(.callout.weight(.semibold)).foregroundColor(WARN)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack {
-                    // (a la izquierda: Cancelar, Más tarde (la rama), Saltar (la BBDD y el código) o Cerrar si ha fallado)
-                    if [1, 2, 3, 5, 6].contains(model.npStep) && !running || (model.npStep == 4 && model.npFailed) {
-                        Button([5: "Más tarde", 6: "Saltar", 4: "Cerrar"][model.npStep] ?? "Cancelar") { model.npSkip() }
-                            .buttonStyle(OutlineButton(big: true))
-                    }
-                    Spacer()
-                    if [2, 3].contains(model.npStep) {
-                        Button("Atrás") { model.npGo(-1) }.buttonStyle(OutlineButton(big: true))
-                    }
-                    if model.npStep != 4 && !running {
-                        Button([3: "Montar proyecto", 5: "Empezar a trabajar", 6: "Actualizar el proyecto",
-                                7: "Cerrar"][model.npStep] ?? "Siguiente") { model.npGo(1) }
-                            .buttonStyle(OutlineButton(kind: "primary", big: true))
-                            .disabled(!check.0).busyGuard(model.busy && model.npStep <= 3)
-                    }
+        return WizardFrame(names: NP_STEPS, step: model.npStep, title: titles[model.npStep], content: {
+            Group {
+                switch model.npStep {
+                case 1: stepRepo()
+                case 2: stepVersion()
+                case 3: stepDomain()
+                case 4: stepMount()
+                case 5: stepBranch()
+                case 6: stepExtra()
+                default: stepDone()
                 }
             }
-        }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+            if !check.1.isEmpty {
+                Text(check.1).font(.callout.weight(.semibold)).foregroundColor(WARN)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }, buttons: {
+            // (a la izquierda: Cancelar, Más tarde (la rama), Saltar (la BBDD y el código) o Cerrar si ha fallado)
+            if [1, 2, 3, 5, 6].contains(model.npStep) && !running || (model.npStep == 4 && model.npFailed) {
+                Button([5: "Más tarde", 6: "Saltar", 4: "Cerrar"][model.npStep] ?? "Cancelar") { model.npSkip() }
+                    .buttonStyle(OutlineButton(big: true))
+            }
+            Spacer()
+            if [2, 3].contains(model.npStep) {
+                Button("Atrás") { model.npGo(-1) }.buttonStyle(OutlineButton(big: true))
+            }
+            if model.npStep != 4 && !running {
+                Button([3: "Montar proyecto", 5: "Empezar a trabajar", 6: "Actualizar el proyecto",
+                        7: "Cerrar"][model.npStep] ?? "Siguiente") { model.npGo(1) }
+                    .buttonStyle(OutlineButton(kind: "primary", big: true))
+                    .disabled(!check.0).busyGuard(model.busy && model.npStep <= 3)
+            }
+        })
     }
 
     /// Paso 4: el avance del montaje (la tarea, aquí dentro)
@@ -195,8 +232,12 @@ struct NewProjectWizard: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("¿Le pasas la BBDD y el código de producción? Arrástralos o elígelos (los dos son opcionales); si no, «Saltar».")
                     .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-                NpDropZone(title: "Base de datos de producción", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
-                           path: model.npFile ?? "", error: model.npSqlError, code: false, folders: false)
+                HStack(alignment: .top, spacing: 12) {
+                    NpDropZone(title: "Base de datos de producción", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
+                               path: model.npFile ?? "", error: model.npSqlError, code: false, folders: false)
+                    NpDropZone(title: "Código de producción", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
+                               path: model.npCode, error: model.npCodeError, code: true, folders: true)
+                }
                 // (al añadir el volcado: cómo se llama la BBDD nueva, propuesto por la carpeta)
                 if model.npFile != nil {
                     HStack(spacing: 10) {
@@ -209,8 +250,6 @@ struct NewProjectWizard: View {
                         .frame(width: 240)
                     }
                 }
-                NpDropZone(title: "Código de producción", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
-                           path: model.npCode, error: model.npCodeError, code: true, folders: true)
                 Text("La BBDD se crea con ese nombre y se carga como root, sin DEFINER. El código se fusiona sobre el clon: lo que traiga sustituye a lo del repositorio y queda como cambios sin commit.")
                     .font(.caption).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -349,28 +388,32 @@ struct NpDropZone: View {
     }
 
     var body: some View {
-        HStack(spacing: 16) {
-            UIIcon(symbol, size: 30).foregroundColor(.blue)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(!error.isEmpty ? error : (path.isEmpty ? "Arrástralo aquí: \(formats)" : path))
-                    .font(.caption).foregroundColor(!error.isEmpty ? WARN : .secondary)
-                    .lineLimit(1).truncationMode(.middle)
+        // (los botones, debajo: caben dos zonas una al lado de otra)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                UIIcon(symbol, size: 28).foregroundColor(.blue)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(!error.isEmpty ? error : (path.isEmpty ? "Arrástralo aquí: \(formats)" : path))
+                        .font(.caption).foregroundColor(!error.isEmpty ? WARN : .secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 4)
+                if !path.isEmpty {
+                    Button(action: { put("") }) { TintIcon("xmark.circle") }
+                        .buttonStyle(LinkHoverButton())
+                        .tip("Quitar")
+                }
             }
-            Spacer(minLength: 8)
-            if !path.isEmpty {
-                Button(action: { put("") }) { TintIcon("xmark.circle") }
-                    .buttonStyle(LinkHoverButton())
-                    .tip("Quitar")
-            }
-            Button("Elegir fichero…") { pick(folder: false) }
-            if folders {
-                Button("Elegir carpeta…") { pick(folder: true) }
+            HStack(spacing: 8) {
+                Button("Elegir fichero…") { pick(folder: false) }
+                if folders {
+                    Button("Elegir carpeta…") { pick(folder: true) }
+                }
             }
         }
-        .padding(.horizontal, 20)
-        // (alta: es donde se suelta, tiene que verse bien)
-        .frame(minHeight: 96)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(over ? Color.blue.opacity(0.30)
                                                             : !path.isEmpty ? Color.blue.opacity(0.10) : Color.primary.opacity(0.06)))
         // (el recuadro azul, solo con algo incorporado o al arrastrar encima)
@@ -448,38 +491,29 @@ struct VersionWizard: View {
         let failed: Bool = model.rv?.failed ?? false
         let titles = ["", "¿A qué versión de PHP?", "La BBDD y el código de producción (opcional)", "Copiando a la otra versión", "Listo"]
         let php: String = model.rvTarget()?.php ?? ""
-        return HStack(alignment: .top, spacing: 0) {
-            WizardSide(names: RV_STEPS, step: step)
-            Divider().padding(.horizontal, 16)
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Paso \(step) de \(RV_STEPS.count): \(titles[step])").font(.headline)
-                Group {
-                    switch step {
-                    case 1: stepPhp()
-                    case 2: stepExtra()
-                    case 3: stepCopy()
-                    default: stepDone()
-                    }
-                }
-                HStack {
-                    if step <= 2 || (step == 3 && failed) {
-                        Button(step == 3 ? "Cerrar" : "Cancelar") { model.rvClose() }.buttonStyle(OutlineButton(big: true))
-                    }
-                    Spacer()
-                    if step == 2 || (step == 3 && failed) {
-                        Button("Atrás") { model.rvGo(-1) }.buttonStyle(OutlineButton(big: true))
-                    }
-                    if step != 3 {
-                        Button(step == 4 ? "Cerrar" : step == 2 ? "Copiar a PHP \(php)" : "Siguiente") { model.rvGo(1) }
-                            .buttonStyle(OutlineButton(kind: "primary", big: true))
-                            .disabled(step != 4 && !model.rvReady())
-                    }
+        return WizardFrame(names: RV_STEPS, step: step, title: titles[step], content: {
+            Group {
+                switch step {
+                case 1: stepPhp()
+                case 2: stepExtra()
+                case 3: stepCopy()
+                default: stepDone()
                 }
             }
-        }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+        }, buttons: {
+            if step <= 2 || (step == 3 && failed) {
+                Button(step == 3 ? "Cerrar" : "Cancelar") { model.rvClose() }.buttonStyle(OutlineButton(big: true))
+            }
+            Spacer()
+            if step == 2 || (step == 3 && failed) {
+                Button("Atrás") { model.rvGo(-1) }.buttonStyle(OutlineButton(big: true))
+            }
+            if step != 3 {
+                Button(step == 4 ? "Cerrar" : step == 2 ? "Copiar a PHP \(php)" : "Siguiente") { model.rvGo(1) }
+                    .buttonStyle(OutlineButton(kind: "primary", big: true))
+                    .disabled(step != 4 && !model.rvReady())
+            }
+        })
     }
 
     func line<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
@@ -535,14 +569,16 @@ struct VersionWizard: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("Si no añades nada, se copia la BBDD \(v?.source.1 ?? "") de XAMPP-\(v?.source.0.folder ?? "") tal como está.")
                 .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-            NpDropZone(title: "BBDD de producción más nueva (opcional)", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
-                       path: v?.sql ?? "", error: v?.sqlError ?? "", code: false, folders: false, version: true)
+            HStack(alignment: .top, spacing: 12) {
+                NpDropZone(title: "BBDD más nueva (opcional)", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
+                           path: v?.sql ?? "", error: v?.sqlError ?? "", code: false, folders: false, version: true)
+                NpDropZone(title: "Código de producción (opcional)", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
+                           path: code, error: v?.codeError ?? "", code: true, folders: true, version: true)
+                    .disabled((v?.folder ?? "").isEmpty)
+            }
             if !(v?.sql ?? "").isEmpty {
                 Toggle(ROOT_CHECKBOX, isOn: bind(\.root, false)).toggleStyle(CheckboxToggleStyle())
             }
-            NpDropZone(title: "Código de producción (opcional)", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
-                       path: code, error: v?.codeError ?? "", code: true, folders: true, version: true)
-                .disabled((v?.folder ?? "").isEmpty)
             if !code.isEmpty {
                 codeOptions(v)
             }

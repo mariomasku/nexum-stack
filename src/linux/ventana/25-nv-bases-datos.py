@@ -246,7 +246,8 @@ class NvBasesDatos:
                     a.pack_start(w, False, False, 0)
             return a
         lb.connect("row-activated", lambda _l, r: r.on_click and r.on_click())
-        row(["Nombre", "Proyecto", "Tamaño", "Cambiada", "Acciones"], True)
+        row([self.nv_sort_head("bbdd", t, c, self.nv_db_table)
+             for t, c in zip(("Nombre", "Proyecto", "Tamaño", "Cambiada"), SORT_COLS["bbdd"])] + ["Acciones"], True)
 
         def size_label(owner, db):
             got = self.db_sizes.get((owner, db))
@@ -259,7 +260,25 @@ class NvBasesDatos:
                                  % time.strftime("%d/%m/%Y a las %H:%M", time.localtime(got[1])))
             return lbl
         shown = 0
-        for inst in sorted(self.installs(), key=lambda i: ver_tuple(i["php"]), reverse=True):
+        # (cada versión con sus BBDD debajo: se ordenan las versiones y, dentro de cada una, sus BBDD)
+        insts = sorted(self.installs(), key=lambda i: ver_tuple(i["php"]), reverse=True)
+        col, desc = self.nv_sort("bbdd") or ("", False)
+
+        def inst_key(i):
+            dbs = d["dbs"].get(i["folder"], []) if i["owner"] == i["folder"] else []
+            if col == "tamano":
+                return sum(self.db_sizes.get((i["owner"], db), (0, 0))[0] for db in dbs) or None
+            if col == "cambiada":
+                return max((d["dbdate"].get((i["folder"], db), (0, ""))[0] for db in dbs), default=0) or None
+            return ver_tuple(i["php"])
+
+        def db_key(c, i):
+            if col == "tamano":
+                return self.db_sizes.get((i["owner"], c[0]), (None,))[0]
+            if col == "cambiada":
+                return d["dbdate"].get((i["folder"], c[0]), (0, ""))[0] or None
+            return c[1].lower() or None if col == "proyecto" else c[0].lower()
+        for inst in self.nv_sorted(insts, inst_key, desc) if col else insts:
             folder = inst["folder"]
             active = folder == d["active"]
             if self.db_only_active and not active:
@@ -273,6 +292,8 @@ class NvBasesDatos:
                 rows.append((db, proj))
             if q and not rows:
                 continue
+            if col:
+                rows = self.nv_sorted(sorted(rows, key=lambda c: c[0].lower()), lambda c, i=inst: db_key(c, i), desc)
             shown += 1
             key = "@db" + folder
             opened = key in self.expanded if not q else True

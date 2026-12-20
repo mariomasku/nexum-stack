@@ -3,14 +3,18 @@ class NvActualizarProyecto:
 
     # --- Actualizar proyecto: la BBDD y el código de producción, arrastrados o elegidos ---
 
-    def nv_drop_zone(self, title, formats, symbol_name, choosers, on_path):
+    def nv_drop_zone(self, title, formats, symbol_name, choosers, on_path, narrow_=False):
         """Zona donde arrastrar un fichero o una carpeta, con sus botones de elegir. choosers: (texto,
-        es carpeta). on_path(ruta) devuelve el motivo si no vale. Devuelve (widget, poner la ruta)."""
+        es carpeta). on_path(ruta) devuelve el motivo si no vale. narrow_: con los botones debajo, para poner dos
+        zonas una al lado de otra. Devuelve (widget, poner la ruta)."""
         ev = css(Gtk.EventBox(), "nv-zona")
         # (alta: es donde se suelta, tiene que verse bien)
         ev.set_size_request(-1, 112)
-        box = Gtk.Box(spacing=16, margin_start=20, margin_end=18, margin_top=16, margin_bottom=16)
-        ev.add(box)
+        box = Gtk.Box(spacing=16)
+        zone = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_start=20, margin_end=18, margin_top=16,
+                       margin_bottom=16)
+        zone.pack_start(box, True, True, 0)
+        ev.add(zone)
         box.pack_start(css(icon(symbol_name, 36), "nv-zona-icono"), False, False, 0)
         # (en una rejilla: airy_dialog centra los textos de las cajas verticales; aquí, junto al icono, a la izquierda)
         texts = Gtk.Grid(orientation=Gtk.Orientation.VERTICAL, row_spacing=2, valign=Gtk.Align.CENTER)
@@ -64,8 +68,12 @@ class NvActualizarProyecto:
         clear_btn.get_child().show_all()
         clear_btn.set_no_show_all(True)
         box.pack_start(clear_btn, False, False, 0)
+        buttons = box
+        if narrow_:
+            buttons = Gtk.Box(spacing=8)
+            zone.pack_start(buttons, False, False, 0)
         for text, folder in choosers:
-            box.pack_start(nv_button(None, text, None, lambda *_, f=folder: choose(f)), False, False, 0)
+            buttons.pack_start(nv_button(None, text, None, lambda *_, f=folder: choose(f)), False, False, 0)
         return ev, put
 
     def nv_update_project(self, x):
@@ -868,12 +876,12 @@ class NvActualizarProyecto:
             return
         if self.np_dialog is None:
             self.np_dialog = Gtk.Window(title="Nuevo proyecto", transient_for=self.win, modal=False)
-            self.np_dialog.set_default_size(860, -1)
+            self.np_dialog.set_default_size(1000, -1)
             # (cerrarla con algo en marcha solo la esconde: al volver a abrirla sigue donde estaba; si no, se acaba)
             self.np_dialog.connect("delete-event", lambda w, *_: (self.new_project_delete(), w.hide(), True)[2])
             if self.new_proj_rev.get_parent():
                 self.new_proj_rev.get_parent().remove(self.new_proj_rev)
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=20)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             box.pack_start(self.new_proj_rev, True, True, 0)
             self.np_dialog.add(box)
         self.toggle_new_project(True)

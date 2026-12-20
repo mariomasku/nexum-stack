@@ -1073,6 +1073,7 @@ STACK_MATRIX=(
     "8.3|2.4|11.4|1.3.9|5.40"
     "8.4|2.4|11.8|1.3.9|5.42"
     "8.5|2.4|12.3|1.3.9|5.44"
+    "8.6|2.4|12.3|1.3.9|5.44"
 )
 
 # PHP 7.4 y 8.0 no compilan con OpenSSL 3, y PHP 7.4-8.1 no compilan con ICU 75 o posterior (exige
@@ -2427,7 +2428,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.67.9"
+APP_VERSION="1.67.11"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -15997,15 +15998,19 @@ function fetch() {
     cat "$file"
 }
 
-# Ultima version de cada rama de STACK_MATRIX publicada en php.net, aunque ya no tenga soporte
-# (de la mas nueva a la mas antigua):
+# Ramas que ofrece el instalador, de la mas nueva a la mas antigua: las de STACK_MATRIX y las nuevas con soporte en
+# php.net (usan la ultima fila), como en Linux. Sin ellas, una rama recien salida no se veia en el Mac
+function php_branches() {
+    { printf '%s\n' "${STACK_MATRIX[@]%%|*}"; php_supported; } | sort -u -t. -k1,1nr -k2,2nr
+}
+
+# Ultima version de cada rama publicada en php.net, aunque ya no tenga soporte (de la mas nueva a la mas antigua):
 # "8.4 8.4.26 <sha256 del .tar.xz>"
 function php_releases() {
-    local i branch
+    local branch
 
     # De la rama mas nueva a la mas antigua, como se muestran en el panel y en la ventana
-    for (( i = ${#STACK_MATRIX[@]} - 1; i >= 0; i-- )); do
-        branch=${STACK_MATRIX[i]%%|*}
+    for branch in $(php_branches); do
         fetch "https://www.php.net/releases/index.php?json&version=$branch" | python3 -I -c 'import json, re, sys
 data = json.load(sys.stdin)
 import datetime
@@ -16078,10 +16083,10 @@ function branch_state_text() {
 }
 
 # Ramas de los componentes que lleva una rama de PHP: "apache mariadb proftpd perl".
+# Una rama de PHP posterior a las de STACK_MATRIX usa la ultima fila.
 function stack_branches() {
-    local row
+    local row last=${STACK_MATRIX[${#STACK_MATRIX[@]}-1]}
 
-    # Solo las ramas de la tabla: antes una desconocida recibia sin avisar la de la ultima fila
     for row in "${STACK_MATRIX[@]}"; do
         if [ "${row%%|*}" == "$1" ]; then
             echo "$row" | cut -d'|' -f2- | tr '|' ' '
@@ -16089,6 +16094,14 @@ function stack_branches() {
             return 0
         fi
     done
+
+    # Una rama mas nueva que las de la tabla (con soporte en php.net) usa la ultima fila; una mas vieja o desconocida,
+    # ninguna (antes recibia sin avisar la de la ultima fila)
+    if [[ "$1" =~ ^[0-9]+\.[0-9]+$ ]] && [ "$(printf '%s\n' "$1" "${last%%|*}" | vsort | tail -1)" == "$1" ]; then
+        echo "$last" | cut -d'|' -f2- | tr '|' ' '
+
+        return 0
+    fi
 
     return 1
 }
@@ -17676,10 +17689,13 @@ function install_stack() {
     local ftp_root=$target/htdocs
     [ -n "$TEST_DIR" ] && link_files=$target && docroot=$target/htdocs
 
-    if ! grep -q "^$short|" <<< "$(printf '%s\n' "${STACK_MATRIX[@]}")"; then
+    if ! stack_branches "$short" > /dev/null; then
         echo "PHP $short no esta entre las ramas que instala este gestor"
 
         exit 1
+    fi
+    if ! grep -q "^$short|" <<< "$(printf '%s\n' "${STACK_MATRIX[@]}")"; then
+        echo "Aviso: PHP $short es mas nueva que las ramas probadas. Se instala con los componentes de la ${STACK_MATRIX[${#STACK_MATRIX[@]}-1]%%|*}."
     fi
 
     if [ "$replace" -eq 0 ] && [ -e "$root" ]; then
@@ -24706,9 +24722,10 @@ func dialogHeight(_ h: CGFloat, extra: CGFloat = 0) -> CGFloat {
 }
 
 extension View {
-    /// Una hoja o un recuadro: no más alto que el máximo de las ventanas del programa
+    /// Una hoja: al alto de su contenido, sin pasar del máximo de las ventanas del programa. (Sin fixedSize, maxHeight
+    /// la estira hasta ese máximo, con hueco arriba y abajo)
     func fitDialog() -> some View {
-        frame(maxHeight: dialogMax().height)
+        frame(maxHeight: dialogMax().height).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -26328,6 +26345,8 @@ final class AppModel: ObservableObject {
     /// El modelo de la aplicación, para el delegado (que no lo ve de otro modo)
     static weak var current: AppModel?
     @Published var toastText: String? = nil
+    /// Versiones de PHP: la cabecera por la que se ordena su tabla ("": como las da el script) y si va de mayor a menor
+    @Published var sorts = sortsRead()
     /// El asistente de llevar un proyecto a otra versión de PHP (nil: no hay ninguno) y si se ve
     @Published var rv: VersionCopy? = nil
     @Published var rvOpen = false
@@ -30517,7 +30536,7 @@ struct StatePill: View {
                     "Solo parches de seguridad"
                     + (b.securityEnd.isEmpty ? "" : " hasta \(fmtMonth(b.securityEnd))"))
         default:
-            return ("Sin soporte", RED,
+            return ("Sin soporte", WARN,
                     "Sin parches"
                     + (b.securityEnd.isEmpty ? "" : " (desde \(fmtMonth(b.securityEnd)))"))
         }
@@ -31347,6 +31366,16 @@ let TUNNEL_TIMES: [(Int, String)] = [(15, "15 minutos"), (30, "30 minutos"), (60
 let NEXUM_COLORS: [Color] = [hexColor(0x006CB7), hexColor(0x88BB1D), hexColor(0xFFB608), hexColor(0xFF0000), hexColor(0xF20093)]
 /// La última versión que estuvo activa (al parar y desactivar): la primera que ofrece ▶ en el visor
 let LAST_VERSION_FILE = LOG_DIR + "/ultima-version"
+/// La cabecera por la que se ordena cada tabla, una por línea («tabla|columna|1» de mayor a menor, «…|0» al revés), y las
+/// columnas de cada una
+let SORT_FILE = LOG_DIR + "/orden-tablas"
+let SORT_COLS: [String: [String]] = [
+    "versiones": ["version", "php", "soporte", "parche", "bbdd"],
+    "proyectos": ["", "nombre", "tamano", "bbdd", "versiones"],
+    "bbdd": ["nombre", "proyecto", "tamano", "cambiada"],
+]
+/// Las que se ordenan de menor a mayor al pulsarlas la primera vez (las demás, de mayor a menor)
+let SORT_UP: Set<String> = ["versiones|parche", "proyectos|nombre", "proyectos|bbdd", "bbdd|nombre", "bbdd|proyecto"]
 /// Las versiones por las que ya se ha preguntado si se unifican, con qué PHP («carpeta|php»: unify)
 let UNIFY_ASKED_FILE = LOG_DIR + "/unificar-preguntado"
 /// Página de descarga de Docker Desktop (en el Mac no se instala desde aquí)
@@ -31558,7 +31587,7 @@ struct SmallTag: View {
     var blue = false
     var red = false
     var body: some View {
-        let tint: Color = red ? RED : (blue ? ACCENT : Color.secondary)
+        let tint: Color = red ? WARN : (blue ? ACCENT : Color.secondary)
         return Text(text)
             .font(.system(size: 10.5, weight: .semibold))
             .foregroundColor(tint)
@@ -31959,20 +31988,44 @@ struct TableBox<Content: View>: View {
 /// Cabecera de una tabla: los títulos en mayúsculas pequeñas, cada uno con su ancho (0: el resto).
 /// lastRight: el último, a la derecha (sobre unas acciones pegadas al borde)
 struct TableHead: View {
+    @EnvironmentObject var model: AppModel
     let cols: [(String, CGFloat)]
     var lastRight = false
+    /// Si se ordena por sus cabeceras, su nombre en SORT_COLS (la clave de cada una; "": esa no)
+    var table = ""
+
     var body: some View {
-        HStack(spacing: 12) {
+        let keys: [String] = SORT_COLS[table] ?? []
+        return HStack(spacing: 12) {
             ForEach(Array(cols.enumerated()), id: \.offset) { i, c in
-                Text(c.0.uppercased())
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(.secondary)
+                head(c.0, i < keys.count ? keys[i] : "")
                     .col(c.1, align: lastRight && i == cols.count - 1 ? .trailing : .leading)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(Color.primary.opacity(0.04))
+    }
+
+    @ViewBuilder
+    func head(_ title: String, _ key: String) -> some View {
+        let text = Text(title.uppercased()).font(.system(size: 10.5, weight: .semibold))
+        let order = model.sortOf(table)
+        if key.isEmpty {
+            text.foregroundColor(.secondary)
+        } else {
+            Button(action: { model.sortBy(table, key) }) {
+                HStack(spacing: 4) {
+                    text
+                    if key == order.col { UIIcon(order.desc ? "chevron.down" : "chevron.up", size: 8) }
+                }
+                .foregroundColor(key == order.col ? .primary : .secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlainButtonStyle())
+            .hoverPointer()
+            .tip("Ordenar por \(title)")
+        }
     }
 }
 
@@ -32197,19 +32250,63 @@ enum Panel: Identifiable, Equatable {
     }
 }
 
+/// El alto de lo que hay dentro de FitScroll
+struct FitHeight: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = Swift.max(value, nextValue()) }
+}
+
+/// Lo de dentro, con su alto justo; si pasa de limit, se queda en limit y se desplaza
+struct FitScroll<Content: View>: View {
+    let limit: CGFloat
+    let content: Content
+    @State private var height: CGFloat = 0
+    init(limit: CGFloat, @ViewBuilder content: () -> Content) {
+        self.limit = limit
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: height > limit) {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(GeometryReader { g in Color.clear.preference(key: FitHeight.self, value: g.size.height) })
+        }
+        .frame(height: height > 0 ? Swift.min(height.rounded(.up), limit) : limit)
+        .onPreferenceChange(FitHeight.self) { height = $0 }
+    }
+}
+
 /// Recuadro de una de esas ventanas, centrado sobre la página oscurecida
 struct PanelBox<Content: View>: View {
     let title: String
     let width: CGFloat
+    /// El margen del contenido (0: lo pone él, como el asistente, que lleva su panel de pasos hasta el borde)
+    let pad: CGFloat
     let close: () -> Void
     let content: Content
-    init(title: String, width: CGFloat, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    init(title: String, width: CGFloat, pad: CGFloat = 18, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         self.title = title
         self.width = width
+        self.pad = pad
         self.close = close
         self.content = content()
     }
+    /// Lo que se deja libre alrededor, dentro de la ventana
+    let gap: CGFloat = 40
+    let headHeight: CGFloat = 48
+
     var body: some View {
+        // (del tamaño de su contenido, sin estirarse; si no cabe en la ventana, se desplaza por dentro. La ventana se mide
+        // aquí, y no con dialogMax: con otro tamaño en Apariencia, lo de dentro va a escala)
+        GeometryReader { g in
+            box(CGSize(width: Swift.max(320, g.size.width - gap), height: Swift.max(160, g.size.height - gap - headHeight)))
+                .frame(width: g.size.width, height: g.size.height)
+        }
+    }
+
+    func box(_ room: CGSize) -> some View {
         ZStack {
             // (pulsar fuera no la cierra: se cierra con su botón o con Esc)
             Color.black.opacity(0.28).contentShape(Rectangle()).onTapGesture {}
@@ -32226,13 +32323,13 @@ struct PanelBox<Content: View>: View {
                     }
                 }
                 .padding(.horizontal, 18)
-                .padding(.vertical, 12)
+                .frame(height: headHeight - 1)
                 Divider()
-                content.padding(18)
+                FitScroll(limit: room.height) { content.padding(pad) }
             }
-            .frame(width: dialogWidth(width))
-            .fitDialog()
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color(NSColor.windowBackgroundColor)))
+            .frame(width: Swift.min(width, room.width))
+            .background(Color(NSColor.windowBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.12), lineWidth: 1))
             .shadow(color: Color.black.opacity(0.3), radius: 24, y: 8)
         }
@@ -33260,10 +33357,11 @@ struct TopBar: View {
             .hoverPointer()
             .tip("Avisos")
             .popover(isPresented: $warnOpen, arrowEdge: .bottom) {
-                ScrollView {
+                // (al alto de los avisos que haya; si son muchos, se desplaza)
+                FitScroll(limit: dialogHeight(480)) {
                     WarningsView().environmentObject(model).buttonStyle(PointerButtonStyle()).padding(18)
                 }
-                .frame(width: dialogWidth(620), height: dialogHeight(480))
+                .frame(width: dialogWidth(620))
             }
         }
     }
@@ -33329,7 +33427,7 @@ struct VersionVisor: View {
             .tip("Servicios de la versión activa")
             .popover(isPresented: $servicesOpen, arrowEdge: edge) {
                 // (los recuadros de arriba no heredan el estilo de los botones de la ventana)
-                ServicesView(close: { servicesOpen = false }).environmentObject(model).buttonStyle(PointerButtonStyle()).frame(width: dialogWidth(660), height: dialogHeight(470))
+                ServicesView(close: { servicesOpen = false }).environmentObject(model).buttonStyle(PointerButtonStyle()).frame(width: dialogWidth(660))
             }
             // (a la derecha de los servicios)
             powerButton(edge)
@@ -33693,7 +33791,6 @@ struct MainMenu: View {
             item("Editar vhosts", "doc.text") { model.editVhosts() }
             item("Editar /etc/hosts", "network") { model.editHosts() }
             Divider().padding(.vertical, 4)
-            item("Volver a leer las versiones", "arrow.clockwise") { model.reload(branches: true) }
             item("Buscar actualizaciones", "arrow.down.circle") { model.checkUpdates() }
             item("Abrir el panel en Terminal", "terminal") { model.openTerminal() }
             item("Carpeta de registros", "folder") { showFolder(LOG_DIR) }
@@ -34845,14 +34942,14 @@ struct ProjectsView: View {
     func projectTable(_ p: ProjectsData) -> some View {
         let loaded = model.loadedEntry()?.name
         let q = model.projQuery.trimmingCharacters(in: .whitespaces).lowercased()
-        let rows = p.list.filter { shows($0, q) }
+        let rows = model.sortedProjects(p.list.filter { shows($0, q) })
         // (la columna Proyecto, tan ancha como el nombre más largo: se ve entero)
         let nameW = model.projectNameWidth()
         // (los colores de las versiones: por su orden entre las que tienen algún proyecto, para que se repitan lo menos
         // posible; la misma versión, siempre el mismo color)
         let phpUsed = Array(Set(p.list.flatMap { model.projectPairs($0).map { $0.0.php } }))
         return TableBox {
-            TableHead(cols: [("", 20), ("Proyecto", nameW), ("Tamaño", 80), ("BBDD", 190), ("Versiones", 0), ("", 90)])
+            TableHead(cols: [("", 20), ("Proyecto", nameW), ("Tamaño", 80), ("BBDD", 190), ("Versiones", 0), ("", 90)], table: "proyectos")
             LazyVStack(spacing: 0) {
                 ForEach(rows, id: \.name) { x in
                     Divider()
@@ -35140,6 +35237,150 @@ extension AppModel {
 
 // MARK: - Versiones de PHP
 
+/// Por qué cabecera se ordena una tabla ("": como la da el script) y si va de mayor a menor
+struct TableOrder {
+    var col = ""
+    var desc = true
+}
+
+/// Lo guardado en orden-tablas
+func sortsRead() -> [String: TableOrder] {
+    var out: [String: TableOrder] = ["proyectos": TableOrder(col: "nombre", desc: false)]
+    let text: String = (try? String(contentsOfFile: SORT_FILE, encoding: .utf8)) ?? ""
+    for line in text.components(separatedBy: "\n") {
+        let f: [String] = line.components(separatedBy: "|")
+        guard f.count == 3, !f[1].isEmpty, (SORT_COLS[f[0]] ?? []).contains(f[1]) else { continue }
+        out[f[0]] = TableOrder(col: f[1], desc: f[2] == "1")
+    }
+    return out
+}
+
+/// items por su clave; los que no la tienen (nil: sin medir, sin proyecto…), siempre al final. A igualdad, como venían
+func sortedByKey<T, K: Comparable>(_ items: [T], desc: Bool, _ key: (T) -> K?) -> [T] {
+    var have: [(Int, K, T)] = []
+    var rest: [T] = []
+    for (n, x) in items.enumerated() {
+        if let k = key(x) { have.append((n, k, x)) } else { rest.append(x) }
+    }
+    have.sort { a, b in
+        if a.1 != b.1 { return desc ? a.1 > b.1 : a.1 < b.1 }
+        return a.0 < b.0
+    }
+    return have.map { $0.2 } + rest
+}
+
+/// Una versión como texto que se puede comparar (8.10 detrás de 8.9)
+func verKey(_ v: String) -> String {
+    verParts(v).map { String(format: "%06d", $0) }.joined(separator: ".")
+}
+
+extension AppModel {
+    func sortOf(_ table: String) -> TableOrder { sorts[table] ?? TableOrder() }
+
+    /// Al pulsar una cabecera: se ordena por ella; otra vez, al revés. Se recuerda.
+    func sortBy(_ table: String, _ col: String) {
+        let now = sortOf(table)
+        sorts[table] = TableOrder(col: col, desc: now.col == col ? !now.desc : !SORT_UP.contains(table + "|" + col))
+        if SIMULATE { return }
+        let lines: [String] = sorts.keys.sorted().map { k in
+            let o = sortOf(k)
+            return "\(k)|\(o.col)|\(o.desc ? 1 : 0)\n"
+        }
+        try? lines.joined().write(toFile: SORT_FILE, atomically: true, encoding: .utf8)
+    }
+
+    /// Los proyectos, en el orden elegido (a igualdad, por su nombre)
+    func sortedProjects(_ list: [Project]) -> [Project] {
+        let o = sortOf("proyectos")
+        let byName: [Project] = list.sorted { $0.name.lowercased() < $1.name.lowercased() }
+        switch o.col {
+        case "tamano":
+            return sortedByKey(byName, desc: o.desc) { self.projectSizes[$0.name]?.first }
+        case "bbdd":
+            return sortedByKey(byName, desc: o.desc) { x -> String? in
+                let db: String = self.projectPairs(x).first?.1 ?? self.projectBase(x)
+                return db.isEmpty ? nil : db.lowercased()
+            }
+        case "versiones":
+            return sortedByKey(byName, desc: o.desc) { x -> String? in
+                self.projectPairs(x).map { verKey($0.0.php) }.max()
+            }
+        default:
+            return o.desc ? Array(byName.reversed()) : byName
+        }
+    }
+
+    /// Las versiones de Bases de datos, en el orden elegido (llegan por su PHP, la más nueva primero)
+    func sortedDbInstalls(_ insts: [Install], _ d: AppData) -> [Install] {
+        let o = sortOf("bbdd")
+        switch o.col {
+        case "": return insts
+        case "tamano":
+            return sortedByKey(insts, desc: o.desc) { i -> Int64? in
+                let total: Int64 = (d.dbs[i.folder] ?? []).reduce(Int64(0)) { $0 + (self.dbSizes[i.folder + "|" + $1]?.first ?? 0) }
+                return total > 0 ? total : nil
+            }
+        case "cambiada":
+            return sortedByKey(insts, desc: o.desc) { i -> Int? in
+                let last: Int = (d.dbs[i.folder] ?? []).map { d.dbDates[i.folder + "|" + $0]?.when ?? 0 }.max() ?? 0
+                return last > 0 ? last : nil
+            }
+        default:
+            return sortedByKey(insts, desc: o.desc) { verKey($0.php) }
+        }
+    }
+
+    /// Las BBDD (con su proyecto) de una versión, en el orden elegido
+    func sortedDbs(_ rows: [(String, String)], _ folder: String, _ d: AppData) -> [(String, String)] {
+        let o = sortOf("bbdd")
+        if o.col.isEmpty { return rows }
+        let byName: [(String, String)] = rows.sorted { $0.0.lowercased() < $1.0.lowercased() }
+        switch o.col {
+        case "proyecto":
+            return sortedByKey(byName, desc: o.desc) { r -> String? in r.1.isEmpty ? nil : r.1.lowercased() }
+        case "tamano":
+            return sortedByKey(byName, desc: o.desc) { self.dbSizes[folder + "|" + $0.0]?.first }
+        case "cambiada":
+            return sortedByKey(byName, desc: o.desc) { r -> Int? in
+                let when: Int = d.dbDates[folder + "|" + r.0]?.when ?? 0
+                return when > 0 ? when : nil
+            }
+        default:
+            return o.desc ? Array(byName.reversed()) : byName
+        }
+    }
+
+    /// Las versiones, en el orden elegido (a igualdad, la de PHP más nuevo primero)
+    func sortedVersions(_ d: AppData) -> [Install] {
+        let order = sortOf("versiones")
+        if order.col.isEmpty { return d.installs }
+        let rows: [(Install, [Int])] = d.installs.map { ($0, sortKey($0, d)) }
+        return rows.sorted { a, b in
+            if a.1 != b.1 { return order.desc ? b.1.lexicographicallyPrecedes(a.1) : a.1.lexicographicallyPrecedes(b.1) }
+            return verParts(b.0.php).lexicographicallyPrecedes(verParts(a.0.php))
+        }.map { $0.0 }
+    }
+
+    private func sortKey(_ i: Install, _ d: AppData) -> [Int] {
+        let b = branch(i.php)
+        switch sortOf("versiones").col {
+        case "version": return verParts(i.folder)
+        case "php": return verParts(i.php)
+        case "bbdd": return [(d.dbs[i.folder] ?? []).count]
+        case "soporte":
+            // (hasta cuándo la mantiene php.net: sin soporte o sin datos, lo último)
+            let st: String = b?.phpState ?? ""
+            let end: String = (b?.securityEnd ?? "").isEmpty ? (b?.activeEnd ?? "") : (b?.securityEnd ?? "")
+            return [st == "stable" || st == "security" ? 1 : 0, Int(end.filter { $0.isNumber }) ?? 0]
+        default:
+            // Último parche: dañada o vulnerable, con uno nuevo, al día y sin datos
+            if !(broken[i.folder] ?? []).isEmpty || php2shellVulnerable(d.php2shell[i.folder] ?? "ok") { return [0] }
+            if b == nil || (b?.latest ?? "").isEmpty { return [3] }
+            return [newerPatch(i) != nil ? 1 : 2]
+        }
+    }
+}
+
 struct VersionsView: View {
     @EnvironmentObject var model: AppModel
 
@@ -35164,8 +35405,9 @@ struct VersionsView: View {
                         .busyGuard(model.busy)
                 }
                 TableBox {
-                    TableHead(cols: [("Versión", 200), ("PHP", 70), ("Soporte", 170), ("Último parche", 160), ("BBDD", 40), ("", 0)])
-                    ForEach(d.installs) { inst in
+                    TableHead(cols: [("Versión", 200), ("PHP", 70), ("Soporte", 170), ("Último parche", 160), ("BBDD", 52), ("", 0)],
+                              table: "versiones")
+                    ForEach(model.sortedVersions(d)) { inst in
                         Divider()
                         versionRow(inst, d)
                     }
@@ -35211,7 +35453,7 @@ struct VersionsView: View {
             supportCell(b).col(170)
             patchCell(inst, b, newer).col(160)
             Text("\((d.dbs[inst.folder] ?? []).count)").font(.system(size: 12.5, design: .monospaced))
-                .foregroundColor(.secondary).col(40)
+                .foregroundColor(.secondary).col(52)
             HStack(spacing: 4) {
                 Spacer(minLength: 0)
                 if act {
@@ -35261,11 +35503,11 @@ struct VersionsView: View {
         VStack(alignment: .leading, spacing: 1) {
             // (una pieza dañada, en rojo, como PHP2Shell: se repara en su menú ⋯)
             if !bad.isEmpty {
-                Text(bad.joined(separator: ", ") + " dañado").font(.caption.weight(.bold)).foregroundColor(RED)
+                Text(bad.joined(separator: ", ") + " dañado").font(.caption.weight(.bold)).foregroundColor(WARN)
                     .tip("Su programa no está: repárala en el menú ⋯")
             }
             if php2shellVulnerable(st) {
-                Text("Vulnerable (PHP2Shell)").font(.caption.weight(.bold)).foregroundColor(RED)
+                Text("Vulnerable (PHP2Shell)").font(.caption.weight(.bold)).foregroundColor(WARN)
                     .tip(php2shellText(st, inst.php).isEmpty ? "" : "Vulnerable a PHP2Shell")
             }
             if let b = b, b.latest == inst.php {
@@ -38635,7 +38877,7 @@ struct DockerNewPanel: View {
                 SearchPicker(selection: $model.dkForm.php, items: k.php.map { ($0, "PHP \($0)") }, width: 180)
                 // (las imágenes oficiales de 8.1 y anteriores ya no reciben parches: siguen con PHP2Shell)
                 if verParts(model.dkForm.php).lexicographicallyPrecedes([8, 2]) && !model.dkForm.php.isEmpty {
-                    Text("Vulnerable (PHP2Shell)").font(.caption.weight(.bold)).foregroundColor(RED)
+                    Text("Vulnerable (PHP2Shell)").font(.caption.weight(.bold)).foregroundColor(WARN)
                         .tip("Imagen sin parches: solo con proyectos de confianza")
                 }
             }
@@ -38954,26 +39196,73 @@ func branchNameOK(_ name: String) -> Bool {
 /// Los pasos del asistente de Nuevo proyecto, a la izquierda (como un instalador)
 let NP_STEPS = ["Repositorio", "Versión de PHP", "Dominio", "Montar", "Rama", "BBDD y código", "Listo"]
 
-/// Los pasos de un asistente, a la izquierda: el de ahora resaltado, los hechos con ✓ (el último, en cuanto se llega)
-struct WizardSide: View {
+/// El armazón de un asistente: sus pasos en un panel a la izquierda, a todo el alto (el de ahora, en azul; los hechos, con
+/// ✓; el último, en cuanto se llega) y, a su derecha, el título del paso, lo suyo y, abajo del todo, sus botones
+struct WizardFrame<Content: View, Buttons: View>: View {
     let names: [String]
     let step: Int
+    let title: String
+    let content: Content
+    let buttons: Buttons
+    init(names: [String], step: Int, title: String, @ViewBuilder content: () -> Content, @ViewBuilder buttons: () -> Buttons) {
+        self.names = names
+        self.step = step
+        self.title = title
+        self.content = content()
+        self.buttons = buttons()
+    }
+    let side: CGFloat = 212
+    let rowHeight: CGFloat = 38
+    let gap: CGFloat = 4
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(names.enumerated()), id: \.offset) { i, name in
-                let n = i + 1
-                let done = n < step || step == names.count
-                HStack(spacing: 8) {
-                    Text(done ? "✓" : "\(n)").frame(width: 18, alignment: .leading)
-                    Text(name)
-                }
-                .font(.system(size: 13, weight: n == step && !done ? .semibold : .regular))
-                .foregroundColor(done ? GREEN : n == step ? .primary : .secondary)
-            }
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.system(size: 19, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            content
         }
-        .frame(width: 150, alignment: .leading)
-        .padding(.top, 2)
+        .padding(24)
+        // (el sitio de los botones)
+        .padding(.bottom, 46)
+        .padding(.leading, side)
+        // (al menos, tan alto como sus pasos)
+        .frame(maxWidth: .infinity, minHeight: CGFloat(names.count) * (rowHeight + gap) + 36, alignment: .topLeading)
+        .overlay(HStack { buttons }.padding(24).padding(.leading, side), alignment: .bottom)
+        .background(steps, alignment: .leading)
+    }
+
+    var steps: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: gap) {
+                ForEach(Array(names.enumerated()), id: \.offset) { i, name in row(i + 1, name) }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 18)
+            .frame(width: side - 1)
+            .background(Color.primary.opacity(0.045))
+            Rectangle().fill(Color.primary.opacity(0.10)).frame(width: 1)
+        }
+    }
+
+    func row(_ n: Int, _ name: String) -> some View {
+        let done = n < step || step == names.count
+        let now = n == step && !done
+        return HStack(spacing: 10) {
+            Group {
+                if done {
+                    UIIcon("checkmark", size: 12, weight: .bold).foregroundColor(GREEN)
+                } else {
+                    Text("\(n)").font(.system(size: 13, weight: now ? .semibold : .regular).monospacedDigit())
+                }
+            }
+            .frame(width: 18)
+            Text(name).font(.system(size: 13, weight: now ? .semibold : .regular)).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .foregroundColor(now ? .white : done ? .primary : .secondary)
+        .padding(.horizontal, 12)
+        .frame(height: rowHeight)
+        .background(RoundedRectangle(cornerRadius: 9).fill(now ? Color(red: 0x2F / 255.0, green: 0x7B / 255.0, blue: 0xDC / 255.0) : Color.clear))
     }
 }
 
@@ -38985,49 +39274,39 @@ struct NewProjectWizard: View {
         let titles = ["", "¿De qué repositorio?", "¿En qué versión de PHP?", "¿Falsear su dominio de producción?",
                       "Montando el proyecto", "¿En qué rama empiezas a trabajar?", "La BBDD y el código de producción", "Listo"]
         let running = model.task?.embedded == true && !(model.task?.finished ?? true)
-        return HStack(alignment: .top, spacing: 0) {
-            WizardSide(names: NP_STEPS, step: model.npStep)
-            Divider().padding(.horizontal, 16)
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Paso \(model.npStep) de \(NP_STEPS.count): \(titles[model.npStep])")
-                    .font(.headline)
-                Group {
-                    switch model.npStep {
-                    case 1: stepRepo()
-                    case 2: stepVersion()
-                    case 3: stepDomain()
-                    case 4: stepMount()
-                    case 5: stepBranch()
-                    case 6: stepExtra()
-                    default: stepDone()
-                    }
-                }
-                if !check.1.isEmpty {
-                    Text(check.1).font(.callout.weight(.semibold)).foregroundColor(WARN)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack {
-                    // (a la izquierda: Cancelar, Más tarde (la rama), Saltar (la BBDD y el código) o Cerrar si ha fallado)
-                    if [1, 2, 3, 5, 6].contains(model.npStep) && !running || (model.npStep == 4 && model.npFailed) {
-                        Button([5: "Más tarde", 6: "Saltar", 4: "Cerrar"][model.npStep] ?? "Cancelar") { model.npSkip() }
-                            .buttonStyle(OutlineButton(big: true))
-                    }
-                    Spacer()
-                    if [2, 3].contains(model.npStep) {
-                        Button("Atrás") { model.npGo(-1) }.buttonStyle(OutlineButton(big: true))
-                    }
-                    if model.npStep != 4 && !running {
-                        Button([3: "Montar proyecto", 5: "Empezar a trabajar", 6: "Actualizar el proyecto",
-                                7: "Cerrar"][model.npStep] ?? "Siguiente") { model.npGo(1) }
-                            .buttonStyle(OutlineButton(kind: "primary", big: true))
-                            .disabled(!check.0).busyGuard(model.busy && model.npStep <= 3)
-                    }
+        return WizardFrame(names: NP_STEPS, step: model.npStep, title: titles[model.npStep], content: {
+            Group {
+                switch model.npStep {
+                case 1: stepRepo()
+                case 2: stepVersion()
+                case 3: stepDomain()
+                case 4: stepMount()
+                case 5: stepBranch()
+                case 6: stepExtra()
+                default: stepDone()
                 }
             }
-        }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+            if !check.1.isEmpty {
+                Text(check.1).font(.callout.weight(.semibold)).foregroundColor(WARN)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }, buttons: {
+            // (a la izquierda: Cancelar, Más tarde (la rama), Saltar (la BBDD y el código) o Cerrar si ha fallado)
+            if [1, 2, 3, 5, 6].contains(model.npStep) && !running || (model.npStep == 4 && model.npFailed) {
+                Button([5: "Más tarde", 6: "Saltar", 4: "Cerrar"][model.npStep] ?? "Cancelar") { model.npSkip() }
+                    .buttonStyle(OutlineButton(big: true))
+            }
+            Spacer()
+            if [2, 3].contains(model.npStep) {
+                Button("Atrás") { model.npGo(-1) }.buttonStyle(OutlineButton(big: true))
+            }
+            if model.npStep != 4 && !running {
+                Button([3: "Montar proyecto", 5: "Empezar a trabajar", 6: "Actualizar el proyecto",
+                        7: "Cerrar"][model.npStep] ?? "Siguiente") { model.npGo(1) }
+                    .buttonStyle(OutlineButton(kind: "primary", big: true))
+                    .disabled(!check.0).busyGuard(model.busy && model.npStep <= 3)
+            }
+        })
     }
 
     /// Paso 4: el avance del montaje (la tarea, aquí dentro)
@@ -39117,8 +39396,12 @@ struct NewProjectWizard: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("¿Le pasas la BBDD y el código de producción? Arrástralos o elígelos (los dos son opcionales); si no, «Saltar».")
                     .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-                NpDropZone(title: "Base de datos de producción", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
-                           path: model.npFile ?? "", error: model.npSqlError, code: false, folders: false)
+                HStack(alignment: .top, spacing: 12) {
+                    NpDropZone(title: "Base de datos de producción", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
+                               path: model.npFile ?? "", error: model.npSqlError, code: false, folders: false)
+                    NpDropZone(title: "Código de producción", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
+                               path: model.npCode, error: model.npCodeError, code: true, folders: true)
+                }
                 // (al añadir el volcado: cómo se llama la BBDD nueva, propuesto por la carpeta)
                 if model.npFile != nil {
                     HStack(spacing: 10) {
@@ -39131,8 +39414,6 @@ struct NewProjectWizard: View {
                         .frame(width: 240)
                     }
                 }
-                NpDropZone(title: "Código de producción", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
-                           path: model.npCode, error: model.npCodeError, code: true, folders: true)
                 Text("La BBDD se crea con ese nombre y se carga como root, sin DEFINER. El código se fusiona sobre el clon: lo que traiga sustituye a lo del repositorio y queda como cambios sin commit.")
                     .font(.caption).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -39271,28 +39552,32 @@ struct NpDropZone: View {
     }
 
     var body: some View {
-        HStack(spacing: 16) {
-            UIIcon(symbol, size: 30).foregroundColor(.blue)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(!error.isEmpty ? error : (path.isEmpty ? "Arrástralo aquí: \(formats)" : path))
-                    .font(.caption).foregroundColor(!error.isEmpty ? WARN : .secondary)
-                    .lineLimit(1).truncationMode(.middle)
+        // (los botones, debajo: caben dos zonas una al lado de otra)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                UIIcon(symbol, size: 28).foregroundColor(.blue)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(!error.isEmpty ? error : (path.isEmpty ? "Arrástralo aquí: \(formats)" : path))
+                        .font(.caption).foregroundColor(!error.isEmpty ? WARN : .secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 4)
+                if !path.isEmpty {
+                    Button(action: { put("") }) { TintIcon("xmark.circle") }
+                        .buttonStyle(LinkHoverButton())
+                        .tip("Quitar")
+                }
             }
-            Spacer(minLength: 8)
-            if !path.isEmpty {
-                Button(action: { put("") }) { TintIcon("xmark.circle") }
-                    .buttonStyle(LinkHoverButton())
-                    .tip("Quitar")
-            }
-            Button("Elegir fichero…") { pick(folder: false) }
-            if folders {
-                Button("Elegir carpeta…") { pick(folder: true) }
+            HStack(spacing: 8) {
+                Button("Elegir fichero…") { pick(folder: false) }
+                if folders {
+                    Button("Elegir carpeta…") { pick(folder: true) }
+                }
             }
         }
-        .padding(.horizontal, 20)
-        // (alta: es donde se suelta, tiene que verse bien)
-        .frame(minHeight: 96)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(over ? Color.blue.opacity(0.30)
                                                             : !path.isEmpty ? Color.blue.opacity(0.10) : Color.primary.opacity(0.06)))
         // (el recuadro azul, solo con algo incorporado o al arrastrar encima)
@@ -39370,38 +39655,29 @@ struct VersionWizard: View {
         let failed: Bool = model.rv?.failed ?? false
         let titles = ["", "¿A qué versión de PHP?", "La BBDD y el código de producción (opcional)", "Copiando a la otra versión", "Listo"]
         let php: String = model.rvTarget()?.php ?? ""
-        return HStack(alignment: .top, spacing: 0) {
-            WizardSide(names: RV_STEPS, step: step)
-            Divider().padding(.horizontal, 16)
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Paso \(step) de \(RV_STEPS.count): \(titles[step])").font(.headline)
-                Group {
-                    switch step {
-                    case 1: stepPhp()
-                    case 2: stepExtra()
-                    case 3: stepCopy()
-                    default: stepDone()
-                    }
-                }
-                HStack {
-                    if step <= 2 || (step == 3 && failed) {
-                        Button(step == 3 ? "Cerrar" : "Cancelar") { model.rvClose() }.buttonStyle(OutlineButton(big: true))
-                    }
-                    Spacer()
-                    if step == 2 || (step == 3 && failed) {
-                        Button("Atrás") { model.rvGo(-1) }.buttonStyle(OutlineButton(big: true))
-                    }
-                    if step != 3 {
-                        Button(step == 4 ? "Cerrar" : step == 2 ? "Copiar a PHP \(php)" : "Siguiente") { model.rvGo(1) }
-                            .buttonStyle(OutlineButton(kind: "primary", big: true))
-                            .disabled(step != 4 && !model.rvReady())
-                    }
+        return WizardFrame(names: RV_STEPS, step: step, title: titles[step], content: {
+            Group {
+                switch step {
+                case 1: stepPhp()
+                case 2: stepExtra()
+                case 3: stepCopy()
+                default: stepDone()
                 }
             }
-        }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+        }, buttons: {
+            if step <= 2 || (step == 3 && failed) {
+                Button(step == 3 ? "Cerrar" : "Cancelar") { model.rvClose() }.buttonStyle(OutlineButton(big: true))
+            }
+            Spacer()
+            if step == 2 || (step == 3 && failed) {
+                Button("Atrás") { model.rvGo(-1) }.buttonStyle(OutlineButton(big: true))
+            }
+            if step != 3 {
+                Button(step == 4 ? "Cerrar" : step == 2 ? "Copiar a PHP \(php)" : "Siguiente") { model.rvGo(1) }
+                    .buttonStyle(OutlineButton(kind: "primary", big: true))
+                    .disabled(step != 4 && !model.rvReady())
+            }
+        })
     }
 
     func line<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
@@ -39457,14 +39733,16 @@ struct VersionWizard: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("Si no añades nada, se copia la BBDD \(v?.source.1 ?? "") de XAMPP-\(v?.source.0.folder ?? "") tal como está.")
                 .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-            NpDropZone(title: "BBDD de producción más nueva (opcional)", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
-                       path: v?.sql ?? "", error: v?.sqlError ?? "", code: false, folders: false, version: true)
+            HStack(alignment: .top, spacing: 12) {
+                NpDropZone(title: "BBDD más nueva (opcional)", formats: ".sql, .gz o .zip", symbol: "cylinder.split.1x2",
+                           path: v?.sql ?? "", error: v?.sqlError ?? "", code: false, folders: false, version: true)
+                NpDropZone(title: "Código de producción (opcional)", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
+                           path: code, error: v?.codeError ?? "", code: true, folders: true, version: true)
+                    .disabled((v?.folder ?? "").isEmpty)
+            }
             if !(v?.sql ?? "").isEmpty {
                 Toggle(ROOT_CHECKBOX, isOn: bind(\.root, false)).toggleStyle(CheckboxToggleStyle())
             }
-            NpDropZone(title: "Código de producción (opcional)", formats: ".zip, .tar.gz o carpeta", symbol: "folder",
-                       path: code, error: v?.codeError ?? "", code: true, folders: true, version: true)
-                .disabled((v?.folder ?? "").isEmpty)
             if !code.isEmpty {
                 codeOptions(v)
             }
@@ -39790,14 +40068,14 @@ struct DatabasesView: View {
         let insts = d.installs.sorted { verParts($1.php).lexicographicallyPrecedes(verParts($0.php)) }
             .filter { !model.dbOnlyActive || $0.folder == d.active }
         var groups: [(Install, [(String, String)])] = []
-        for inst in insts {
+        for inst in model.sortedDbInstalls(insts, d) {
             let rows = (d.dbs[inst.folder] ?? []).map { ($0, model.dbProject($0, inst.folder)) }
                 .filter { q.isEmpty || $0.0.lowercased().contains(q) || $0.1.lowercased().contains(q) }
             if !q.isEmpty && rows.isEmpty { continue }
-            groups.append((inst, rows))
+            groups.append((inst, model.sortedDbs(rows, inst.folder, d)))
         }
         return TableBox {
-            TableHead(cols: [("Nombre", 270), ("Proyecto", 180), ("Tamaño", 90), ("Cambiada", 160), ("Acciones", 0)])
+            TableHead(cols: [("Nombre", 270), ("Proyecto", 180), ("Tamaño", 90), ("Cambiada", 160), ("Acciones", 0)], table: "bbdd")
             ForEach(Array(groups.enumerated()), id: \.element.0.folder) { _, g in
                 Divider()
                 versionRow(g.0, g.1.count, d)
@@ -40379,30 +40657,36 @@ struct ServicesView: View {
     var close: () -> Void = {}
 
     var body: some View {
-        Page {
-            if let d = model.data, let services = model.services {
-                if d.active.isEmpty {
-                    Card("Servicios") {
-                        Row("Ninguna versión activa", "Activa una versión en Versiones de PHP para ver sus servicios.", leading: {
-                            Circle().fill(Color.secondary.opacity(0.4)).frame(width: 9, height: 9)
-                        }, trailing: { EmptyView() })
-                    }
-                } else {
-                    servicesHeader(d, services)
-                    VStack(spacing: 10) {
-                        ForEach(services) { sv in serviceCard(sv) }
-                    }
-                    if services.contains(where: { $0.open }) {
-                        Card("Se puede entrar desde otros equipos de la red") {
-                            Row("Abierto a la red", d.exposed.isEmpty ? "Algún servicio escucha en toda la red" : d.exposed, trailing: {
-                                Button("Cerrar a la red") { model.secure() }.busyGuard(model.busy)
-                            })
-                        }
-                    }
+        // (en un recuadro: al alto de sus servicios)
+        FitScroll(limit: dialogHeight(560)) {
+            VStack(alignment: .leading, spacing: 24) { inside }.padding(24)
+        }
+    }
+
+    @ViewBuilder
+    var inside: some View {
+        if let d = model.data, let services = model.services {
+            if d.active.isEmpty {
+                Card("Servicios") {
+                    Row("Ninguna versión activa", "Activa una versión en Versiones de PHP para ver sus servicios.", leading: {
+                        Circle().fill(Color.secondary.opacity(0.4)).frame(width: 9, height: 9)
+                    }, trailing: { EmptyView() })
                 }
             } else {
-                Loading()
+                servicesHeader(d, services)
+                VStack(spacing: 10) {
+                    ForEach(services) { sv in serviceCard(sv) }
+                }
+                if services.contains(where: { $0.open }) {
+                    Card("Se puede entrar desde otros equipos de la red") {
+                        Row("Abierto a la red", d.exposed.isEmpty ? "Algún servicio escucha en toda la red" : d.exposed, trailing: {
+                            Button("Cerrar a la red") { model.secure() }.busyGuard(model.busy)
+                        })
+                    }
+                }
             }
+        } else {
+            Loading()
         }
     }
 
@@ -40425,7 +40709,7 @@ struct ServicesView: View {
                     .busyGuard(model.busy)
             }
             if exposed {
-                Badge(text: "Abierto a la red", symbol: "exclamationmark.triangle.fill", color: RED)
+                Badge(text: "Abierto a la red", symbol: "exclamationmark.triangle.fill", color: WARN)
             } else {
                 Badge(text: "Solo desde este Mac", symbol: "lock.shield.fill", color: GREEN)
                     .tip("Solo accesibles desde este Mac")
@@ -40463,7 +40747,7 @@ struct ServicesView: View {
                         Badge(text: "Parado", symbol: nil, color: .gray)
                     }
                     if sv.open {
-                        Badge(text: "Abierto a la red", symbol: nil, color: RED)
+                        Badge(text: "Abierto a la red", symbol: nil, color: WARN)
                     }
                 }
                 Text(helps[sv.name] ?? "").font(.callout).foregroundColor(.secondary)
@@ -42790,11 +43074,11 @@ struct ContentView: View {
     func panel() -> some View {
         // (el asistente de Nuevo proyecto lleva sus tareas dentro: se ve también con la suya en marcha)
         if model.npOpen && (model.task == nil || model.task?.embedded == true) {
-            PanelBox(title: "Nuevo proyecto", width: 860, close: { model.npClose() }) {
+            PanelBox(title: "Nuevo proyecto", width: 960, pad: 0, close: { model.npClose() }) {
                 NewProjectWizard()
             }
         } else if model.rvOpen, let v = model.rv, model.task == nil || model.task?.embedded == true {
-            PanelBox(title: "\(v.project.name) en otra versión de PHP", width: 860, close: { model.rvClose() }) {
+            PanelBox(title: "\(v.project.name) en otra versión de PHP", width: 960, pad: 0, close: { model.rvClose() }) {
                 VersionWizard()
             }
         } else if model.task == nil {
@@ -42808,10 +43092,8 @@ struct ContentView: View {
                             Text("Elige las versiones: cada una se compila en tu Mac (20-40 min) con su Apache, MariaDB y BBDD propias. «Instalar» pide la contraseña de administrador; las instaladas no se tocan.")
                                 .font(.callout).foregroundColor(.secondary).multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 18) { InstallSection() }.padding(.trailing, 8)
-                            }
-                            .frame(height: dialogHeight(490, extra: 190))
+                            // (el propio recuadro se desplaza si no cabe)
+                            VStack(alignment: .leading, spacing: 18) { InstallSection() }
                         }
                     case .dockerNew:
                         DockerNewPanel()
@@ -43046,8 +43328,6 @@ struct GestorApp: App {
                 Button("Editar vhosts") { model.editVhosts() }
                 Button("Editar hosts") { model.editHosts() }
                 Divider()
-                Button("Volver a leer las versiones") { model.reload(branches: true) }
-                    .keyboardShortcut("r")
                 Button("Buscar actualizaciones") { model.checkUpdates() }
                 Button("Abrir el panel en Terminal") { model.openTerminal() }
                 Button("Carpeta de registros") { showFolder(LOG_DIR) }
@@ -48139,6 +48419,27 @@ QUE HACE
   contraseñas) va a Mailpit y no llega a nadie.
 
 VERSIONES
+
+1.67.11 (20 dic 2026)
+- Nuevo proyecto y En otra versión de PHP: los pasos vuelven a la
+  izquierda, en su propio panel, con el de ahora en azul.
+- Proyectos, Versiones de PHP y Bases de datos: pulsa una cabecera de la
+  tabla para ordenar por ella (nombre, tamaño, fecha…) y otra vez para
+  darle la vuelta. Se recuerda al volver a abrir.
+- Los textos de alerta que quedaban en rojo, en naranja.
+- Menú ☰: fuera «Volver a leer las versiones»: se leen solas al abrir.
+- Las ventanas de una tarea, Actualizar proyecto, Cargar proyecto, el
+  log del error, Avisos y Servicios miden lo que su contenido.
+
+1.67.10 (20 dic 2026)
+- PHP 8.6 ya se puede instalar en el Mac. Las ramas nuevas salen en
+  cuanto php.net las publica, como en Linux.
+- Nuevo proyecto y En otra versión de PHP: ventanas más anchas que altas,
+  con los pasos arriba y la BBDD y el código uno al lado del otro.
+- Versiones de PHP: pulsa una cabecera de la tabla para ordenar por ella
+  y otra vez para darle la vuelta. Se recuerda al volver a abrir.
+- Los recuadros (estos dos, Componentes, Instalar versión…) miden lo
+  que su contenido, sin huecos arriba y abajo ni partes cortadas.
 
 1.67.9 (19 dic 2026)
 - «Nueva versión», En otra versión de PHP: en una sola ventana con sus

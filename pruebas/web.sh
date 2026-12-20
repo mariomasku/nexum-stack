@@ -4,17 +4,18 @@
 # 403 = regla aplicada, 404 = se habria servido. Uso: web.sh <script>
 SRC=$1 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/comun.sh"
+xt_apache "las reglas web no se prueban" || exit 0
 W=$(mktemp -d "$TMPBASE/w-web.XXXX")
 getvar() { ( eval "$(sed -n "/^$1='/,/^'\$/p" "$SRC")"; printf '%s.' "${!1}" ); }
 VH=$(getvar UNKNOWN_HOST_VHOST); VH=${VH%.}
 printf '%s' "$VH" | sed 's#<VirtualHost \*:80>#<VirtualHost *:28471 *:28472>#' > "$W/unk.conf"
 printf '<VirtualHost *:28471>\n    ServerName panaderia-luna.com\n    DocumentRoot "%s/htdocs"\n    Redirect 301 /redir-301 https://web.local/\n</VirtualHost>\n' "$W" >> "$W/unk.conf"
 # httpd.conf de la 8.2.4 (solo se lee) con los puertos, registros, htdocs, vhosts y phpMyAdmin de prueba
-python3 -I "$HERE/apache-temporal.py" /opt/lampp-8.2.4/etc/httpd.conf "$W" "$W/unk.conf" \
+python3 -I "$HERE/apache-temporal.py" $XT/etc/httpd.conf "$W" "$W/unk.conf" \
     || { echo "no se ha podido preparar el Apache"; rm -rf "$W"; exit 1; }
 grep -q "Include $W/unk.conf" "$W/httpd.conf" || { echo "no se ha podido preparar el Apache"; rm -rf "$W"; exit 1; }
-env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib PHPRC=/opt/lampp-8.2.4/etc /opt/lampp-8.2.4/bin/httpd -f "$W/httpd.conf" -k start 2> "$W/arranque.txt" || { cat "$W/arranque.txt"; rm -rf "$W"; exit 1; }
-trap 'env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib PHPRC=/opt/lampp-8.2.4/etc /opt/lampp-8.2.4/bin/httpd -f "$W/httpd.conf" -k stop 2> /dev/null; sleep 1; [ -n "$KEEP" ] && cp -r "$W/logs" "${KEEP_DIR:-$HOME}/ultimo-web-logs"; rm -rf "$W"' EXIT
+env LD_LIBRARY_PATH=$XT/lib PHPRC=$XT/etc $XT/bin/httpd -f "$W/httpd.conf" -k start 2> "$W/arranque.txt" || { cat "$W/arranque.txt"; rm -rf "$W"; exit 1; }
+trap 'env LD_LIBRARY_PATH=$XT/lib PHPRC=$XT/etc $XT/bin/httpd -f "$W/httpd.conf" -k stop 2> /dev/null; sleep 1; [ -n "$KEEP" ] && cp -r "$W/logs" "${KEEP_DIR:-$HOME}/ultimo-web-logs"; rm -rf "$W"' EXIT
 for i in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:28471/ && break; sleep 0.2; done
 code() { curl -s -o /dev/null -w '%{http_code}' -H "Host: ${2:-localhost}" "http://127.0.0.1:${3:-28471}$1"; }
 for f in /.env /.ENV /.env.local /.git /copia.sql /copia.SQL.gz /b.sql.xz /d.dump /w.php.old \

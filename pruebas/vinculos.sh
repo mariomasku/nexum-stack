@@ -93,7 +93,7 @@ check "comando vincular-bd" 'grep -q "vincular-bd) link_database" "$SRC"'
 
 # --- Versiones nuevas en su carpeta con la version completa ----------------------------------
 if [ $MAC -eq 1 ]; then
-    extract "$SRC" install_stack version_dirs version_name || exit 1
+    extract "$SRC" install_stack stack_branches version_dirs version_name || exit 1
     STACK_MATRIX=("8.4|x")
     mkdir -p "$BASE_DIR/XAMPP-8.4.27" "$BASE_DIR/XAMPP-8.4.10" "$BASE_DIR/XAMPP-otra"
     check "el ultimo parche va en XAMPP-X.Y.Z" '( install_stack 8.4.27 ) | grep -q "Ya existe $BASE_DIR/XAMPP-8.4.27$"'

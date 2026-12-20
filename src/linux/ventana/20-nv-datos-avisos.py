@@ -249,6 +249,80 @@ class NvDatosAvisos:
                       progress=True, reload_branches=True, done_text="lampp-%s reparada" % folder,
                       on_done=lambda *_: self.nv_broken_load())
 
+    def nv_sort(self, table):
+        """Por qué cabecera se ordena una tabla: (columna, de mayor a menor), o None (como la da el script)."""
+        if not hasattr(self, "_sorts"):
+            self._sorts = {"proyectos": ("nombre", False)}
+            try:
+                with open(SORT_FILE, errors="replace") as fh:
+                    for f in (ln.strip().split("|") for ln in fh):
+                        if len(f) == 3 and f[1] in SORT_COLS.get(f[0], {}):
+                            self._sorts[f[0]] = (f[1], f[2] == "1")
+            except OSError:
+                pass
+        return self._sorts.get(table)
+
+    def nv_sort_by(self, table, col, rebuild):
+        """Al pulsar una cabecera: se ordena por ella; otra vez, al revés. Se recuerda."""
+        now = self.nv_sort(table)
+        self._sorts[table] = (col, not now[1] if now and now[0] == col else SORT_COLS[table][col])
+        if not SIMULATE:
+            try:
+                with open(SORT_FILE, "w") as fh:
+                    fh.writelines("%s|%s|%d\n" % (k, c, desc) for k, (c, desc) in sorted(self._sorts.items()))
+            except OSError:
+                pass
+        rebuild()
+
+    def nv_sorted(self, items, key, desc):
+        """items por su clave; los que no la tienen (None: sin medir, sin proyecto…), siempre al final."""
+        keyed = [(key(x), x) for x in items]
+        return [x for _k, x in sorted((c for c in keyed if c[0] is not None), key=lambda c: c[0], reverse=desc)] + \
+            [x for k, x in keyed if k is None]
+
+    def nv_versions_sorted(self):
+        """Las versiones, en el orden elegido (a igualdad, la de PHP más nuevo primero)."""
+        insts, order = list(self.installs()), self.nv_sort("versiones")
+        if order is None:
+            return insts
+
+        def key(i):
+            f = self.nv_branch(i["php"])
+            if order[0] == "version":
+                return ver_tuple(i["folder"])
+            if order[0] == "php":
+                return ver_tuple(i["php"])
+            if order[0] == "soporte":
+                # (hasta cuándo la mantiene php.net: sin soporte o sin datos, lo último)
+                st, a_end, s_end = branch_state(f) if f is not None else ("", "", "")
+                return (st in ("stable", "security"), s_end or a_end or "")
+            if order[0] == "bbdd":
+                return len(self.data["dbs"].get(i["folder"], [])) if i["owner"] == i["folder"] else -1
+            # Último parche: dañada o vulnerable, con uno nuevo, al día y sin datos
+            if getattr(self, "broken", {}).get(i["folder"]) or \
+                    self.data.get("php2shell", {}).get(i["folder"], ("",))[0] == "vulnerable":
+                return 0
+            latest = f[2] if f is not None and len(f) > 2 else ""
+            return 3 if not latest else 1 if ver_tuple(latest) > ver_tuple(i["php"]) else 2
+        insts.sort(key=lambda i: ver_tuple(i["php"]), reverse=True)
+        insts.sort(key=key, reverse=order[1])
+        return insts
+
+    def nv_sort_head(self, table, text, col, rebuild):
+        """Una cabecera que ordena: su título y, si manda ella, la flecha (↓ de mayor a menor)."""
+        order = self.nv_sort(table)
+        on = order is not None and order[0] == col
+        b = css(Gtk.Button(relief=Gtk.ReliefStyle.NONE, halign=Gtk.Align.START, tooltip_text="Ordenar por %s" % text), "nv-orden")
+        box = Gtk.Box(spacing=4)
+        box.pack_start(label(text.upper()), False, False, 0)
+        if on:
+            box.pack_start(icon("pan-down-symbolic" if order[1] else "pan-up-symbolic", 10), False, False, 0)
+        b.add(box)
+        b.connect("clicked", lambda *_: self.nv_sort_by(table, col, rebuild))
+        cell = Gtk.Box()
+        cell.pack_start(b, False, False, 0)
+        return cell
+
     def nv_build_versions(self):
         # (las piezas dañadas, la primera vez: luego, al entrar en la pestaña)
         if not getattr(self, "_broken_asked", False):
@@ -295,8 +369,9 @@ class NvDatosAvisos:
             else:
                 r.add(b)
             lb.add(r)
-        row(["Versión", "PHP", "Soporte", "Último parche", "BBDD", ""], True)
-        for inst in self.installs():
+        row([self.nv_sort_head("versiones", t, c, self.nv_build_versions)
+             for t, c in zip(("Versión", "PHP", "Soporte", "Último parche", "BBDD"), SORT_COLS["versiones"])] + [""], True)
+        for inst in self.nv_versions_sorted():
             folder = inst["folder"]
             act = folder == d["active"]
             date = self.php_dates.get(folder)

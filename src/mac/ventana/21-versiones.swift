@@ -1,5 +1,149 @@
 // MARK: - Versiones de PHP
 
+/// Por qué cabecera se ordena una tabla ("": como la da el script) y si va de mayor a menor
+struct TableOrder {
+    var col = ""
+    var desc = true
+}
+
+/// Lo guardado en orden-tablas
+func sortsRead() -> [String: TableOrder] {
+    var out: [String: TableOrder] = ["proyectos": TableOrder(col: "nombre", desc: false)]
+    let text: String = (try? String(contentsOfFile: SORT_FILE, encoding: .utf8)) ?? ""
+    for line in text.components(separatedBy: "\n") {
+        let f: [String] = line.components(separatedBy: "|")
+        guard f.count == 3, !f[1].isEmpty, (SORT_COLS[f[0]] ?? []).contains(f[1]) else { continue }
+        out[f[0]] = TableOrder(col: f[1], desc: f[2] == "1")
+    }
+    return out
+}
+
+/// items por su clave; los que no la tienen (nil: sin medir, sin proyecto…), siempre al final. A igualdad, como venían
+func sortedByKey<T, K: Comparable>(_ items: [T], desc: Bool, _ key: (T) -> K?) -> [T] {
+    var have: [(Int, K, T)] = []
+    var rest: [T] = []
+    for (n, x) in items.enumerated() {
+        if let k = key(x) { have.append((n, k, x)) } else { rest.append(x) }
+    }
+    have.sort { a, b in
+        if a.1 != b.1 { return desc ? a.1 > b.1 : a.1 < b.1 }
+        return a.0 < b.0
+    }
+    return have.map { $0.2 } + rest
+}
+
+/// Una versión como texto que se puede comparar (8.10 detrás de 8.9)
+func verKey(_ v: String) -> String {
+    verParts(v).map { String(format: "%06d", $0) }.joined(separator: ".")
+}
+
+extension AppModel {
+    func sortOf(_ table: String) -> TableOrder { sorts[table] ?? TableOrder() }
+
+    /// Al pulsar una cabecera: se ordena por ella; otra vez, al revés. Se recuerda.
+    func sortBy(_ table: String, _ col: String) {
+        let now = sortOf(table)
+        sorts[table] = TableOrder(col: col, desc: now.col == col ? !now.desc : !SORT_UP.contains(table + "|" + col))
+        if SIMULATE { return }
+        let lines: [String] = sorts.keys.sorted().map { k in
+            let o = sortOf(k)
+            return "\(k)|\(o.col)|\(o.desc ? 1 : 0)\n"
+        }
+        try? lines.joined().write(toFile: SORT_FILE, atomically: true, encoding: .utf8)
+    }
+
+    /// Los proyectos, en el orden elegido (a igualdad, por su nombre)
+    func sortedProjects(_ list: [Project]) -> [Project] {
+        let o = sortOf("proyectos")
+        let byName: [Project] = list.sorted { $0.name.lowercased() < $1.name.lowercased() }
+        switch o.col {
+        case "tamano":
+            return sortedByKey(byName, desc: o.desc) { self.projectSizes[$0.name]?.first }
+        case "bbdd":
+            return sortedByKey(byName, desc: o.desc) { x -> String? in
+                let db: String = self.projectPairs(x).first?.1 ?? self.projectBase(x)
+                return db.isEmpty ? nil : db.lowercased()
+            }
+        case "versiones":
+            return sortedByKey(byName, desc: o.desc) { x -> String? in
+                self.projectPairs(x).map { verKey($0.0.php) }.max()
+            }
+        default:
+            return o.desc ? Array(byName.reversed()) : byName
+        }
+    }
+
+    /// Las versiones de Bases de datos, en el orden elegido (llegan por su PHP, la más nueva primero)
+    func sortedDbInstalls(_ insts: [Install], _ d: AppData) -> [Install] {
+        let o = sortOf("bbdd")
+        switch o.col {
+        case "": return insts
+        case "tamano":
+            return sortedByKey(insts, desc: o.desc) { i -> Int64? in
+                let total: Int64 = (d.dbs[i.folder] ?? []).reduce(Int64(0)) { $0 + (self.dbSizes[i.folder + "|" + $1]?.first ?? 0) }
+                return total > 0 ? total : nil
+            }
+        case "cambiada":
+            return sortedByKey(insts, desc: o.desc) { i -> Int? in
+                let last: Int = (d.dbs[i.folder] ?? []).map { d.dbDates[i.folder + "|" + $0]?.when ?? 0 }.max() ?? 0
+                return last > 0 ? last : nil
+            }
+        default:
+            return sortedByKey(insts, desc: o.desc) { verKey($0.php) }
+        }
+    }
+
+    /// Las BBDD (con su proyecto) de una versión, en el orden elegido
+    func sortedDbs(_ rows: [(String, String)], _ folder: String, _ d: AppData) -> [(String, String)] {
+        let o = sortOf("bbdd")
+        if o.col.isEmpty { return rows }
+        let byName: [(String, String)] = rows.sorted { $0.0.lowercased() < $1.0.lowercased() }
+        switch o.col {
+        case "proyecto":
+            return sortedByKey(byName, desc: o.desc) { r -> String? in r.1.isEmpty ? nil : r.1.lowercased() }
+        case "tamano":
+            return sortedByKey(byName, desc: o.desc) { self.dbSizes[folder + "|" + $0.0]?.first }
+        case "cambiada":
+            return sortedByKey(byName, desc: o.desc) { r -> Int? in
+                let when: Int = d.dbDates[folder + "|" + r.0]?.when ?? 0
+                return when > 0 ? when : nil
+            }
+        default:
+            return o.desc ? Array(byName.reversed()) : byName
+        }
+    }
+
+    /// Las versiones, en el orden elegido (a igualdad, la de PHP más nuevo primero)
+    func sortedVersions(_ d: AppData) -> [Install] {
+        let order = sortOf("versiones")
+        if order.col.isEmpty { return d.installs }
+        let rows: [(Install, [Int])] = d.installs.map { ($0, sortKey($0, d)) }
+        return rows.sorted { a, b in
+            if a.1 != b.1 { return order.desc ? b.1.lexicographicallyPrecedes(a.1) : a.1.lexicographicallyPrecedes(b.1) }
+            return verParts(b.0.php).lexicographicallyPrecedes(verParts(a.0.php))
+        }.map { $0.0 }
+    }
+
+    private func sortKey(_ i: Install, _ d: AppData) -> [Int] {
+        let b = branch(i.php)
+        switch sortOf("versiones").col {
+        case "version": return verParts(i.folder)
+        case "php": return verParts(i.php)
+        case "bbdd": return [(d.dbs[i.folder] ?? []).count]
+        case "soporte":
+            // (hasta cuándo la mantiene php.net: sin soporte o sin datos, lo último)
+            let st: String = b?.phpState ?? ""
+            let end: String = (b?.securityEnd ?? "").isEmpty ? (b?.activeEnd ?? "") : (b?.securityEnd ?? "")
+            return [st == "stable" || st == "security" ? 1 : 0, Int(end.filter { $0.isNumber }) ?? 0]
+        default:
+            // Último parche: dañada o vulnerable, con uno nuevo, al día y sin datos
+            if !(broken[i.folder] ?? []).isEmpty || php2shellVulnerable(d.php2shell[i.folder] ?? "ok") { return [0] }
+            if b == nil || (b?.latest ?? "").isEmpty { return [3] }
+            return [newerPatch(i) != nil ? 1 : 2]
+        }
+    }
+}
+
 struct VersionsView: View {
     @EnvironmentObject var model: AppModel
 
@@ -24,8 +168,9 @@ struct VersionsView: View {
                         .busyGuard(model.busy)
                 }
                 TableBox {
-                    TableHead(cols: [("Versión", 200), ("PHP", 70), ("Soporte", 170), ("Último parche", 160), ("BBDD", 40), ("", 0)])
-                    ForEach(d.installs) { inst in
+                    TableHead(cols: [("Versión", 200), ("PHP", 70), ("Soporte", 170), ("Último parche", 160), ("BBDD", 52), ("", 0)],
+                              table: "versiones")
+                    ForEach(model.sortedVersions(d)) { inst in
                         Divider()
                         versionRow(inst, d)
                     }
@@ -71,7 +216,7 @@ struct VersionsView: View {
             supportCell(b).col(170)
             patchCell(inst, b, newer).col(160)
             Text("\((d.dbs[inst.folder] ?? []).count)").font(.system(size: 12.5, design: .monospaced))
-                .foregroundColor(.secondary).col(40)
+                .foregroundColor(.secondary).col(52)
             HStack(spacing: 4) {
                 Spacer(minLength: 0)
                 if act {
@@ -121,11 +266,11 @@ struct VersionsView: View {
         VStack(alignment: .leading, spacing: 1) {
             // (una pieza dañada, en rojo, como PHP2Shell: se repara en su menú ⋯)
             if !bad.isEmpty {
-                Text(bad.joined(separator: ", ") + " dañado").font(.caption.weight(.bold)).foregroundColor(RED)
+                Text(bad.joined(separator: ", ") + " dañado").font(.caption.weight(.bold)).foregroundColor(WARN)
                     .tip("Su programa no está: repárala en el menú ⋯")
             }
             if php2shellVulnerable(st) {
-                Text("Vulnerable (PHP2Shell)").font(.caption.weight(.bold)).foregroundColor(RED)
+                Text("Vulnerable (PHP2Shell)").font(.caption.weight(.bold)).foregroundColor(WARN)
                     .tip(php2shellText(st, inst.php).isEmpty ? "" : "Vulnerable a PHP2Shell")
             }
             if let b = b, b.latest == inst.php {

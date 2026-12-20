@@ -41,6 +41,37 @@ asks_password() {
     [ -n "$block" ] || { echo "no esta el bloque de LVM_TAREA en $src"; return 2; }
     ( sudo_first() { echo PIDE; }; LVM_TAREA=1; eval "$block" ) 2> /dev/null < /dev/null | grep -q PIDE
 }
+# XT: de donde sacan las pruebas una MariaDB y un Apache de verdad (bin, sbin, lib y etc, como en un XAMPP), y XTB, el
+# basedir de esa MariaDB. El XAMPP de /opt/lampp-8.2.4 si esta; si no, la MariaDB de una pila propia (la mas antigua,
+# con sus programas enlazados en una carpeta con esa forma) y sin Apache: lo que lo necesita, no se prueba (xt_apache).
+# Exportadas: tambien las leen los programas de una linea que escriben las pruebas
+xt_find() {
+    local d
+    export XT=/opt/lampp-8.2.4 XTB=/opt/lampp-8.2.4
+    [ -x "$XT/sbin/mysqld" ] && return 0
+    for d in $(ls -d /opt/lampp-*/ 2> /dev/null | sort -V); do
+        d=${d%/}
+        [ -L "$d" ] || [ ! -x "$d/mysql/bin/mariadbd" ] && continue
+        XT=$TMPBASE/lampp-prueba-${d##*/lampp-} XTB=$d/mysql
+        [ -d "$XT" ] && return 0
+        # (los bloques van a la vez: se prepara aparte y se pone de una vez; si otro se adelanta, el suyo vale)
+        local t
+        t=$(mktemp -d "$TMPBASE/lampp-nueva.XXXXXX") || return 1
+        mkdir -p "$t/bin" "$t/sbin" "$t/lib"
+        ln -s "$XTB/bin/mariadbd" "$t/sbin/mysqld"
+        ln -s "$XTB/bin/mariadb" "$t/bin/mysql"
+        ln -s "$XTB/bin/mariadb-dump" "$t/bin/mysqldump"
+        ln -s "$XTB/bin/my_print_defaults" "$t/bin/my_print_defaults"
+        # (de una en una: con todos los bloques creando la suya a la vez, alguna fallaba)
+        printf '#!/bin/bash\nexec 9> "%s/mariadb-crear.lock"\nflock 9\n"%s" "$@" 9>&-\n' "$TMPBASE" \
+            "$XTB/scripts/$(ls "$XTB/scripts" | grep -m1 -E '^(mariadb-install-db|mysql_install_db)$')" > "$t/bin/mysql_install_db"
+        chmod +x "$t/bin/mysql_install_db"
+        mv -T "$t" "$XT" 2> /dev/null || rm -rf "$t"
+        return 0
+    done
+}
+xt_find
+xt_apache() { [ -x "$XT/bin/httpd" ] && [ -f "$XT/etc/httpd.conf" ] && return 0; echo "  ok    (sin el Apache de un XAMPP en /opt: ${1:-no se prueba en Apache})"; return 1; }
 fail=0
 ok()  { echo "  ok    $1"; }
 bad() { echo "  FALLA $1"; fail=1; }

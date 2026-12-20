@@ -4,6 +4,18 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.67.11 · 20 dic 2026
+
+- **Nuevo proyecto y En otra versión de PHP:** los pasos vuelven a la izquierda, en su propio panel, con el de ahora en azul.
+- **Proyectos, Versiones de PHP y Bases de datos:** pulsa una cabecera de la tabla para ordenar por ella (nombre, tamaño, fecha…) y otra vez para darle la vuelta. Se recuerda al volver a abrir.
+- Los textos de alerta que quedaban en rojo, en naranja.
+- **Menú ☰:** fuera «Volver a leer las versiones»: se leen solas al abrir.
+
+## 1.67.10 · 20 dic 2026
+
+- **Nuevo proyecto y En otra versión de PHP:** ventanas más anchas que altas, con los pasos arriba y la BBDD y el código uno al lado del otro.
+- **Versiones de PHP:** pulsa una cabecera de la tabla para ordenar por ella y otra vez para darle la vuelta. Se recuerda al volver a abrir.
+
 ## 1.67.9 · 19 dic 2026
 
 - «Nueva versión», En otra versión de PHP: en una sola ventana con sus pasos, como Nuevo proyecto. Primero, a qué versión y con qué nombre de BBDD; después, si quieres, una BBDD de producción más nueva y el código de producción (con su git pull y su copia, en casillas). La copia se ve dentro, sin más preguntas.

@@ -96,7 +96,7 @@ class App2(NvBandeja,
                          ("vhosts", self.on_vhosts), ("hosts", self.on_hosts),
                          ("logs", lambda *_: self.open_uri("file://" + LOG_DIR)),
                          ("update", lambda *_: self.check_package(manual=True)),
-                         ("terminal", self.on_terminal), ("refresh", self.on_refresh),
+                         ("terminal", self.on_terminal), 
                          ("changes", self.on_changes), ("about", self.on_about)]:
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", cb)

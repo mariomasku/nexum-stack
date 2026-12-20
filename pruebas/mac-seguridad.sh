@@ -74,14 +74,14 @@ check "barrera apagada: sin su bloque, con lo demas" '! unknown_host_vhost | gre
 rm -f "$WEB_BARRIER_OFF"
 check "barrera-web: en gui-datos (T|) y en la ayuda" 'grep -q "echo \"T|\$(web_barrier_on" "$SRC" && grep -q "nexum barrera-web \[si|no\]" "$SRC"'
 
-if [ -x /opt/lampp-8.2.4/bin/httpd ] && [ -f /opt/lampp-8.2.4/etc/httpd.conf ]; then
+if [ -x $XT/bin/httpd ] && [ -f $XT/etc/httpd.conf ]; then
     A=$W/apache; mkdir -p "$A"
     printf '%s' "$VH" | sed 's#<VirtualHost \*:80>#<VirtualHost *:28471 *:28472>#' > "$A/unk.conf"
-    if python3 -I "$HERE/apache-temporal.py" /opt/lampp-8.2.4/etc/httpd.conf "$A" "$A/unk.conf" > /dev/null 2>&1; then
+    if python3 -I "$HERE/apache-temporal.py" $XT/etc/httpd.conf "$A" "$A/unk.conf" > /dev/null 2>&1; then
         # (y una copia en Docker, con la misma carpeta que web.local)
         printf '<VirtualHost *:28471>\n    ServerName copia-php85.docker.test\n    DocumentRoot "%s/web.local"\n    <Directory "%s/web.local">\n        Require all granted\n    </Directory>\n</VirtualHost>\n' "$A" "$A" >> "$A/httpd.conf"
-        if env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/httpd -f "$A/httpd.conf" -k start 2> "$A/arranque.txt"; then
-            trap 'env LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/httpd -f "$A/httpd.conf" -k stop 2> /dev/null; sleep 1; rm -rf "$W"' EXIT
+        if env LD_LIBRARY_PATH=$XT/lib $XT/bin/httpd -f "$A/httpd.conf" -k start 2> "$A/arranque.txt"; then
+            trap 'env LD_LIBRARY_PATH=$XT/lib $XT/bin/httpd -f "$A/httpd.conf" -k stop 2> /dev/null; sleep 1; rm -rf "$W"' EXIT
             for i in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:28471/ && break; sleep 0.2; done
             c() { curl -s -o /dev/null -w '%{http_code}' -H "Host: web.local" "$@" "http://127.0.0.1:28471/no-existe.php"; }
             check "barrera: POST con Origin de otra web a un proyecto (web.local): 403" '[ "$(c -X POST -H "Origin: https://evil.example" -d x=1)" = 403 ]'
@@ -110,7 +110,7 @@ if [ -x /opt/lampp-8.2.4/bin/httpd ] && [ -f /opt/lampp-8.2.4/etc/httpd.conf ]; 
         fi
     fi
 else
-    echo "  ok    (sin /opt/lampp-8.2.4: la barrera no se prueba en un Apache)"
+    echo "  ok    (sin ninguna MariaDB ni XAMPP en /opt: la barrera no se prueba en un Apache)"
 fi
 
 # --- Estado de cada version frente a PHP2Shell ---

@@ -87,11 +87,15 @@ button.nv-avisos, button.nv-avisos:checked, button.nv-avisos:active { border: no
 button.nv-avisos:hover { background-color: alpha(@theme_fg_color, 0.08); }
 .nv-claro .nv-aviso-icono { color: #d4a300; }
 /* Los avisos, en tema claro: el naranja más oscuro (sobre blanco, el de los bordes apenas se lee) */
-.nv-claro .aviso-rojo { color: #B35400; }
+.nv-claro .aviso-rojo, .nv-claro label.error, .nv-claro .estado.soporte-no, .nv-claro .pastilla.peligro,
+.nv-claro .nv-etiqueta-roja { color: #B35400; }
 .nv-permitida { color: #30d158; }
 .nv-claro .nv-permitida { color: #1e9e45; }
 .nv-correo-num { background-color: %(b)s; color: white; border-radius: 9px; padding: 0 6px; font-size: 0.75em; font-weight: bold; }
 .nv-correo-aviso { color: #ff9f0a; }
+/* Una cabecera de tabla que ordena al pulsarla: como las demás, sin recuadro */
+button.nv-orden, button.nv-orden:hover { border: none; box-shadow: none; background: transparent; padding: 0; min-height: 0; min-width: 0; }
+button.nv-orden:hover label { color: @theme_fg_color; }
 /* Botones: redondeados, con borde gris y, al pasar el raton, borde azul (todos, tambien los planos
    y los desplegables; no los de cerrar, maximizar y minimizar). El principal, en azul */
 button { border-radius: 8px; }
@@ -144,7 +148,7 @@ list.caja, .nv-grupo { background-color: alpha(@theme_fg_color, 0.045); border-r
 .nv-mosaico-titulo { font-weight: 600; }
 .nv-etiqueta { font-size: 0.78em; padding: 1px 8px; border-radius: 10px; background-color: alpha(@theme_fg_color, 0.07); color: alpha(@theme_fg_color, 0.75); }
 .nv-etiqueta-azul { background-color: alpha(%(b)s, 0.16); color: %(b)s; }
-.nv-etiqueta-roja { background-color: alpha(#e01b24, 0.16); color: #e5484d; }
+.nv-etiqueta-roja { background-color: alpha(#F38020, 0.16); color: #F38020; }
 .nv-chip { font-size: 0.8em; padding: 3px 10px; border-radius: 7px; background-color: alpha(@theme_fg_color, 0.06); }
 .nv-chip-docker { background-color: alpha(#1d63ed, 0.16); color: #4c8dff; }
 /* (1.60.19) Cada versión de PHP montada, con uno de los colores del logotipo de Nexum: el fondo, el color muy suave;

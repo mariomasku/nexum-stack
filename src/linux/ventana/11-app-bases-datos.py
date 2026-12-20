@@ -214,17 +214,12 @@ class AppBasesDatos:
              "running": False, "failed": False}
         self.rv = w
         win = Gtk.Window(title="%s en otra versión de PHP" % x["name"], transient_for=self.win, modal=False)
-        win.set_default_size(860, -1)
+        win.set_default_size(1000, -1)
         w["win"] = win
         # (cerrarla con la copia en marcha solo la esconde: al volver a abrirla sigue donde estaba)
         win.connect("delete-event", lambda *_: (self.version_close(), True)[1])
-        outer = css(Gtk.Box(spacing=0, margin=20), "asistente")
-        win.add(outer)
-        side, w["side"] = self.wizard_side(self.RV_STEPS)
-        outer.pack_start(side, False, False, 0)
-        outer.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
-        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_start=20)
-        outer.pack_start(main, True, True, 0)
+        frame, main, w["side"] = self.wizard_frame(self.RV_STEPS)
+        win.add(frame)
         w["step"] = label("", "asistente-paso", halign=Gtk.Align.START)
         main.pack_start(w["step"], False, False, 0)
         w["stack"] = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, vhomogeneous=False,
@@ -324,16 +319,16 @@ class AppBasesDatos:
             widget.hide()
             page.pack_start(widget, False, False, 0)
             return widget
-        zone, w["put_sql"] = self.nv_drop_zone("BBDD de producción más nueva (opcional)", ".sql, .gz o .zip",
-                                               "drive-multidisk-symbolic", [("Elegir fichero…", False)], set_sql)
-        page.pack_start(zone, False, False, 0)
+        zone, w["put_sql"] = self.nv_drop_zone("BBDD más nueva (opcional)", ".sql, .gz o .zip", "drive-multidisk-symbolic",
+                                               [("Elegir fichero…", False)], set_sql, narrow_=True)
+        w["code_zone"], w["put_code"] = self.nv_drop_zone("Código de producción (opcional)", ".zip, .tar.gz o carpeta",
+                                                          "folder-symbolic", [("Elegir fichero…", False),
+                                                                              ("Elegir carpeta…", True)], set_code,
+                                                          narrow_=True)
+        page.pack_start(self.wizard_pair(zone, w["code_zone"]), False, False, 0)
         # (un volcado de fuera, con el usuario de su BBDD salvo que se marque; tu propia BBDD, como root)
         w["root"] = option(Gtk.CheckButton(label="Cargar como root (solo volcados de confianza: vistas y rutinas de otros "
                                                  "usuarios)"))
-        w["code_zone"], w["put_code"] = self.nv_drop_zone("Código de producción (opcional)", ".zip, .tar.gz o carpeta",
-                                                          "folder-symbolic", [("Elegir fichero…", False),
-                                                                              ("Elegir carpeta…", True)], set_code)
-        page.pack_start(w["code_zone"], False, False, 0)
         modes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         w["merge"] = Gtk.RadioButton.new_with_label(None, "Fusionar: copia lo que trae y deja lo demás de la carpeta")
         w["over"] = Gtk.RadioButton.new_with_label_from_widget(w["merge"], "Sobrescribir: además borra lo que no traiga")
@@ -391,7 +386,7 @@ class AppBasesDatos:
         self.wizard_mark(w["side"], page)
         titles = {1: "¿A qué versión de PHP?", 2: "La BBDD y el código de producción (opcional)",
                   3: "Copiando a la otra versión", 4: "Listo"}
-        w["step"].set_label("Paso %d de %d: %s" % (page, len(self.RV_STEPS), titles[page]))
+        w["step"].set_label(titles[page])
         valid = bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}", name)) and \
             name.lower() not in ("information_schema", "mysql", "performance_schema", "phpmyadmin", "sys", "test")
         replace = bool(t) and valid and self.has_db(t["folder"], name)

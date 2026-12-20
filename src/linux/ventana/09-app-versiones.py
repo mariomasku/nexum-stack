@@ -176,29 +176,45 @@ class AppVersiones:
     # (lo común de los asistentes en una sola ventana: este y el de llevar un proyecto a otra versión de PHP)
 
     def wizard_side(self, names):
-        """Los pasos de un asistente, a la izquierda. Devuelve (la caja, [(número, nombre)]) para wizard_mark."""
-        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_end=20, margin_top=4)
+        """Los pasos de un asistente, en un panel a la izquierda. Devuelve (el panel, los pasos para wizard_mark)."""
+        side = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "asistente-lateral")
+        side.set_size_request(212, -1)
         rows = []
         for n, name in enumerate(names, 1):
-            row = Gtk.Box(spacing=8)
-            mark = label(str(n), "np-paso-num")
-            mark.set_size_request(22, -1)
-            text = label(name, halign=Gtk.Align.START)
+            row = css(Gtk.Box(spacing=10), "asistente-fila")
+            mark, text = label(str(n), "asistente-numero", xalign=0.5), label(name, xalign=0)
             row.pack_start(mark, False, False, 0)
-            row.pack_start(text, False, False, 0)
+            row.pack_start(text, True, True, 0)
             side.pack_start(row, False, False, 0)
-            rows.append((mark, text))
+            rows.append((row, mark))
         return side, rows
+
+    def wizard_frame(self, names):
+        """El armazón de un asistente: sus pasos en el panel de la izquierda y, a su derecha, lo que se le añada (el
+        título del paso, su contenido y los botones). Devuelve (el armazón, la caja del paso, los pasos)."""
+        outer = Gtk.Box()
+        side, rows = self.wizard_side(names)
+        outer.pack_start(side, False, False, 0)
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=24)
+        outer.pack_start(main, True, True, 0)
+        return outer, main, rows
+
+    def wizard_pair(self, left, right):
+        """Las dos zonas de arrastre, una al lado de otra, del mismo tamaño."""
+        pair = Gtk.Box(spacing=12, homogeneous=True)
+        pair.pack_start(left, True, True, 0)
+        pair.pack_start(right, True, True, 0)
+        return pair
 
     def wizard_mark(self, rows, page):
         """El paso de ahora, resaltado, y los hechos con ✓ (el último, hecho en cuanto se llega)."""
-        for n, (mark, text) in enumerate(rows, 1):
+        for n, (row, mark) in enumerate(rows, 1):
             done = n < page or n == page == len(rows)
             mark.set_label("✓" if done else str(n))
-            for wdg in (mark, text):
-                for c in ("nv-verde", "nv-tenue", "grupo-titulo"):
-                    wdg.get_style_context().remove_class(c)
-                css(wdg, "nv-verde" if done else "grupo-titulo" if n == page else "nv-tenue")
+            for c in ("hecho", "actual"):
+                row.get_style_context().remove_class(c)
+            if done or n == page:
+                css(row, "hecho" if done else "actual")
 
     def wizard_fit(self, stack, win):
         """La ventana, al alto del paso cuando acaba el cambio: Gtk.Window no encoge sola."""
@@ -230,12 +246,7 @@ class AppVersiones:
     def build_new_project(self):
         w = {}
         self.np = w
-        outer = css(Gtk.Box(spacing=0), "asistente")
-        side, w["side"] = self.wizard_side(self.NP_STEPS)
-        outer.pack_start(side, False, False, 0)
-        outer.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
-        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_start=20)
-        outer.pack_start(main, True, True, 0)
+        frame, main, w["side"] = self.wizard_frame(self.NP_STEPS)
         w["step"] = label("", "asistente-paso", halign=Gtk.Align.START)
         main.pack_start(w["step"], False, False, 0)
         w["stack"] = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
@@ -340,8 +351,8 @@ class AppVersiones:
         w["back"] = Gtk.Button(label="Atrás")
         w["back"].connect("clicked", lambda *_: self.new_project_go(-1))
         nav.pack_end(w["back"], False, False, 0)
-        main.pack_start(nav, False, False, 0)
-        return outer
+        main.pack_end(nav, False, False, 0)
+        return frame
 
     def new_project_extra(self):
         """Paso 6: la BBDD y el código de producción, arrastrados o elegidos (los dos opcionales). Con el volcado, el
@@ -370,9 +381,12 @@ class AppVersiones:
             w["code"] = path
             self.new_project_check()
             return why
-        zone, w["put_sql"] = self.nv_drop_zone("Base de datos de producción", ".sql, .gz o .zip",
-                                               "drive-multidisk-symbolic", [("Elegir fichero…", False)], set_sql)
-        inside.pack_start(zone, False, False, 0)
+        sql, w["put_sql"] = self.nv_drop_zone("Base de datos de producción", ".sql, .gz o .zip", "drive-multidisk-symbolic",
+                                              [("Elegir fichero…", False)], set_sql, narrow_=True)
+        code, w["put_code"] = self.nv_drop_zone("Código de producción", ".zip, .tar.gz o carpeta", "folder-symbolic",
+                                                [("Elegir fichero…", False), ("Elegir carpeta…", True)], set_code,
+                                                narrow_=True)
+        inside.pack_start(self.wizard_pair(sql, code), False, False, 0)
         # (al añadir el volcado: cómo se llama la BBDD nueva, propuesto por la carpeta)
         w["db_row"] = Gtk.Box(spacing=10)
         w["db_row"].pack_start(label("Nombre de la BBDD nueva:", valign=Gtk.Align.CENTER), False, False, 0)
@@ -385,9 +399,6 @@ class AppVersiones:
         w["db_row"].set_no_show_all(True)
         w["db_row"].hide()
         inside.pack_start(w["db_row"], False, False, 0)
-        zone, w["put_code"] = self.nv_drop_zone("Código de producción", ".zip, .tar.gz o carpeta", "folder-symbolic",
-                                                [("Elegir fichero…", False), ("Elegir carpeta…", True)], set_code)
-        inside.pack_start(zone, False, False, 0)
         inside.pack_start(label("La BBDD se crea con ese nombre y se carga como root, sin DEFINER. El código se fusiona "
                                 "sobre el clon: lo que traiga sustituye a lo del repositorio y queda como cambios sin "
                                 "commit.", "dim-label", wrap=True, xalign=0), False, False, 0)
@@ -464,7 +475,7 @@ class AppVersiones:
         titles = {1: "¿De qué repositorio?", 2: "¿En qué versión de PHP?", 3: "¿Falsear su dominio de producción?",
                   4: "Montando el proyecto", 5: "¿En qué rama empiezas a trabajar?", 6: "La BBDD y el código de producción",
                   7: "Listo"}
-        w["step"].set_label("Paso %d de %d: %s" % (page, len(self.NP_STEPS), titles[page]))
+        w["step"].set_label(titles[page])
         self.wizard_mark(w["side"], page)
         busy_step = page == 4 and not w.get("failed")
         running = bool(w.get("running"))

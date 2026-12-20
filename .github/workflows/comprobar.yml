@@ -40,6 +40,22 @@ jobs:
           xcrun --sdk macosx swiftc --version
           xcrun --sdk macosx swiftc -O -parse-as-library -target arm64-apple-macos12.0 -o lvm-app main.swift 2>&1 | tee compilar.log
           test -x lvm-app
+      # (los recuadros de Nuevo proyecto y de otra versión de PHP, pintados: que midan lo que su contenido. Las imágenes
+      # quedan en «ventanas-mac»)
+      - name: Pintar las ventanas (pruebas/mac-ventanas.swift)
+        timeout-minutes: 8
+        run: |
+          mkdir -p ventanas
+          { sed 's/^@main$//' main.swift; cat pruebas/mac-ventanas.swift; } > ventanas.swift
+          xcrun --sdk macosx swiftc -Onone -parse-as-library -target arm64-apple-macos12.0 -o mac-ventanas ventanas.swift
+          LVM_SIMULAR=1 ./mac-ventanas ventanas
+      - name: Guardar las ventanas pintadas
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ventanas-mac
+          path: ventanas/
+          if-no-files-found: ignore
       # El instalador del .dmg y el programa que dibuja su fondo, como los compila empaquetar-dmg.sh (no se
       # crea el .dmg: el fondo se dibuja para ver que funciona)
       - name: Compilar el instalador del .dmg (como empaquetar-dmg.sh)

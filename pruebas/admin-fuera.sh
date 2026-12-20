@@ -5,16 +5,16 @@
 SRC=$1 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/comun.sh"
 grep -q '^function test_admin_filter() {' "$SRC" || { echo "  ok    (sin filtro del administrador de pruebas)"; exit 0; }
-[ -x /opt/lampp-8.2.4/sbin/mysqld ] || { echo "  ok    (sin /opt/lampp-8.2.4: no se prueba)"; exit 0; }
+[ -x $XT/sbin/mysqld ] || { echo "  ok    (sin ninguna MariaDB ni XAMPP en /opt: no se prueba)"; exit 0; }
 MDB=$(mktemp -d "$TMPBASE/w-adm.XXXX") || exit 1
 SOCKD=$MDB; [ ${#SOCKD} -gt 80 ] && SOCKD=$(mktemp -d /tmp/lvm-adm.XXXX)
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/bin/mysql_install_db --no-defaults --basedir=/opt/lampp-8.2.4 \
+LD_LIBRARY_PATH=$XT/lib $XT/bin/mysql_install_db --no-defaults --basedir=$XTB \
     --datadir="$MDB/data" --auth-root-authentication-method=normal > "$MDB/install.log" 2>&1 \
     || { echo "  FALLA no se ha podido crear el MariaDB temporal"; rm -rf "$MDB"; exit 1; }
-printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/lampp-8.2.4/lib exec /opt/lampp-8.2.4/bin/mysql --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$MDB/client"
-printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/lampp-8.2.4/lib exec /opt/lampp-8.2.4/bin/mysqldump --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$MDB/dump"
+printf '#!/bin/sh\nLD_LIBRARY_PATH=$XT/lib exec $XT/bin/mysql --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$MDB/client"
+printf '#!/bin/sh\nLD_LIBRARY_PATH=$XT/lib exec $XT/bin/mysqldump --no-defaults -S %s/sock "$@"\n' "$SOCKD" > "$MDB/dump"
 chmod +x "$MDB/client" "$MDB/dump"
-LD_LIBRARY_PATH=/opt/lampp-8.2.4/lib /opt/lampp-8.2.4/sbin/mysqld --no-defaults --basedir=/opt/lampp-8.2.4 --datadir="$MDB/data" \
+LD_LIBRARY_PATH=$XT/lib $XT/sbin/mysqld --no-defaults --basedir=$XTB --datadir="$MDB/data" \
     --socket="$SOCKD/sock" --skip-networking --pid-file="$MDB/pid" --log-error="$MDB/err.log" > /dev/null 2>&1 &
 DB_CLIENT=$MDB/client
 for i in $(seq 50); do "$DB_CLIENT" -uroot -e 'SELECT 1' > /dev/null 2>&1 && break; sleep 0.2; done

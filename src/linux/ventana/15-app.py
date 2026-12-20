@@ -71,7 +71,7 @@ class App(AppPrograma,
                          ("vhosts", self.on_vhosts), ("hosts", self.on_hosts),
                          ("logs", lambda *_: self.open_uri("file://" + LOG_DIR)),
                          ("update", lambda *_: self.check_package(manual=True)),
-                         ("terminal", self.on_terminal), ("refresh", self.on_refresh),
+                         ("terminal", self.on_terminal), 
                          ("changes", self.on_changes), ("about", self.on_about)]:
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", cb)
@@ -94,7 +94,6 @@ class App(AppPrograma,
         sec.append("Editar hosts", "app.hosts")
         menu.append_section(None, sec)
         sec = Gio.Menu()
-        sec.append("Volver a leer las versiones", "app.refresh")
         # De momento, el .deb de Descargas; mas adelante, un repositorio
         sec.append("Buscar actualizaciones", "app.update")
         sec.append("Abrir el panel en la terminal", "app.terminal")
