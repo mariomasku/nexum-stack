@@ -475,6 +475,9 @@ actualizar-a                          linux  si
 unificar                              ambos  si
     shift; unify_version "$@"
 
+unificar-quitar                       ambos  si
+    unify_version_remove "$2" "$3"
+
 descargas                             ambos  si
     downloads_command "$2"
 

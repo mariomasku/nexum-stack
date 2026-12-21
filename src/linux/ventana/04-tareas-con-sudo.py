@@ -837,8 +837,12 @@ class Task:
         for w in self.queue_box.get_children():
             w.show()
 
-    def offer(self, text, callback):
+    def offer(self, text, callback, destructive=False):
+        """El botón de la que ha terminado (lo siguiente que se puede hacer). destructive: en rojo (lo que borra)."""
         self.extra_btn.set_label(text)
+        ctx = self.extra_btn.get_style_context()
+        ctx.remove_class("destructive-action" if not destructive else "verde")
+        ctx.add_class("destructive-action" if destructive else "verde")
         self.extra_btn.connect("clicked", lambda *_: self.offer_go(callback))
         self.extra_btn.show()
 

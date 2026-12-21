@@ -647,7 +647,9 @@ class NvDatosAvisos:
                  "No tiene BBDD que pasar"]
         if active:
             steps.append("Como es la activa, se activa lampp-%s" % target)
-        steps.append("Se desinstala lampp-%s, con una copia de sus BBDD en ~/nexum-backups" % folder)
+        steps.append("Se comprueba que lampp-%s responde y tiene todas las BBDD con sus proyectos" % target)
+        steps.append("Se pregunta si se desinstala lampp-%s (con una copia de sus BBDD); si no, se quedan las dos"
+                     % folder)
         extra = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         # (MariaDB: la de la nueva, si ya está, o la de la pila de su rama; se compara la serie, 11.4 con 11.8)
         f = self.nv_branch(target)
@@ -709,8 +711,37 @@ class NvDatosAvisos:
             return
         self.run_task("Unificando lampp-%s en lampp-%s" % (folder, target),
                       ["unificar", folder, target] + (["--sustituir", ",".join(replace)] if replace else []),
-                      progress=True, reload_branches=True,
-                      done_text="lampp-%s es ahora lampp-%s" % (folder, target))
+                      progress=True, reload_branches=True, on_done=lambda ok, task, _p: ok and GLib.idle_add(
+                          self.nv_unify_ask_remove, task, folder, target),
+                      done_text="Unificada y comprobada: lampp-%s sigue instalada" % folder)
+
+    def nv_unify_ask_remove(self, task, folder, target):
+        """Unificada y comprobada: ¿se desinstala la de antes? Con «Dejar las dos», se quedan las dos y el botón de la
+        tarea lo sigue ofreciendo (y Unificar, en ⋮, lo vuelve a preguntar)."""
+        def remove():
+            self.run_task("Desinstalando lampp-%s" % folder, ["unificar-quitar", folder, target],
+                          reload_branches=True,
+                          done_text="lampp-%s desinstalada (copia en ~/nexum-backups)" % folder)
+        if task.closed:
+            return False
+        task.offer("Desinstalar lampp-%s" % folder, remove, destructive=True)
+        dlg = Gtk.MessageDialog(transient_for=task.window(), modal=True, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.NONE, text="¿Desinstalar lampp-%s?" % folder)
+        dlg.format_secondary_text(
+            "lampp-%s ya tiene todo: responde, tiene sus BBDD y cada una tiene su proyecto vinculado (lo "
+            "comprobado está en el registro). Pruébala si quieres antes de decidir.\n\n"
+            "Si la desinstalas, antes se vuelve a comprobar y se guarda una copia de sus BBDD en ~/nexum-backups. "
+            "Si no, se quedan las dos." % target)
+        widen(dlg)
+        dlg.add_button("Dejar las dos", Gtk.ResponseType.CANCEL)
+        css(dlg.add_button("Desinstalar lampp-%s" % folder, Gtk.ResponseType.ACCEPT), "destructive-action")
+        dlg.set_default_response(Gtk.ResponseType.CANCEL)
+        dlg.show_all()
+        resp = run_dialog(dlg)
+        dlg.destroy()
+        if resp == Gtk.ResponseType.ACCEPT and not task.closed:
+            task.offer_go(remove)
+        return False
 
     def nv_components_dialog(self, only=None):
         """Componentes de cada version en una tabla, con el logotipo de cada uno en color."""

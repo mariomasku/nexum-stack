@@ -4,6 +4,12 @@ Todo lo que ha incluido cada versión de Nexum Stack para Linux (antes LAMPP Ver
 
 [← Volver al README](README.md)
 
+## 1.67.14 · 21 dic 2026
+
+- Unificar ya no desinstala la versión de antes por su cuenta. Cuando la nueva tiene sus BBDD y sus proyectos, se comprueba que todo está: que la nueva responde, que tiene todas las BBDD de la de antes, cada una con su proyecto vinculado, que es la activa si lo era la de antes y que Docker ya no usa la de antes. Si falta algo, se dice qué y la de antes se queda.
+- Con todo comprobado, se pregunta si se desinstala la de antes (con una copia de sus BBDD en `~/nexum-backups`). Con «Dejar las dos», se quedan las dos; el botón de la tarea la sigue ofreciendo.
+- En la terminal, unificar también pregunta. Para quitarla más adelante: unificar-quitar <versión> <php>, que antes vuelve a comprobarlo todo.
+
 ## 1.67.13 · 20 dic 2026
 
 - **Sin cambios en Linux:** lo nuevo es para el Mac.

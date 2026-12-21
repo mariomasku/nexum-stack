@@ -405,6 +405,7 @@ final class TaskRunner: ObservableObject, Identifiable {
     @Published var finished = false
     @Published var showLog: Bool
     @Published var extraLabel: String? = nil
+    var extraDestructive = false
     var extraAction: (() -> Void)? = nil
     // Si falla: botón para ver el informe del error (o el registro) y copiarlo
     @Published var failed = false
@@ -875,7 +876,9 @@ final class TaskRunner: ObservableObject, Identifiable {
         return (parts.joined(separator: sep), (paths.last! as NSString).deletingLastPathComponent, true)
     }
 
-    func offer(_ label: String, _ action: @escaping () -> Void) {
+    /// El botón de la que ha terminado (lo siguiente que se puede hacer). destructive: en rojo (lo que borra)
+    func offer(_ label: String, destructive: Bool = false, _ action: @escaping () -> Void) {
+        extraDestructive = destructive
         extraLabel = label
         extraAction = action
     }

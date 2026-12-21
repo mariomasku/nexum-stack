@@ -142,6 +142,13 @@
 #   nexum desinstalar <version> [--copia]
 #       Borra una version (no la activa); --copia guarda antes sus bases en ~/nexum-backups
 #
+#   nexum unificar <version> <php> [--sustituir <base,...>]
+#       Pasa una version a la carpeta de su PHP (con sus BBDD y sus proyectos), comprueba que
+#       todo esta y pregunta si se desinstala la de antes (si no, se quedan las dos)
+#
+#   nexum unificar-quitar <version> <php>
+#       Vuelve a comprobar la nueva y desinstala la de antes, con una copia de sus BBDD
+#
 #
 # === XAMPP OFICIAL ===========================================================================
 #

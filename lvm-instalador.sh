@@ -151,6 +151,13 @@
 #       Borra una version (no la activa ni una cuyas bases usen otras); --copia guarda antes
 #       sus bases en ~/nexum-backups
 #
+#   nexum unificar <version> <php> [--sustituir <base,...>]
+#       Pasa una version a la carpeta de su PHP (con sus BBDD y sus proyectos), comprueba que
+#       todo esta y pregunta si se desinstala la de antes (si no, se quedan las dos)
+#
+#   nexum unificar-quitar <version> <php>
+#       Vuelve a comprobar la nueva y desinstala la de antes, con una copia de sus BBDD
+#
 #   nexum add <nombre>
 #       Registra como version un XAMPP instalado a mano en /opt/lampp (activa los vhosts,
 #       Apache con tu usuario y htdocs tuyo)
@@ -1020,7 +1027,7 @@ SIGNATURE="By M.Mascuñano"
 
 # Version del instalador: sale debajo de la firma y en "Acerca de", con la lista de cambios. Es la de la
 # primera entrada de src/comun/version/novedades.txt (construir.sh pone aquí APP_VERSION="…")
-APP_VERSION="1.67.13"
+APP_VERSION="1.67.14"
 
 # Lo que cambia entre Linux y Mac, para lo de src/comun
 # Lo que cambia entre Linux y Mac, para lo de src/comun: las dos plataformas dan estas mismas funciones
@@ -17987,6 +17994,19 @@ QUE HACE
 
 VERSIONES
 
+1.67.14 (21 dic 2026)
+- Unificar ya no desinstala la versión de antes por su cuenta. Cuando
+  la nueva tiene sus BBDD y sus proyectos, se comprueba que todo está:
+  que la nueva responde, que tiene todas las BBDD de la de antes, cada
+  una con su proyecto vinculado, que es la activa si lo era la de antes
+  y que Docker ya no usa la de antes. Si falta algo, se dice qué y la de
+  antes se queda.
+- Con todo comprobado, se pregunta si se desinstala la de antes (con una
+  copia de sus BBDD en ~/nexum-backups). Con «Dejar las dos», se quedan
+  las dos; el botón de la tarea la sigue ofreciendo.
+- En la terminal, unificar también pregunta. Para quitarla más adelante:
+  unificar-quitar <versión> <php>, que antes vuelve a comprobarlo todo.
+
 1.67.13 (20 dic 2026)
 - Sin cambios en Linux: lo nuevo es para el Mac.
 
@@ -33553,8 +33573,12 @@ class Task:
         for w in self.queue_box.get_children():
             w.show()
 
-    def offer(self, text, callback):
+    def offer(self, text, callback, destructive=False):
+        """El botón de la que ha terminado (lo siguiente que se puede hacer). destructive: en rojo (lo que borra)."""
         self.extra_btn.set_label(text)
+        ctx = self.extra_btn.get_style_context()
+        ctx.remove_class("destructive-action" if not destructive else "verde")
+        ctx.add_class("destructive-action" if destructive else "verde")
         self.extra_btn.connect("clicked", lambda *_: self.offer_go(callback))
         self.extra_btn.show()
 
@@ -42302,7 +42326,9 @@ class NvDatosAvisos:
                  "No tiene BBDD que pasar"]
         if active:
             steps.append("Como es la activa, se activa lampp-%s" % target)
-        steps.append("Se desinstala lampp-%s, con una copia de sus BBDD en ~/nexum-backups" % folder)
+        steps.append("Se comprueba que lampp-%s responde y tiene todas las BBDD con sus proyectos" % target)
+        steps.append("Se pregunta si se desinstala lampp-%s (con una copia de sus BBDD); si no, se quedan las dos"
+                     % folder)
         extra = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         # (MariaDB: la de la nueva, si ya está, o la de la pila de su rama; se compara la serie, 11.4 con 11.8)
         f = self.nv_branch(target)
@@ -42364,8 +42390,37 @@ class NvDatosAvisos:
             return
         self.run_task("Unificando lampp-%s en lampp-%s" % (folder, target),
                       ["unificar", folder, target] + (["--sustituir", ",".join(replace)] if replace else []),
-                      progress=True, reload_branches=True,
-                      done_text="lampp-%s es ahora lampp-%s" % (folder, target))
+                      progress=True, reload_branches=True, on_done=lambda ok, task, _p: ok and GLib.idle_add(
+                          self.nv_unify_ask_remove, task, folder, target),
+                      done_text="Unificada y comprobada: lampp-%s sigue instalada" % folder)
+
+    def nv_unify_ask_remove(self, task, folder, target):
+        """Unificada y comprobada: ¿se desinstala la de antes? Con «Dejar las dos», se quedan las dos y el botón de la
+        tarea lo sigue ofreciendo (y Unificar, en ⋮, lo vuelve a preguntar)."""
+        def remove():
+            self.run_task("Desinstalando lampp-%s" % folder, ["unificar-quitar", folder, target],
+                          reload_branches=True,
+                          done_text="lampp-%s desinstalada (copia en ~/nexum-backups)" % folder)
+        if task.closed:
+            return False
+        task.offer("Desinstalar lampp-%s" % folder, remove, destructive=True)
+        dlg = Gtk.MessageDialog(transient_for=task.window(), modal=True, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.NONE, text="¿Desinstalar lampp-%s?" % folder)
+        dlg.format_secondary_text(
+            "lampp-%s ya tiene todo: responde, tiene sus BBDD y cada una tiene su proyecto vinculado (lo "
+            "comprobado está en el registro). Pruébala si quieres antes de decidir.\n\n"
+            "Si la desinstalas, antes se vuelve a comprobar y se guarda una copia de sus BBDD en ~/nexum-backups. "
+            "Si no, se quedan las dos." % target)
+        widen(dlg)
+        dlg.add_button("Dejar las dos", Gtk.ResponseType.CANCEL)
+        css(dlg.add_button("Desinstalar lampp-%s" % folder, Gtk.ResponseType.ACCEPT), "destructive-action")
+        dlg.set_default_response(Gtk.ResponseType.CANCEL)
+        dlg.show_all()
+        resp = run_dialog(dlg)
+        dlg.destroy()
+        if resp == Gtk.ResponseType.ACCEPT and not task.closed:
+            task.offer_go(remove)
+        return False
 
     def nv_components_dialog(self, only=None):
         """Componentes de cada version en una tabla, con el logotipo de cada uno en color."""
@@ -50214,8 +50269,8 @@ function upgrade_to() {
 }
 
 # unificar <version> <php> [--sustituir <base,base,...>]: la version pasa a la carpeta con el numero entero de PHP y
-# lo ultimo de su rama, y la de antes se quita (lampp-8.5 -> lampp-8.5.14, lampp-8.3.37 -> lampp-8.3.38, lampp-8.2.4
-# -> lampp-8.2.37). En este orden, y si un paso falla, la de antes se queda como estaba:
+# lo ultimo de su rama (lampp-8.5 -> lampp-8.5.14, lampp-8.3.37 -> lampp-8.3.38, lampp-8.2.4 -> lampp-8.2.37). En
+# este orden, y si un paso falla, la de antes se queda como estaba:
 #   1. instala PHP <php> en su carpeta (si no esta ya)
 #   2. le copia las BBDD de la de antes con sus vinculos a los proyectos (copiar-bd: se cargan en su MariaDB, sea
 #      la misma o no). Las que ya tiene con el mismo nombre se quedan como estan, salvo las de --sustituir, que se
@@ -50223,7 +50278,9 @@ function upgrade_to() {
 #   3. lo que guarda el nombre de la version, a la nueva: la ultima activa, las marcadas para borrar, las
 #      importaciones y los proyectos de Docker con la BBDD de la de antes (docker-bd)
 #   4. si la de antes era la activa, se activa la nueva
-#   5. se desinstala la de antes, con una copia de sus BBDD en ~/nexum-backups, y se quitan sus vinculos
+#   5. se comprueba que todo ha quedado bien (unify_version_check)
+# La de antes NO se desinstala: se pregunta (en la terminal, aqui; en la ventana, al acabar la tarea) y, si se dice
+# que si, unificar-quitar la desinstala con una copia de sus BBDD. Si se dice que no, se quedan las dos
 function unify_version() {
     local from=$1 php=$2 src dst old db link replace="," n=0 failed=() kept=() opts have slug f
     shift 2 2> /dev/null
@@ -50254,7 +50311,8 @@ function unify_version() {
     if [ "$DRY" -eq 1 ]; then
         [ -e "$dst" ] || echo "  [simulacion] instalar PHP $php en $(version_label "$php")"
         echo "  [simulacion] copiar las BBDD de $(version_label "$from") a $(version_label "$php"), con sus vinculos"
-        echo "  [simulacion] desinstalar $(version_label "$from") con una copia de sus BBDD en ~/nexum-backups"
+        echo "  [simulacion] comprobar que $(version_label "$php") responde y tiene las BBDD y los vinculos"
+        echo "  [simulacion] $(version_label "$from") se queda: se pregunta si se desinstala (unificar-quitar)"
         return 0
     fi
 
@@ -50321,16 +50379,124 @@ function unify_version() {
         fi
     fi
 
-    # 5. Fuera la de antes, con copia de sus BBDD
+    # 5. La comprobacion. La de antes se queda hasta que se diga
     echo ""
-    echo "Desinstalando $(version_label "$from"), con una copia de sus BBDD en ~/nexum-backups..."
-    if ! ( cli_remove "$from" --copia ); then
-        echo "Todo esta ya en $(version_label "$php"), pero no se ha podido desinstalar $(version_label "$from"): desinstalala"
-        echo "desde Versiones de PHP (menu ⋮)."
+    if ! unify_version_check "$from" "$php"; then
+        echo ""
+        echo "$(version_label "$from") se queda instalada, con sus BBDD: arregla lo que falta y vuelve a unificar."
         return 1
     fi
-    unify_version_links "$from"
-    echo "Unificada: $(version_label "$from") es ahora $(version_label "$php") (PHP $php, $n BBDD)."
+    echo ""
+    echo "Unificada: $(version_label "$php") (PHP $php) tiene todo lo de $(version_label "$from") ($n BBDD)."
+    echo "$(version_label "$from") sigue instalada."
+    # (en la terminal se pregunta aqui; en la ventana (LVM_TAREA=1), al acabar la tarea)
+    if [ "${LVM_TAREA:-}" != 1 ] && [ -t 0 ]; then
+        local answer
+        read -r -p "¿Desinstalar $(version_label "$from") (con una copia de sus BBDD en ~/nexum-backups)? [s/N]: " answer
+        if [[ "$answer" =~ ^[sS] ]]; then
+            unify_version_remove "$from" "$php" --comprobada
+            return
+        fi
+        echo "Se quedan las dos. Para quitarla mas adelante: nexum unificar-quitar $from $php"
+    elif [ "${LVM_TAREA:-}" != 1 ]; then
+        echo "Para desinstalarla: nexum unificar-quitar $from $php (se queda si no lo haces)"
+    fi
+}
+
+# unificar-quitar <version> <php>: desinstala la de antes de una unificacion, con una copia de sus BBDD, y quita sus
+# vinculos. Antes vuelve a comprobar que la nueva tiene todo (sin --comprobada); si falta algo, no se toca nada
+function unify_version_remove() {
+    local from=$1 php=$2
+    if [ -z "$from" ] || ! [[ "$php" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "Uso: nexum unificar-quitar <version de antes> <version de PHP en la que se ha unificado>"
+        return 1
+    fi
+    valid_version_name "$from" || { echo "Version no valida"; return 1; }
+    [ "$from" != "$php" ] || { echo "Es la misma version: no se quita"; return 1; }
+    [ -d "$(version_dir "$from")" ] || { echo "$(version_label "$from") ya no esta instalada"; return 0; }
+    if [ "$3" != "--comprobada" ]; then
+        if ! unify_version_check "$from" "$php"; then
+            echo ""
+            echo "No se desinstala $(version_label "$from"): $(version_label "$php") no tiene todo lo suyo."
+            return 1
+        fi
+        echo ""
+    fi
+    echo "Desinstalando $(version_label "$from"), con una copia de sus BBDD en ~/nexum-backups..."
+    if ! ( cli_remove "$from" --copia ); then
+        echo "No se ha podido desinstalar $(version_label "$from"): sigue instalada, con sus BBDD."
+        return 1
+    fi
+    [ "$DRY" -eq 1 ] || unify_version_links "$from"
+    echo "$(version_label "$from") desinstalada: queda $(version_label "$php")."
+}
+
+# Que la nueva tiene todo lo de la de antes, con una linea por cada cosa: esta y es PHP <php>, sus programas estan
+# y responden (stack_broken), estan todas las BBDD de la de antes (copiar-bd ya las ha cargado en su MariaDB), cada
+# una con su proyecto vinculado, es la activa si lo era la de antes y no queda en Docker ningun proyecto con la BBDD
+# de la de antes. Falla si falta algo
+function unify_version_check() {
+    local from=$1 php=$2 src dst bad=0 db missing=() unlinked=() f broken slug left=()
+    src=$(version_dir "$from") dst=$(version_dir "$php")
+    echo "Comprobando $(version_label "$php")..."
+    if [ "$DRY" -eq 1 ]; then
+        echo "  [simulacion] PHP, programas, BBDD, vinculos, la activa y Docker"
+        return 0
+    fi
+    if [ ! -d "$dst" ] || [ "$(php_version "$dst")" != "$php" ]; then
+        echo "  ✗ $(version_label "$php") no esta instalada o no es PHP $php"
+        return 1
+    fi
+    echo "  ✓ Instalada: PHP $php"
+    broken=""
+    if ! declare -F is_stack_install > /dev/null || is_stack_install "$dst"; then
+        broken=$(stack_broken "$(version_files "$dst")")
+    fi
+    if [ -n "$broken" ]; then
+        echo "  ✗ No estan o no responden: $broken"
+        bad=1
+    else
+        echo "  ✓ Sus programas responden (PHP, Apache, MariaDB, ProFTPD, Perl y phpMyAdmin)"
+    fi
+    f=""
+    declare -F data_owner > /dev/null && [ -d "$src" ] && f=$(data_owner "$src")
+    if [ -d "$src" ] && { [ -z "$f" ] || [ "$f" == "$from" ]; }; then
+        local have=" $(db_names "$dst" | tr '\n' ' ') " total=0
+        for db in $(db_names "$src"); do
+            total=$((total + 1))
+            [[ "$have" == *" $db "* ]] || missing+=("$db")
+            # (aunque falte: su proyecto tampoco esta vinculado en la nueva)
+            if [ -n "$(linked_folder "$db" "$from")" ] && [ -z "$(linked_folder "$db" "$php")" ]; then
+                unlinked+=("$db")
+            fi
+        done
+        if [ ${#missing[@]} -gt 0 ]; then
+            echo "  ✗ Faltan BBDD: ${missing[*]}"
+            bad=1
+        else
+            echo "  ✓ Estan sus $total BBDD"
+        fi
+        if [ ${#unlinked[@]} -gt 0 ]; then
+            echo "  ✗ Sin su proyecto vinculado: ${unlinked[*]}"
+            bad=1
+        else
+            echo "  ✓ Cada BBDD, con su proyecto vinculado"
+        fi
+    fi
+    if [ "$(active_name)" == "$from" ]; then
+        echo "  ✗ La activa sigue siendo $(version_label "$from")"
+        bad=1
+    elif [ "$(active_name)" == "$php" ]; then
+        echo "  ✓ Es la activa"
+    fi
+    for slug in $(docker_web_projects 2> /dev/null); do
+        [ "$(docker_conf "$slug" LAMPP_BD)" == "$from" ] && left+=("$slug")
+    done
+    if [ ${#left[@]} -gt 0 ]; then
+        echo "  ✗ En Docker, siguen con la BBDD de $(version_label "$from"): ${left[*]}"
+        bad=1
+    fi
+    return $bad
 }
 
 # Lo que guarda el nombre de una version, a la nueva: la ultima activa (la que enciende el boton), las marcadas para
@@ -52435,6 +52601,7 @@ case "$1" in
     componentes-actualizar) components_update "$2" ;;
     actualizar-a) upgrade_to "$2" "$3" "$4" ;;
     unificar) shift; unify_version "$@" ;;
+    unificar-quitar) unify_version_remove "$2" "$3" ;;
     descargas) downloads_command "$2" ;;
     add-xampp) ( install_xampp "$2" ) ;;
     version|--version|-v) echo "$APP_NAME $APP_VERSION" ;;

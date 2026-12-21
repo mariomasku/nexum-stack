@@ -87,7 +87,7 @@ struct TaskView: View {
                 }
                 if let label = task.extraLabel {
                     Button(label) { task.extraAction?() }
-                        .buttonStyle(OutlineButton(kind: "primary", big: true))
+                        .buttonStyle(OutlineButton(kind: task.extraDestructive ? "danger" : "primary", big: true))
                 }
                 if !task.finished && !embedded {
                     Button("Seguir en segundo plano") { task.model?.taskHidden = true }

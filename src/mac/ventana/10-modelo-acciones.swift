@@ -207,7 +207,8 @@ extension AppModel {
                                : "Se instala PHP \(target) en XAMPP-\(target) (20-40 min; XAMPP-\(from) sigue funcionando)",
                                dbs.isEmpty ? "No tiene BBDD que pasar" : "Se le pasan sus \(plural(dbs.count, "BBDD", "BBDD")) con sus proyectos"]
         if d.active == from { steps.append("Como es la activa, se activa XAMPP-\(target)") }
-        steps.append("Se desinstala XAMPP-\(from), con una copia de sus BBDD en ~/nexum-backups")
+        steps.append("Se comprueba que XAMPP-\(target) responde y tiene todas las BBDD con sus proyectos")
+        steps.append("Se pregunta si se desinstala XAMPP-\(from) (con una copia de sus BBDD); si no, se quedan las dos")
         let text = target == inst.php ? "XAMPP-\(from) lleva PHP \(target): pasa a XAMPP-\(target), con el número entero en el nombre."
             : "PHP \(target) es el último parche de la rama \(shortPhp(target))."
         let alert = NSAlert()
@@ -282,7 +283,29 @@ extension AppModel {
         let replace = pops.filter { $0.1.indexOfSelectedItem == 1 }.map { $0.0 }
         runTask("Unificando XAMPP-\(from) en XAMPP-\(target)",
                 ["unificar", from, target] + (replace.isEmpty ? [] : ["--sustituir", replace.joined(separator: ",")]),
-                progress: true, doneText: "XAMPP-\(from) es ahora XAMPP-\(target)", env: dbEnv(), reloadBranches: true)
+                progress: true, doneText: "Unificada y comprobada: XAMPP-\(from) sigue instalada", env: dbEnv(),
+                reloadBranches: true) { [weak self] ok, task, _ in
+            guard ok else { return }
+            DispatchQueue.main.async { self?.unifyAskRemove(task, from, target) }
+        }
+    }
+
+    /// Unificada y comprobada: ¿se desinstala la de antes? Con «Dejar las dos», se quedan las dos y el botón de la
+    /// tarea lo sigue ofreciendo (y Unificar, en ⋮, lo vuelve a preguntar)
+    func unifyAskRemove(_ task: TaskRunner, _ from: String, _ target: String) {
+        guard self.task === task else { return }
+        let remove = { [weak self] in
+            guard let self = self else { return }
+            self.task = nil
+            self.runTask("Desinstalando XAMPP-\(from)", ["unificar-quitar", from, target],
+                         doneText: "XAMPP-\(from) desinstalada (copia en ~/nexum-backups)", reloadBranches: true)
+        }
+        task.offer("Desinstalar XAMPP-\(from)", destructive: true, remove)
+        let r = runDialog(title: "¿Desinstalar XAMPP-\(from)?",
+                          text: "XAMPP-\(target) ya tiene todo: responde, tiene sus BBDD y cada una tiene su proyecto vinculado (lo comprobado está en el registro). Pruébala si quieres antes de decidir.\n\nSi la desinstalas, antes se vuelve a comprobar y se guarda una copia de sus BBDD en ~/nexum-backups. Si no, se quedan las dos.",
+                          okLabel: "Desinstalar XAMPP-\(from)", style: .warning, destructive: true,
+                          cancelLabel: "Dejar las dos")
+        if r.ok, self.task === task { remove() }
     }
 
     /// Las BBDD de una versión, con sus vínculos, a otra (pasar-version); la activa si era la activa

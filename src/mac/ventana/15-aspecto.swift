@@ -50,7 +50,9 @@ struct OutlineBody: View {
 
     var body: some View {
         let on = hover && enabled
-        let primary = kind == "primary"
+        // («danger»: como «primary», en rojo: lo que borra)
+        let danger = kind == "danger"
+        let primary = kind == "primary" || danger
         // («encendido», el de los servicios de arriba: verde, salvo en el tema claro, donde el verde no se
         // ve sobre el gris: azul)
         let colored = kind == "stop" || kind == "play" || kind == "encendido"
@@ -59,7 +61,7 @@ struct OutlineBody: View {
         let text: Color = primary ? Color.white : (colored ? tint : (on ? ACCENT : Color.primary))
         // («compartiendo»: un túnel de Cloudflare abierto, con el borde y el fondo en su naranja)
         let share = kind == "compartiendo"
-        let fill: Color = primary ? ACCENT.opacity(configuration.isPressed ? 0.75 : (on ? 0.88 : 1))
+        let fill: Color = primary ? (danger ? RED : ACCENT).opacity(configuration.isPressed ? 0.75 : (on ? 0.88 : 1))
             : (share ? CLOUDFLARE.opacity(0.10) : Color.primary.opacity(configuration.isPressed ? 0.10 : 0.03))
         let border: Color = primary ? Color.clear : (on ? tint : (share ? CLOUDFLARE : Color.primary.opacity(0.16)))
         let shape = RoundedRectangle(cornerRadius: big ? 8 : 7)

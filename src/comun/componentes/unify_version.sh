@@ -1,6 +1,6 @@
 # unificar <version> <php> [--sustituir <base,base,...>]: la version pasa a la carpeta con el numero entero de PHP y
-# lo ultimo de su rama, y la de antes se quita (lampp-8.5 -> lampp-8.5.14, lampp-8.3.37 -> lampp-8.3.38, lampp-8.2.4
-# -> lampp-8.2.37). En este orden, y si un paso falla, la de antes se queda como estaba:
+# lo ultimo de su rama (lampp-8.5 -> lampp-8.5.14, lampp-8.3.37 -> lampp-8.3.38, lampp-8.2.4 -> lampp-8.2.37). En
+# este orden, y si un paso falla, la de antes se queda como estaba:
 #   1. instala PHP <php> en su carpeta (si no esta ya)
 #   2. le copia las BBDD de la de antes con sus vinculos a los proyectos (copiar-bd: se cargan en su MariaDB, sea
 #      la misma o no). Las que ya tiene con el mismo nombre se quedan como estan, salvo las de --sustituir, que se
@@ -8,7 +8,9 @@
 #   3. lo que guarda el nombre de la version, a la nueva: la ultima activa, las marcadas para borrar, las
 #      importaciones y los proyectos de Docker con la BBDD de la de antes (docker-bd)
 #   4. si la de antes era la activa, se activa la nueva
-#   5. se desinstala la de antes, con una copia de sus BBDD en ~/nexum-backups, y se quitan sus vinculos
+#   5. se comprueba que todo ha quedado bien (unify_version_check)
+# La de antes NO se desinstala: se pregunta (en la terminal, aqui; en la ventana, al acabar la tarea) y, si se dice
+# que si, unificar-quitar la desinstala con una copia de sus BBDD. Si se dice que no, se quedan las dos
 function unify_version() {
     local from=$1 php=$2 src dst old db link replace="," n=0 failed=() kept=() opts have slug f
     shift 2 2> /dev/null
@@ -39,7 +41,8 @@ function unify_version() {
     if [ "$DRY" -eq 1 ]; then
         [ -e "$dst" ] || echo "  [simulacion] instalar PHP $php en $(version_label "$php")"
         echo "  [simulacion] copiar las BBDD de $(version_label "$from") a $(version_label "$php"), con sus vinculos"
-        echo "  [simulacion] desinstalar $(version_label "$from") con una copia de sus BBDD en ~/nexum-backups"
+        echo "  [simulacion] comprobar que $(version_label "$php") responde y tiene las BBDD y los vinculos"
+        echo "  [simulacion] $(version_label "$from") se queda: se pregunta si se desinstala (unificar-quitar)"
         return 0
     fi
 
@@ -106,16 +109,124 @@ function unify_version() {
         fi
     fi
 
-    # 5. Fuera la de antes, con copia de sus BBDD
+    # 5. La comprobacion. La de antes se queda hasta que se diga
     echo ""
-    echo "Desinstalando $(version_label "$from"), con una copia de sus BBDD en ~/nexum-backups..."
-    if ! ( cli_remove "$from" --copia ); then
-        echo "Todo esta ya en $(version_label "$php"), pero no se ha podido desinstalar $(version_label "$from"): desinstalala"
-        echo "desde Versiones de PHP (menu ⋮)."
+    if ! unify_version_check "$from" "$php"; then
+        echo ""
+        echo "$(version_label "$from") se queda instalada, con sus BBDD: arregla lo que falta y vuelve a unificar."
         return 1
     fi
-    unify_version_links "$from"
-    echo "Unificada: $(version_label "$from") es ahora $(version_label "$php") (PHP $php, $n BBDD)."
+    echo ""
+    echo "Unificada: $(version_label "$php") (PHP $php) tiene todo lo de $(version_label "$from") ($n BBDD)."
+    echo "$(version_label "$from") sigue instalada."
+    # (en la terminal se pregunta aqui; en la ventana (LVM_TAREA=1), al acabar la tarea)
+    if [ "${LVM_TAREA:-}" != 1 ] && [ -t 0 ]; then
+        local answer
+        read -r -p "¿Desinstalar $(version_label "$from") (con una copia de sus BBDD en ~/nexum-backups)? [s/N]: " answer
+        if [[ "$answer" =~ ^[sS] ]]; then
+            unify_version_remove "$from" "$php" --comprobada
+            return
+        fi
+        echo "Se quedan las dos. Para quitarla mas adelante: nexum unificar-quitar $from $php"
+    elif [ "${LVM_TAREA:-}" != 1 ]; then
+        echo "Para desinstalarla: nexum unificar-quitar $from $php (se queda si no lo haces)"
+    fi
+}
+
+# unificar-quitar <version> <php>: desinstala la de antes de una unificacion, con una copia de sus BBDD, y quita sus
+# vinculos. Antes vuelve a comprobar que la nueva tiene todo (sin --comprobada); si falta algo, no se toca nada
+function unify_version_remove() {
+    local from=$1 php=$2
+    if [ -z "$from" ] || ! [[ "$php" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "Uso: nexum unificar-quitar <version de antes> <version de PHP en la que se ha unificado>"
+        return 1
+    fi
+    valid_version_name "$from" || { echo "Version no valida"; return 1; }
+    [ "$from" != "$php" ] || { echo "Es la misma version: no se quita"; return 1; }
+    [ -d "$(version_dir "$from")" ] || { echo "$(version_label "$from") ya no esta instalada"; return 0; }
+    if [ "$3" != "--comprobada" ]; then
+        if ! unify_version_check "$from" "$php"; then
+            echo ""
+            echo "No se desinstala $(version_label "$from"): $(version_label "$php") no tiene todo lo suyo."
+            return 1
+        fi
+        echo ""
+    fi
+    echo "Desinstalando $(version_label "$from"), con una copia de sus BBDD en ~/nexum-backups..."
+    if ! ( cli_remove "$from" --copia ); then
+        echo "No se ha podido desinstalar $(version_label "$from"): sigue instalada, con sus BBDD."
+        return 1
+    fi
+    [ "$DRY" -eq 1 ] || unify_version_links "$from"
+    echo "$(version_label "$from") desinstalada: queda $(version_label "$php")."
+}
+
+# Que la nueva tiene todo lo de la de antes, con una linea por cada cosa: esta y es PHP <php>, sus programas estan
+# y responden (stack_broken), estan todas las BBDD de la de antes (copiar-bd ya las ha cargado en su MariaDB), cada
+# una con su proyecto vinculado, es la activa si lo era la de antes y no queda en Docker ningun proyecto con la BBDD
+# de la de antes. Falla si falta algo
+function unify_version_check() {
+    local from=$1 php=$2 src dst bad=0 db missing=() unlinked=() f broken slug left=()
+    src=$(version_dir "$from") dst=$(version_dir "$php")
+    echo "Comprobando $(version_label "$php")..."
+    if [ "$DRY" -eq 1 ]; then
+        echo "  [simulacion] PHP, programas, BBDD, vinculos, la activa y Docker"
+        return 0
+    fi
+    if [ ! -d "$dst" ] || [ "$(php_version "$dst")" != "$php" ]; then
+        echo "  ✗ $(version_label "$php") no esta instalada o no es PHP $php"
+        return 1
+    fi
+    echo "  ✓ Instalada: PHP $php"
+    broken=""
+    if ! declare -F is_stack_install > /dev/null || is_stack_install "$dst"; then
+        broken=$(stack_broken "$(version_files "$dst")")
+    fi
+    if [ -n "$broken" ]; then
+        echo "  ✗ No estan o no responden: $broken"
+        bad=1
+    else
+        echo "  ✓ Sus programas responden (PHP, Apache, MariaDB, ProFTPD, Perl y phpMyAdmin)"
+    fi
+    f=""
+    declare -F data_owner > /dev/null && [ -d "$src" ] && f=$(data_owner "$src")
+    if [ -d "$src" ] && { [ -z "$f" ] || [ "$f" == "$from" ]; }; then
+        local have=" $(db_names "$dst" | tr '\n' ' ') " total=0
+        for db in $(db_names "$src"); do
+            total=$((total + 1))
+            [[ "$have" == *" $db "* ]] || missing+=("$db")
+            # (aunque falte: su proyecto tampoco esta vinculado en la nueva)
+            if [ -n "$(linked_folder "$db" "$from")" ] && [ -z "$(linked_folder "$db" "$php")" ]; then
+                unlinked+=("$db")
+            fi
+        done
+        if [ ${#missing[@]} -gt 0 ]; then
+            echo "  ✗ Faltan BBDD: ${missing[*]}"
+            bad=1
+        else
+            echo "  ✓ Estan sus $total BBDD"
+        fi
+        if [ ${#unlinked[@]} -gt 0 ]; then
+            echo "  ✗ Sin su proyecto vinculado: ${unlinked[*]}"
+            bad=1
+        else
+            echo "  ✓ Cada BBDD, con su proyecto vinculado"
+        fi
+    fi
+    if [ "$(active_name)" == "$from" ]; then
+        echo "  ✗ La activa sigue siendo $(version_label "$from")"
+        bad=1
+    elif [ "$(active_name)" == "$php" ]; then
+        echo "  ✓ Es la activa"
+    fi
+    for slug in $(docker_web_projects 2> /dev/null); do
+        [ "$(docker_conf "$slug" LAMPP_BD)" == "$from" ] && left+=("$slug")
+    done
+    if [ ${#left[@]} -gt 0 ]; then
+        echo "  ✗ En Docker, siguen con la BBDD de $(version_label "$from"): ${left[*]}"
+        bad=1
+    fi
+    return $bad
 }
 
 # Lo que guarda el nombre de una version, a la nueva: la ultima activa (la que enciende el boton), las marcadas para
